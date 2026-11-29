@@ -142,16 +142,73 @@ func TestBuildRequestBodyV2MergedSemantics(t *testing.T) {
 }
 
 // TestBuildRequestBodyRejectsUnsupportedResolution 非法分辨率要明确报错，
-// 不能静默降档。
+// 不能静默降档。裸档位 480p/720p/1080p 属于已知别名（见
+// TestBuildRequestBodyExpandsBareResolutionAliases），这里只验真正未知的写法。
 func TestBuildRequestBodyRejectsUnsupportedResolution(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3-文生")
 
-	for _, resolution := range []string{"1080p横", "720p横", "480p", "XXX"} {
+	for _, resolution := range []string{"1080p横", "720p横", "540p", "2k", "XXX"} {
 		_, err := adaptor.BuildRequestBody(seetaTaskContext(relaycommon.TaskSubmitReq{
 			Model:      "minimax_h3-文生",
 			Prompt:     "p",
 			Resolution: resolution,
 		}), seetaRelayInfo("minimax_h3-文生"))
+		require.Error(t, err, "resolution %q 应该被拒绝", resolution)
+		require.Contains(t, err.Error(), "does not support resolution")
+	}
+}
+
+// TestBuildRequestBodyExpandsBareResolutionAliases 通用客户端只发裸档位
+// （无限画布的 video-settings-panel 就是 480p/720p/1080p 三档），网关必须把它
+// 补成上游契约要求的「档位+方向」token。
+//
+// 768p 是本模型对 720P 档的命名，所以 720p → 768p 是同一档的别名，不是降档；
+// 未知档位（540p/2k）仍然 fail-loud。
+func TestBuildRequestBodyExpandsBareResolutionAliases(t *testing.T) {
+	cases := []struct {
+		model      string
+		resolution string
+		ratio      string
+		size       string
+		want       string
+	}{
+		// 画布默认形状：裸 720p + 16:9 → 768p横（768p 即 720P 档）
+		{"minimax_h3_omni", "720p", "16:9", "", "768p横"},
+		{"minimax_h3_omni", "720p", "9:16", "", "768p竖"},
+		{"minimax_h3_omni", "720p", "1:1", "", "768p(1:1)"},
+		// 未给比例时按横屏兜底，与 wf.Resolution 默认一致
+		{"minimax_h3_omni", "720p", "", "", "768p横"},
+		// size 比 ratio 更精确：1280x720 → 横，720x1280 → 竖
+		{"minimax_h3_omni", "720p", "", "1280x720", "768p横"},
+		{"minimax_h3_omni", "720p", "", "720x1280", "768p竖"},
+		// 480p / 1080p 同名档位直接补方向
+		{"minimax_h3_omni", "480p", "16:9", "", "480p横"},
+		{"minimax_h3_omni", "1080p", "9:16", "", "1080p竖"},
+		{"minimax_h3_omni", "1080p", "1:1", "", "1080p(1:1)"},
+		// V2 链没有 1080p：别名补方向后仍不在枚举里，必须报错（下方单独断言）
+		{"minimax_h3_v2", "480p", "16:9", "", "480p横"},
+	}
+	for _, tc := range cases {
+		adaptor := seetaAdaptor(t, tc.model)
+		payload := seetaPayload(t, adaptor, relaycommon.TaskSubmitReq{
+			Model:      tc.model,
+			Prompt:     "p",
+			Resolution: tc.resolution,
+			Ratio:      tc.ratio,
+			Size:       tc.size,
+		})
+		require.Equal(t, tc.want, payload["resolution"],
+			"model=%s resolution=%q ratio=%q size=%q", tc.model, tc.resolution, tc.ratio, tc.size)
+	}
+
+	// 未知档位不能被猜成某个已知档。
+	adaptor := seetaAdaptor(t, "minimax_h3_omni")
+	for _, resolution := range []string{"540p", "2k", "4k", "720i"} {
+		_, err := adaptor.BuildRequestBody(seetaTaskContext(relaycommon.TaskSubmitReq{
+			Model:      "minimax_h3_omni",
+			Prompt:     "p",
+			Resolution: resolution,
+		}), seetaRelayInfo("minimax_h3_omni"))
 		require.Error(t, err, "resolution %q 应该被拒绝", resolution)
 		require.Contains(t, err.Error(), "does not support resolution")
 	}

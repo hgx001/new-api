@@ -21,6 +21,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 
 import { PublicLayout } from '@/components/layout'
+import type { CanvasCapability } from '@/features/canvas/capability'
+import {
+  detectCapability,
+  detectScriptId,
+} from '@/features/canvas/capability'
 import { api } from '@/lib/api'
 import { useAuthStore } from '@/stores/auth-store'
 import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
@@ -35,8 +40,6 @@ import { fetchTokenKey, getApiKeys } from '@/features/keys/api'
  * - 用用户自己的令牌：画布里的每次生成都记在本人名下，额度、分组、限流全部走本站规则；
  * - 画布不另做登录：身份完全由本站会话决定。
  */
-
-type CanvasCapability = 'text' | 'image' | 'video' | 'audio'
 
 type CanvasModel = {
   name: string
@@ -57,27 +60,6 @@ type CanvasFrameWindow = Window & {
   __infiniteCanvasApplyChannel?: (
     payload: InjectedChannelPayload
   ) => Promise<unknown>
-}
-
-// 画布的调用脚本按用途区分：视频与图片走 new-api 的任务协议，文本走 chat completions。
-const VIDEO_MODEL_PATTERN =
-  /seedance|wan\d|wan3|video|magi|omni|kling|vidu|hailuo|h3/i
-const IMAGE_MODEL_PATTERN =
-  /seedream|banana|image|nano|flux|dall|midjourney|mj/i
-const AUDIO_MODEL_PATTERN = /tts|speech|voice|audio|music|suno/i
-
-function detectCapability(name: string): CanvasCapability {
-  if (VIDEO_MODEL_PATTERN.test(name)) return 'video'
-  if (IMAGE_MODEL_PATTERN.test(name)) return 'image'
-  if (AUDIO_MODEL_PATTERN.test(name)) return 'audio'
-  return 'text'
-}
-
-function detectScriptId(capability: CanvasCapability): string {
-  if (capability === 'video') return 'newapi-video'
-  if (capability === 'image') return 'newapi-image'
-  if (capability === 'audio') return 'openai-chat-audio'
-  return 'openai-chat-text'
 }
 
 /**
@@ -147,18 +129,33 @@ export function Canvas() {
       const list = res.data?.data
       if (!Array.isArray(list)) return []
       return list
-        .map((item: { id?: string; name?: string }) => item.id ?? item.name ?? '')
-        .filter((name: string) => Boolean(name))
+        .map(
+          (item: {
+            id?: string
+            name?: string
+            supported_endpoint_types?: string[]
+          }) => ({
+            name: item.id ?? item.name ?? '',
+            endpoints: item.supported_endpoint_types,
+          })
+        )
+        .filter((item: { name: string }) => Boolean(item.name))
     },
     enabled: !!plainKey,
     staleTime: 300_000,
   })
 
   const models = useMemo<CanvasModel[]>(() => {
-    return (modelNames ?? []).map((name: string) => {
-      const capability = detectCapability(name)
-      return { name, capability, scriptId: detectScriptId(capability) }
-    })
+    return (modelNames ?? []).map(
+      (item: { name: string; endpoints?: string[] }) => {
+        const capability = detectCapability(item.name, item.endpoints)
+        return {
+          name: item.name,
+          capability,
+          scriptId: detectScriptId(capability, item.endpoints),
+        }
+      }
+    )
   }, [modelNames])
 
   const baseUrl = useMemo(() => `${window.location.origin}/v1`, [])

@@ -172,6 +172,9 @@ func (a *TaskAdaptor) resolveResolution(req relaycommon.TaskSubmitReq) (string, 
 				return requested, nil
 			}
 		}
+		if mapped, ok := a.expandResolutionAlias(requested, req); ok {
+			return mapped, nil
+		}
 		return "", errors.Errorf("model %s does not support resolution %q", a.originModelName(), requested)
 	}
 	if req.Size != "" {
@@ -180,6 +183,69 @@ func (a *TaskAdaptor) resolveResolution(req relaycommon.TaskSubmitReq) (string, 
 		}
 	}
 	return a.wf.Resolution, nil
+}
+
+// resolutionTierAliases 把「裸档位」映射到上游档位前缀。
+//
+// 768p 是本模型对 720P 档的命名（见 omniResolutionRatios 注释：768p 即 720P 档、
+// ratio 2.0），所以 720p 与 768p 是同一档的两种叫法，不是降档。
+var resolutionTierAliases = map[string]string{
+	"480p":  "480p",
+	"720p":  "768p",
+	"768p":  "768p",
+	"1080p": "1080p",
+}
+
+// expandResolutionAlias 把不带方向的裸档位（480p / 720p / 1080p）补成上游契约
+// 要求的「档位+方向」token（480p横 / 768p竖 / 1080p(1:1)）。
+//
+// 通用客户端只有 480p/720p/1080p 三档、没有方向概念（无限画布的
+// video-settings-panel 就是这种形状），直接用裸档位会被上游枚举拒掉。
+// 方向按请求画幅取：竖屏 → 竖，(1:1) → (1:1)，其余（含未指定）→ 横。
+// 不在 resolutionTierAliases 里的档位一律返回 false，由调用方 fail-loud，
+// 不做静默替换 —— 未知档位（如 540p、2k）不能被猜成某个已知档。
+func (a *TaskAdaptor) expandResolutionAlias(requested string, req relaycommon.TaskSubmitReq) (string, bool) {
+	prefix, ok := resolutionTierAliases[strings.ToLower(strings.TrimSpace(requested))]
+	if !ok {
+		return "", false
+	}
+	for _, suffix := range resolutionDirectionSuffixes(req) {
+		candidate := prefix + suffix
+		for _, allowed := range a.wf.Resolutions {
+			if candidate == allowed {
+				return candidate, true
+			}
+		}
+	}
+	return "", false
+}
+
+// resolutionDirectionSuffixes 按请求画幅给出方向后缀的候选顺序，
+// 首个在该工作流枚举里存在的候选胜出，末尾 always 横/竖/(1:1) 兜底。
+func resolutionDirectionSuffixes(req relaycommon.TaskSubmitReq) []string {
+	if w, h, ok := parseSize(strings.TrimSpace(req.Size)); ok {
+		switch {
+		case w == h:
+			return []string{"(1:1)", "横", "竖"}
+		case h > w:
+			return []string{"竖", "横", "(1:1)"}
+		default:
+			return []string{"横", "竖", "(1:1)"}
+		}
+	}
+	ratio := strings.TrimSpace(req.Ratio)
+	if ratio == "" {
+		ratio = strings.TrimSpace(req.AspectRatio)
+	}
+	switch ratio {
+	case "1:1", "1:1:1":
+		return []string{"(1:1)", "横", "竖"}
+	case "9:16", "3:4", "2:3", "9:21", "3:5":
+		return []string{"竖", "横", "(1:1)"}
+	case "16:9", "4:3", "3:2", "21:9", "5:3":
+		return []string{"横", "竖", "(1:1)"}
+	}
+	return []string{"横", "竖", "(1:1)"}
 }
 
 // originModelName 返回对外模型名，供错误信息使用。
