@@ -3,6 +3,7 @@ package relay
 import (
 	"testing"
 
+	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/stretchr/testify/assert"
@@ -121,4 +122,72 @@ func TestH3Image4KBillingCoexistsWithNRatio(t *testing.T) {
 		product *= r
 	}
 	assert.Equal(t, 4.0, product)
+}
+
+// h3-image 的尺寸与张数必须按上游真实能力校验（2026-11-29 真机）：
+//   - n=2 上游只返回 1 张，按次价也只扣 1 次 → 客户以为拿了两张，必须显式失败；
+//   - size=5000x5000 被受理并真出了 4992x4992（27MB），越过 4096 上限。
+//
+// 两个都是「静默少给/静默放大」，属于不能悄悄换档的范畴，所以本地 400。
+func TestValidateH3ImageRequest(t *testing.T) {
+	u := func(v uint) *uint { return &v }
+
+	cases := []struct {
+		name    string
+		model   string
+		n       *uint
+		size    string
+		wantErr bool
+	}{
+		{name: "普通尺寸 n=1", model: "h3-image", n: u(1), size: "2048x2048"},
+		{name: "未传 n", model: "h3-image", size: "2048x2048"},
+		{name: "4K 档合法", model: "h3-image", n: u(1), size: "4096x4096"},
+		{name: "4k token 合法", model: "h3-image", n: u(1), size: "4k"},
+		{name: "16:9 4K 合法", model: "h3-image", n: u(1), size: "3840x2160"},
+		{name: "n=2 必须拒", model: "h3-image", n: u(2), size: "2048x2048", wantErr: true},
+		{name: "n=4 必须拒", model: "h3-image", n: u(4), size: "1024x1024", wantErr: true},
+		{name: "超 4096 必须拒", model: "h3-image", n: u(1), size: "5000x5000", wantErr: true},
+		{name: "单边超限必须拒", model: "h3-image", n: u(1), size: "4096x5000", wantErr: true},
+		// 认不出的写法不改写、也不假装校验过，交给上游。
+		{name: "无法解析的 size 不拦", model: "h3-image", n: u(1), size: "auto"},
+		// 别的模型完全不受影响。
+		{name: "其它模型的 n=4 不拦", model: "gpt-image-2.6-flare", n: u(4), size: "5000x5000"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &dto.ImageRequest{Model: tc.model, N: tc.n, Size: tc.size}
+			err := validateH3ImageRequest(tc.model, req)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestParseH3ImageSize(t *testing.T) {
+	cases := []struct {
+		size string
+		w, h int
+		ok   bool
+	}{
+		{"2048x2048", 2048, 2048, true},
+		{"3840x2160", 3840, 2160, true},
+		{"1k", 1024, 1024, true},
+		{"2k", 2048, 2048, true},
+		{"4k", 4096, 4096, true},
+		{"auto", 0, 0, false},
+		{"2048", 0, 0, false},
+		{"0x100", 0, 0, false},
+	}
+	for _, tc := range cases {
+		w, h, ok := parseH3ImageSize(tc.size)
+		require.Equal(t, tc.ok, ok, "size=%q", tc.size)
+		if tc.ok {
+			require.Equal(t, tc.w, w, "size=%q width", tc.size)
+			require.Equal(t, tc.h, h, "size=%q height", tc.size)
+		}
+	}
 }

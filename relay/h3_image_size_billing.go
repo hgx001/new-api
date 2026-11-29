@@ -1,8 +1,11 @@
 package relay
 
 import (
+	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/QuantumNous/new-api/dto"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 )
 
@@ -68,4 +71,66 @@ func applyH3Image4KBilling(info *relaycommon.RelayInfo, is4K bool) {
 		return
 	}
 	info.PriceData.AddOtherRatio(h3Image4KRatioKey, h3Image4KRatio)
+}
+
+// h3ImageMaxSide 是上游声明的单边尺寸上限（默认 2K，最高 4096×4096）。
+const h3ImageMaxSide = 4096
+
+// h3ImageSizeTokens 把常用的档位 token 解成像素边长。上游只认裸数字尺寸，
+// 不认 "2k" 这类 token（会静默退回 2048x2048），所以校验也要认同一套 token。
+var h3ImageSizeTokens = map[string]int{
+	"1k": 1024,
+	"2k": 2048,
+	"4k": h3ImageMaxSide,
+}
+
+// validateH3ImageRequest 拦掉 h3-image 上游不会执行、只会静默忽略或放大的参数。
+//
+// 两个真实缺口（2026-11-29 真机）：
+//   - n=2 上游只返回 1 张，按次价也只扣 1 次。客户以为拿了两张，画布的数量
+//     选择器形同虚设。上游一次请求只出一张，所以 n>1 必须显式失败，
+//     而不是“少给一张”。
+//   - size=5000x5000 被受理并真出了 4992x4992（27MB），越过文档上限
+//     4096×4096。这种图既不在价表内，也会把产物存储抬上去。
+//
+// 只服务 h3-image：别的图片模型尺寸语义与上限各异，不能共用这一套。
+func validateH3ImageRequest(model string, request *dto.ImageRequest) error {
+	if model != h3ImageModelName {
+		return nil
+	}
+	if request.N != nil && *request.N > 1 {
+		return fmt.Errorf("model %s generates one image per request; send n=1 and repeat the call for multiple images (requested n=%d)",
+			h3ImageModelName, *request.N)
+	}
+	size := normalizeImageSizeToken(request.Size)
+	if size == "" {
+		return nil
+	}
+	width, height, ok := parseH3ImageSize(size)
+	if !ok {
+		// 认不出的写法交给上游：这里不静默改写，也不假装校验过。
+		return nil
+	}
+	if width > h3ImageMaxSide || height > h3ImageMaxSide {
+		return fmt.Errorf("model %s supports at most %dx%d; got %s",
+			h3ImageModelName, h3ImageMaxSide, h3ImageMaxSide, request.Size)
+	}
+	return nil
+}
+
+// parseH3ImageSize 解析 "2048x2048" / "2k" 两种写法。
+func parseH3ImageSize(size string) (int, int, bool) {
+	if side, ok := h3ImageSizeTokens[size]; ok {
+		return side, side, true
+	}
+	parts := strings.Split(size, "x")
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	width, errW := strconv.Atoi(strings.TrimSpace(parts[0]))
+	height, errH := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if errW != nil || errH != nil || width <= 0 || height <= 0 {
+		return 0, 0, false
+	}
+	return width, height, true
 }

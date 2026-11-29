@@ -36,6 +36,9 @@ func ImageHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	// h3-image 两档计费（2026-11-13）：命中 4K 档时把 "4k" 归一化成
 	// "4096x4096"，否则 GPU 网关会静默退回 2048x2048，出现「付 4K 的钱拿 2K 的图」。
 	// 必须在 ModelMappedHelper 之前判断：之后 request.Model 会被改写成上游兼容 id。
+	if err := validateH3ImageRequest(request.Model, request); err != nil {
+		return types.NewErrorWithStatusCode(err, types.ErrorCodeInvalidRequest, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
 	normalizedSize, h3Image4K := prepareH3ImageSize(request.Model, request.Size)
 	request.Size = normalizedSize
 
