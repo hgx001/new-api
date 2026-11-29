@@ -49,7 +49,21 @@ window.__infiniteCanvasApplyChannel({
 | 脚本 id | 用途 | 调用 |
 |---|---|---|
 | `newapi-video` | 视频 | `POST /v1/videos`（JSON：`model/prompt/duration/resolution/ratio/images/media[]`）→ `GET /v1/videos/{id}` 轮询 → 完成后取 `metadata.url`，缺失才 `GET /v1/videos/{id}/content` |
-| `newapi-image` | 图片（任务式） | 同提交/轮询，脚本内 `utils.poll` 等到完成返回图片地址 |
+| `newapi-image` | 图片（同步） | `POST /v1/images/generations`，返回 `data[].url` 或 `b64_json` |
+| `newapi-image-task` | 图片（任务） | 同提交/轮询，脚本内 `utils.poll` 等到完成返回图片地址 |
+
+**图片有两条互不兼容的协议，选错会 404 或拿到非图片语义的回执**（2026-11-29 生产实测）：
+
+| 模型 | `/v1/models` 声明 | 脚本 |
+|---|---|---|
+| `h3-image`、`gpt-image-2.6-*` | `image-generation,openai` | `newapi-image`（同步） |
+| `Nano Banana Pro`、`Seedream 4.5`、`Seedream 5.0 Flash` | `openai-video` | `newapi-image-task`（任务） |
+
+⚠️ **端点只决定协议，模态必须看名字**。平台把任务协议的图片模型也声明成 `openai-video`，所以「有 openai-video 端点就判视频」会把 Seedream / Nano Banana 绑成视频模型。判定顺序是：`image-generation` 端点 → image；否则名字正则（图片先判）；名字认不出且走任务协议才回落 video（`wan-3.0-yz` 属于这种）。宿主实现见 `web/default/src/features/canvas/capability.ts`（有 node:test 回归）。
+
+⚠️ **首尾帧别塞进 `images`**：metadata 型模型（`minimax_h3_omni`）的 `images` 是**设定参考**（`ref_image_N`），首帧/尾帧必须走 `metadata.first_frame/last_frame`。画布的「首尾帧模式」(`options.mode === "frames"`) 对这类模型改发 metadata，其它模型仍用 `images`。
+
+⚠️ **分辨率不带宽高方向**：画布只发 `480p/720p/1080p`，H3 上游要 `480p横 / 768p竖 / 1080p(1:1)`。网关 `seeta.resolveResolution` 负责补方向（`720p` 即 `768p` 档，按 `ratio`/`size` 推方向），未知档位仍 400。
 
 为什么不能直接用内置 `openai-video`：它按 OpenAI 官方约定发 **multipart**（`input_reference` 传文件），而 new-api 任务接口按 **JSON** 解析，提交阶段就会失败。状态值 `queued/in_progress/completed/failed` 两边一致，可直接映射。
 

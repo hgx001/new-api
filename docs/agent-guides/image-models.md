@@ -60,3 +60,18 @@ ch30 漫屋ArcReel-image(type 66，克隆 ch20)。
 - 老机 `api.heibaidao.cn`：ch13（default 组）已启用并挂 4 个 gpt-6 文本档 + 2.6 图片双变体，default 组可直接下单。
 - **新机 `api2.heibaidao.cn`：ch13 仍 `status=2` 手动禁用 → default 组无路由**，广场仍展示但调不通（两机能力不一致，待处理）。
 - 上游对 size 不严格：请求 `1024x1024` 实收 1536×1024，日志仍记「大小 1024x1024」，按张固定价不受影响。
+
+## h3-image（同步图片）的真实边界（2026-11-29 真机）
+
+- 端点：`image-generation,openai` → 只能走 `POST /v1/images/generations`。走 `POST /v1/videos`
+  也能出图，但回执是 `textGenerate` 任务、上游 `qwen_image_21`，响应语义是 video.generation，
+  不该当图片链路用。
+- 参考图（图生图）走同一个端点，`images: [data URI]` 即可（1×1 PNG 也受理）；文生图与
+  图生图是同一模型。
+- **`n > 1` 上游只返回 1 张**，按次价也只扣 1 次 → 已改为本地 400
+  （`relay/h3_image_size_billing.go` 的 `validateH3ImageRequest`），错误文案要求改成 n=1 重复调用。
+  这是「静默少给」，不能让调用方按 n 张处理。
+- **尺寸上限 4096×4096**：`size=5000x5000` 曾被受理并真出 4992×4992（27MB），
+  越过文档上限且不在价表内 → 同处 400。`1k/2k/4k` token 与 `4096x4096`/`3840x2160`
+  的 4K 计费档仍是原口径；认不出的写法不改写、交给上游。
+- 校验只作用于 `h3-image`，别的图片模型尺寸语义各不相同，不共用。

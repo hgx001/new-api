@@ -357,8 +357,13 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   - 上游内部工作流 ID `minimax_h3_lightx2v*` 在 `model/upstream_redact.go` 的
     **全局**供应商词表遮蔽；不能放进 `upstreamModelLiterals`（那份只对别名模型生效，
     omni 不是别名模型），也不能遮 `minimax_h3_omni` / `_v2`（客户自己买的模型名）。
-  - ⚠️ 未决：纯文生与首尾帧目前只有上游代码契约与 V2 历史实测支撑，
-    **本站 omni 未做端到端真机出片验证**（用户 2026-11-08 选择先不跑）。
+  - ✅ 2026-11-29 本站 omni 已补齐端到端真机验证（生产直连，chennel 28）：
+    文生 480p/720p/1080p、首尾帧（`metadata.first_frame+last_frame`）、多参考 3 图、
+    参考视频+1 设定参考图，共 6 条全部出片。计费秒/倍率均对得上：
+    480p 5s = `6845`，768p = 2×，1080p = 3×，768p 5s + 5s 参考视频 = 10 计费秒（4×）。
+  - 参考视频必须是**可读的公开 MP4/MOV**：指向本站 `/v1/videos/{id}/content` 这类需要鉴权的
+    地址会 400（`duration unavailable for per-second billing`）。calendar 真机可用路径：
+    `POST /v1/files` 取预签名 PUT → 客户端直传 COS → 用返回的 `object_url` 做参考视频。
 - 脱敏：`seetacloud` 走字面量；`seeta` 短词走 `\bseeta\b` 词边界模式 ——
   字面量匹配没有词边界，裸 `seeta` 会误伤正常英文词。
 
@@ -371,6 +376,12 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 | `resolution` = `480p横/竖/(1:1)`、`768p横/竖/(1:1)` | 200，出片；实际交付 832×480 / 1344×768 / 480×832 / 640×640 |
 | `resolution` = `1080p横` | 400「不支持的分辨率 token」 |
 | `resolution` = 裸 `480p` | 200（服务端兜底，非契约，**网关不放行**） |
+
+**网关的裸档位别名展开**（2026-11-29）：通用客户端（无限画布、OpenAI 兼容 SDK）只有
+`480p / 720p / 1080p` 三档、没有方向概念。`resolveResolution` 在枚举匹配失败后把裸档位补成
+「档位+方向」：`720p → 768p`（768p 就是 720P 档的命名，同一档不是降档），方向按
+`size`、再按 `ratio`/`aspect_ratio` 推，都没有时按横屏兜底。`540p / 2k / 4k / 720p横`
+这类不在表里的写法仍然 400 `invalid_resolution`，不做静默替换。
 | `duration` = 1 / 2 / 15 | 200，出片（15 秒约 63 秒算完） |
 | `duration` = 16 | 400「时长必须是 1-15 秒」 |
 | 缺 `prompt` 或空串 | 400「prompt 不能为空」 |
