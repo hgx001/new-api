@@ -24,19 +24,32 @@ import {
 
 /**
  * 画布把模型绑到调用脚本，选错脚本的表现是「生图打到 /v1/videos」或
- * 「视频模型打到 /images/generations」。名字正则会撞车（h3-image 同时命中
- * video 侧的 h3 和 image 侧的 image），所以优先看 /v1/models 声明的端点类型。
+ * 「同步图片模型打到任务接口」。
+ *
+ * 两条已经踩过的坑（2026-11-29 生产实测）：
+ *   1. 纯名字正则会撞车：h3-image 命中 video 侧的 h3 → 被绑到视频脚本。
+ *   2. 纯端点判定会撞车：Nano Banana Pro / Seedream 4.5 声明的是
+ *      openai-video（它们走任务协议），但产物是图片 → 被判成视频模型。
+ *
+ * 所以规则是：端点只决定协议，模态看名字（image-generation 端点例外，
+ * 它本身就等价于同步图片，没有歧义）。
  */
 describe('canvas capability detection', () => {
-  test('declared endpoint types win over name patterns', () => {
-    // 生产实际声明：视频模型只有 openai-video。
-    assert.equal(detectCapability('minimax_h3_omni', ['openai-video']), 'video')
-    // 同步图片模型声明 image-generation + openai。
+  test('image-generation endpoint always means sync image', () => {
     assert.equal(detectCapability('h3-image', ['image-generation', 'openai']), 'image')
     assert.equal(
       detectCapability('gpt-image-2.6-flare', ['image-generation', 'openai']),
       'image'
     )
+    // 即使名字像视频也要听端点的。
+    assert.equal(detectCapability('h3-omni-image', ['image-generation']), 'image')
+  })
+
+  test('task-protocol image models stay images, not videos', () => {
+    // 生产实际声明：这两个只有 openai-video，但产物是图片。
+    assert.equal(detectCapability('Nano Banana Pro', ['openai-video']), 'image')
+    assert.equal(detectCapability('Seedream 4.5', ['openai-video']), 'image')
+    assert.equal(detectCapability('Seedream 5.0 Flash', ['openai-video']), 'image')
   })
 
   test('name fallback does not turn h3-image into a video model', () => {
@@ -47,9 +60,17 @@ describe('canvas capability detection', () => {
     assert.equal(detectCapability('gpt-6-luna'), 'text')
   })
 
-  test('sync image models are routed away from the task protocol', () => {
+  test('unknown names fall back to the declared task protocol', () => {
+    // wan-3.0-yz 名字不带 video 也不带 wan\d，只能靠端点认出是视频任务。
+    assert.equal(detectCapability('wan-3.0-yz', ['openai-video']), 'video')
+    assert.equal(detectCapability('wan-3.0-yz'), 'text')
+    assert.equal(detectCapability('some-chat-model', ['openai']), 'text')
+  })
+
+  test('image capability picks the matching protocol script', () => {
+    // 同步图片 → /v1/images/generations
     assert.equal(detectScriptId('image', ['image-generation', 'openai']), 'newapi-image')
-    // 任务协议的图片模型（Nano Banana Pro / Seedream）走 /v1/videos。
+    // 任务图片 → POST /v1/videos + 轮询
     assert.equal(detectScriptId('image', ['openai-video']), 'newapi-image-task')
     assert.equal(detectScriptId('image', undefined), 'newapi-image-task')
 

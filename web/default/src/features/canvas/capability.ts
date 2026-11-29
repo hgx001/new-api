@@ -33,18 +33,26 @@ const AUDIO_MODEL_PATTERN = /tts|speech|voice|audio|music|suno/i
 /**
  * 按 /v1/models 声明的端点类型判定能力。
  *
- * 端点类型是服务端对客契约（见 constant/endpoint_type.go），比名字可靠；
- * 一个模型可能同时声明多个端点（如 h3-image = image-generation + openai），
- * 此时取最具体的那个：视频 → 图片 → 其余交给名字正则/文本。
+ * 端点只决定**协议**，不决定模态：平台把任务协议的图片模型（Nano Banana Pro、
+ * Seedream 4.5/5.0 Flash）也声明成 openai-video —— 它们走的是
+ * POST /v1/videos + 轮询，但产物是图片。所以 openai-video 不能直接当成「视频」，
+ * 只能当成「非同步」，模态还得看名字。
+ *
+ * 唯一能直接决定模态的端点是 image-generation（同步图片），它没有歧义。
  */
 export function detectCapabilityFromEndpoints(
   endpoints: string[] | undefined
 ): CanvasCapability | undefined {
   if (!Array.isArray(endpoints) || endpoints.length === 0) return undefined
   const normalized = endpoints.map((item) => String(item).toLowerCase())
-  if (normalized.includes('openai-video')) return 'video'
   if (normalized.includes('image-generation')) return 'image'
   return undefined
+}
+
+/** 端点是否为任务协议（openai-video = POST /v1/videos + 轮询）。 */
+export function usesTaskProtocol(endpoints: string[] | undefined): boolean {
+  if (!Array.isArray(endpoints) || endpoints.length === 0) return false
+  return endpoints.some((item) => String(item).toLowerCase() === 'openai-video')
 }
 
 export function detectCapability(
@@ -53,11 +61,14 @@ export function detectCapability(
 ): CanvasCapability {
   const declared = detectCapabilityFromEndpoints(endpoints)
   if (declared) return declared
-  // 兜底：名字正则。图片先判 —— 带 image 的模型不是视频模型，
+  // 名字正则负责模态。图片先判 —— 带 image 的模型不是视频模型，
   // 而 video 侧的正则（h3、wan）很容易误伤 h3-image 这类名字。
   if (IMAGE_MODEL_PATTERN.test(name)) return 'image'
   if (VIDEO_MODEL_PATTERN.test(name)) return 'video'
   if (AUDIO_MODEL_PATTERN.test(name)) return 'audio'
+  // 名字认不出来、但端点走任务协议的，按视频处理（wan-3.0-yz 就是这种：
+  // 名字不带 video/wan\d，端点只有 openai-video）。
+  if (usesTaskProtocol(endpoints)) return 'video'
   return 'text'
 }
 
@@ -76,10 +87,7 @@ export function detectScriptId(
 ): string {
   if (capability === 'video') return 'newapi-video'
   if (capability === 'image') {
-    const declared = Array.isArray(endpoints)
-      ? endpoints.map((item) => String(item).toLowerCase())
-      : []
-    return declared.includes('image-generation')
+    return detectCapabilityFromEndpoints(endpoints) === 'image'
       ? 'newapi-image'
       : 'newapi-image-task'
   }
