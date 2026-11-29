@@ -77,6 +77,18 @@ func TestIsAllowedPricingModelGptImageOfficial(t *testing.T) {
 	}
 }
 
+// GPT 官方图片线只留 2.6 新版两个变体（用户 2026-11-29 决定）：
+// gpt-image-2.6-flare ¥0.1/张、gpt-image-2.6-sunburst ¥0.15/张；
+// 2.5 变体下架后不得再出现在广场。
+func TestIsAllowedPricingModelGptImage26Only(t *testing.T) {
+	for _, name := range []string{"gpt-image-2.6-flare", "gpt-image-2.6-sunburst"} {
+		require.True(t, isAllowedPricingModel(name), "model %q must show in pricing square", name)
+	}
+	for _, retired := range []string{"gpt-image-2.5-flare", "gpt-image-2.5-sunburst"} {
+		assert.False(t, isAllowedPricingModel(retired), "%s must be hidden after the 2.6-only decision", retired)
+	}
+}
+
 // 漫屋 ArcReel Seedance 2.0/2.5 视频模型必须在广场展示。
 func TestIsAllowedPricingModelDolaSeedance(t *testing.T) {
 	for _, name := range []string{"seedance-2.0", "seedance-2.5"} {

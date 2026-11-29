@@ -516,7 +516,14 @@ var defaultModelPrice = map[string]float64{
 	// （quota_type=1 按次固定价），张数走 OtherRatios{"n":N} 倍率。
 	// ⚠️ 不能不配价 —— 不配价时 ModelPriceHelperPerCall 的「查不到价」
 	// 分支会静默免单（¥0），比报错更难发现。
-	"gpt-image-2.5-官方": 0.15 / USD2RMB, // 官方渠道 GPT Image 2.5，按张 ¥0.15/张
+	"gpt-image-2.5-官方": 0.15 / USD2RMB, // 官方渠道 GPT Image 2.5，按张 ¥0.15/张（2026-11-29 已下架，仅留历史价格）
+	// GPT 官方图片 2.6 双变体（2026-11-29 定价）：按张固定价，与尺寸无关。
+	//   gpt-image-2.6-flare     ¥0.1/张   （写实向）
+	//   gpt-image-2.6-sunburst  ¥0.15/张  （插画向）
+	// 官方图片线只留 2.6 这两个（用户 2026-11-29 决定），2.5 变体已下架。
+	// ⚠️ 不能不配价 —— ModelPriceHelperPerCall 的「查不到价」分支会静默免单（¥0）。
+	"gpt-image-2.6-flare":    0.1 / USD2RMB,
+	"gpt-image-2.6-sunburst": 0.15 / USD2RMB,
 	// h3-image（2026-11-13 上架）：GPU 服务器的 MiniMax H3-Image 图片生成，
 	// 文生图 / 图生图**同一个模型**（网关按 payload 有无 image 参考图自动分派）。
 	// 走 OpenAI 兼容**同步**端点 POST /v1/images/generations。

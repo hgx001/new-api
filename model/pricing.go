@@ -395,9 +395,10 @@ func isAllowedPricingModel(name string) bool {
 		return true
 	}
 	// GPT 官方图片模型（2026-11-28 号池升 0.2.21 后可用）：官网真实名，
-	// 2.5/2.6 × flare/sunburst 四个变体，客户侧原样展示，不做改名。
-	if name == "gpt-image-2.5-flare" || name == "gpt-image-2.5-sunburst" ||
-		name == "gpt-image-2.6-flare" || name == "gpt-image-2.6-sunburst" {
+	// 客户侧原样展示，不做改名。
+	// 2026-11-29 用户决定：官方图片线只留 2.6 新版两个变体
+	// （flare ¥0.1/张、sunburst ¥0.15/张），2.5 变体下架、不进广场。
+	if name == "gpt-image-2.6-flare" || name == "gpt-image-2.6-sunburst" {
 		return true
 	}
 	// 官方渠道图片模型：上游同为 gpt-image-2，独立命名以区分二手图片渠道

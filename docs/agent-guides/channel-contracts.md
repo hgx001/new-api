@@ -87,13 +87,15 @@
 | 模型 | 官网真名 = 本站公开名 | 本站价 |
 |---|---|---|
 | 2.6 写实 | `gpt-image-2.6-flare` | ¥0.1/张 |
-| 2.6 插画 | `gpt-image-2.6-sunburst` | ¥0.1/张 |
-| 2.5 写实 | `gpt-image-2.5-flare` | ¥0.1/张 |
-| 2.5 插画 | `gpt-image-2.5-sunburst` | ¥0.1/张 |
+| 2.6 插画 | `gpt-image-2.6-sunburst` | ¥0.15/张 |
 
+- **只留 2.6 双变体（用户 2026-11-29 决定）**：官方图片线只卖 `gpt-image-2.6-flare` + `gpt-image-2.6-sunburst`；2.5 变体（`gpt-image-2.5-flare` / `gpt-image-2.5-sunburst`）下架 —— 渠道 models、abilities、目录 status、价表条目、m3only 令牌白名单**同步清**，不留残行。
+- 价目口径：flare ¥0.1/张（quota 6849）、sunburst ¥0.15/张（quota 10274）；价在 `ModelPrice`（USD 口径，¥÷7.3）+ `setting/ratio_setting/model_ratio.go` 默认值两处同源。
 - 上游对 `image_generation` 工具里的模型名**不做校验**（假名也出图），所以验证真实性必须靠 `/v1/models` 清单 + 实际出图，不能只看 200。
 - 旧名 `gpt-image-2.5-官方`（映射 `gpt-image-2`）已失效并清理；它的失败根因是 Codex 链路驱动模型被写死且账号不支持，与模型名无关。
-- 客户侧入口仍是 `POST /v1/images/generations`，返回 `b64_json`（PNG，约 1.8-2 MB/张），结算固定 6849 quota。
+- 客户侧入口仍是 `POST /v1/images/generations`，返回 `b64_json`（PNG，约 1.8-2 MB/张），按张固定价结算。
+- ⚠️ 上游对 size 不严格：请求 `1024x1024` 实收 1536x1024，日志仍记「大小 1024x1024」，按张固定计价不因此变化。
+- **双机路由现状（2026-11-29）**：老机 `api.heibaidao.cn` 已恢复 default 组（ch13 `GPT-Pool` 带 4 个 gpt-6 文本档 + 2.6 图片双变体）；**新机 `api2` 的 ch13 仍是禁用态（status=2），default 组无路由**，两台能力不一致待处理。m3only 组两边都走 ch29 `GPT-Pool-image(m3only)`。
 
 已下架（用户 2026-11-28 决定「GPT 文本只留 6.x」）：`gpt-5.2/5.3-codex-spark/5.4/5.4-mini/5.5/5.6*`。
 
