@@ -35,6 +35,33 @@
 - AutoBan恢复优先 `scripts/restore-channel.sh`，同时改channels.status与abilities.enabled；不要只见status正常就宣称全模型可用。
 - 上游key的实际格式/编码要检查，但不输出key全文；恢复后区分未授权、套餐限制与短时限流，不能每种故障都重导OAuth。
 - sub2api是自家账号池服务，按new-api渠道→sub2api路由/账号日志→上游响应关联，不只看status=active或/v1/models=200。
+
+### sub2api 账号池出口代理（2026-11-30 改造）
+
+账号池的 `proxies` 表只支持 `http/https/socks5`，**不认 vless**。原来唯一在用的「日本代理」
+（`43.167.248.149:1080` socks5）在 2026-11-30 故障：TCP 可连但 SOCKS 握手不回包（`curl` 卡在
+`Connected` 后超时，连 baidu 也 000），同机 8445/8446 同症状 —— 整台代理机的 socks 服务坏了。
+
+现改走自建首尔出口，两台 sub2api 主机各跑一个 xray 客户端旁车：
+
+| 项 | 值 |
+|---|---|
+| 容器 | `xray-seoul`，镜像 `ghcr.io/xtls/xray-core:latest`，`--restart always --user 0:0` |
+| 网络 | 加入 `sub2api_sub2api-network`，**不发布端口**，只在容器网络内可达 |
+| 配置 | 宿主机 `/opt/xray-seoul/config.json`（700/600 root，挂载为 ro） |
+| 出口 | vless+reality → `8.220.223.209:8443`（首尔，SNI `www.apple.com`，flow `xtls-rprx-vision`） |
+| sub2api 侧 | `proxies` 行 `韩国代理(首尔)` socks5 `xray-seoul:10808`，账号 `proxy_id` 指向它；`日本代理` 置 inactive |
+
+- 为什么要旁车而不是在首尔机开 socks：首尔机是 hh 生产，开公网 socks 等于对外暴露代理端口；
+  旁车复用同一条 vless 节点，不新增任何公网监听。
+- 为什么用容器名而不是容器 IP：`xray-seoul` 在 sub2api 同一 docker 网络里可由 embedded DNS 解析，
+  重建/重启换 IP 也不影响；实测 `getent hosts xray-seoul` 在 sub2api 容器内可解析。
+- sub2api 会把 `socks5://` 自动升级成 `socks5h://`（代理解 DNS，避免泄漏），所以 host 写容器名是安全的。
+- 验证（不花上游钱）：在同网络临时起 `curlimages/curl` 跑
+  `-x socks5h://xray-seoul:10808 https://ifconfig.me/ip` → 必须返回 `8.220.223.209`，
+  `https://chatgpt.com/` → 200。
+- 注意：`proxies` 表的 id 序列曾经落后于实际行（历史显式 id 插入），新增行要显式
+  `MAX(id)+1` 并 `setval('proxies_id_seq', MAX(id))`，否则报 `proxies_pkey` 重复。
 - 本机历史恢复脚本为 `deploy-vpn/sub2api_autocheck_task.py`，该目录不入Git，**先确认本机文件与计划任务存在且现行**；不能把机器私有脚本当所有源码副本都具备。
 - OAuth重导需明确授权；读取本机凭据时不打印/转存明文，expires_at按实际新JWT exp更新，不能沿用旧过期时间。
 - 模型rate_limited等待既定冷却，plan_gated不能靠重导解决；Token revoked才走对应凭据恢复。
