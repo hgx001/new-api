@@ -119,7 +119,7 @@
 
 ## MegaAI（type=64）/ wan-3.0、T3-seedance-2.5 与 m5 两档
 
-时间线：2026-10-26 wan-3.0 与别名 seedance2.5-特惠 停售；2026-11-10 按「广场零卡片渠道全删」**退役 type=64**（删注册分支/端点声明/取件代理/前端下拉，并加建渠道闸门）；**2026-11-23 重新接入**同一上游 `newapi.megabyai.cc`，上架 `T3-seedance-2.5`；**2026-11-24 下架 T3**，同渠道换成按秒计费的 `seedance-2.0-fast-m5` / `seedance-2.0-m5`。适配器包 `relay/channel/task/megabyai` 不得整体删：youkou（type=59）靠它拿「按次计费」。
+时间线：2026-10-26 wan-3.0 与别名 seedance2.5-特惠 停售；2026-11-10 按「广场零卡片渠道全删」**退役 type=64**（删注册分支/端点声明/取件代理/前端下拉，并加建渠道闸门）；**2026-11-23 重新接入**同一上游 `newapi.megabyai.cc`，上架 `T3-seedance-2.5`；**2026-11-24 下架 T3**，同渠道换成按秒计费的 `seedance-2.0-fast-m5` / `seedance-2.0-m5`；**2026-11-30 重新上架 T3**（上游规格已变：只剩 720p、¥3.8/次 → 对外 ¥4.8/次）。适配器包 `relay/channel/task/megabyai` 不得整体删：youkou（type=59）靠它拿「按次计费」。
 
 现行能力（`megabyaiCapabilities`，按模型区分，不再用全局常量）：
 
@@ -127,13 +127,14 @@
 |---|---|---|---|---|
 | `seedance-2.0-fast-m5`（在售） | 480p / 720p | 4–15 秒，**必填**（缺则 400） | 图 ≤9 / 视频 ≤3 / 音频 ≤3 | **按秒 + 分辨率档**：对外 480p ¥0.20/秒、720p ¥0.39/秒（倍率 1.95） |
 | `seedance-2.0-m5`（在售） | 480p / 720p | 4–15 秒，**必填**（缺则 400） | 图 ≤9 / 视频 ≤3 / 音频 ≤3 | **按秒 + 分辨率档**：对外 480p ¥0.25/秒、720p ¥0.48/秒（倍率 1.92） |
-| `T3-seedance-2.5`（2026-11-24 下架） | 480p / 720p | 4–30 秒 | 30 / 10 / 10 | 按次 + 分辨率档（旧价 ¥4 / ¥5）；代码能力表保留仅供在途单 |
+| `T3-seedance-2.5`（2026-11-30 重新上架） | **720p 单档** | 4–30 秒 | 30 / 10 / 10 | **按次一口价 ¥4.8/次**（上游 ¥3.8 + ¥1）；不进 `megabyaiResolutionTierModels`，`EstimateBilling` 返回 nil |
 | `wan-3.0-megabyai-retired` | 480p / 720p / 1080p | 不校验 | 10 / 5 / 5 | 归档，无路由 |
 
 - 定价口径（m5 两档）：上游各分辨率价 **+¥0.04/秒**；基准价写 480p 秒单价（`defaultModelPrice`），720p 倍率在适配器（`m5*ResolutionSizeRatio`），两处成对改。
 - 协议：`POST /v1/videos` 提交、`GET /v1/videos/{id}` 轮询、`GET /v1/videos/{id}/content` + Bearer 渠道密钥取片。参数统一用 duration/ratio/resolution/referenceImages|Videos|Audios，不与 seconds/size/image/input_reference 混用。
 - **成片地址与响应体一律对客口径**（2026-11-23 首次修正，2026-11-24 补齐）：上游轮询回执里的 video_url / url / result_url / metadata.final_video_url 指向它自己的对象存储（R2，路径里带 `hailuo-video`），还带 `billing_amount`（**上游成本**）与 `upstream_task_id`。两次拦截：adaptor 的 `ParseTaskResult` 留空 Url（轮询层落成 `/v1/videos/{本站ID}/content`），`ConvertToOpenAIVideo` **按白名单重建** `GET /v1/videos/{id}` 的响应（只留 status/progress/seconds/size/created_at/completed_at + metadata.url 代理），不"修补"上游回执。原直链在库里/管理员视图仍可见。
 - 按次模型只能带 size 倍率，**不能带 seconds**；按秒模型（m5）**必须同时给 seconds 与 size** —— 只给 size 会按 1 秒收钱（少收 3/4）。
+- **T3 只有 720p**（2026-11-30 上游口径，480p 档已取消）：传 480p/1080p 本地 400；客户不传分辨率时用能力表的 `DefaultResolution` 显式下发 720p（不能落回 wan-3.0 的 480p 兜底）。比例上游现收窄到 16:9/9:16/1:1，本站仍透传不拦截。
 - 按秒档缺时长直接 400：上游用自己的默认值而我们按 1 秒计费、或我们编一个默认值，两种都是静默错价。
 - 能力门控 fail-loud：不存在的档位/越界时长一律 400，不静默降档或截断。
 - 客户可见文案（模型描述、错误消息）不得出现上游平台名/域名；`megabyai`/`megaai` 在 `upstreamVendorLiterals` 里。公开模型名里的 `-m5` 是上游商品名（老板口径沿用），不属渠道名。

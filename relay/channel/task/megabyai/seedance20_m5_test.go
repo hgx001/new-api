@@ -221,13 +221,21 @@ func TestM5UpstreamNameIsIdentity(t *testing.T) {
 	}
 }
 
-// T3 已下架：不再出现在渠道模型表，但代码能力表仍保留（在途单兼容）。
-func TestT3RetiredFromModelList(t *testing.T) {
+// T3-seedance-2.5 重新上架（2026-11-30）：出现在渠道模型表，走统一参数契约。
+func TestT3ListedInModelList(t *testing.T) {
+	found := false
 	for _, model := range (&TaskAdaptor{}).GetModelList() {
-		require.NotEqual(t, T3Seedance25Model, model, "T3-seedance-2.5 已于 2026-11-24 下架")
+		if model == T3Seedance25Model {
+			found = true
+		}
 	}
+	require.True(t, found, "T3-seedance-2.5 已于 2026-11-30 重新上架，必须出现在模型表里")
 	require.True(t, megabyaiUnifiedContractModels[T3Seedance25Model],
-		"已下架的模型仍要走统一参数契约：在途单的轮询/取片不能因为下架改道")
+		"T3 走统一参数契约（分辨率/时长/素材都要本地校验）")
+	require.False(t, megabyaiResolutionTierModels[T3Seedance25Model],
+		"T3 只有 720p 一档，不得按分辨率档计价（会多乘一次 size 倍率）")
+	require.False(t, megabyaiPerSecondModels[T3Seedance25Model],
+		"T3 上游按次计费，不得带 seconds")
 }
 
 // ── 对客响应体不得泄露上游货源 / 成本（2026-11-24 真机发现）──

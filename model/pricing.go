@@ -465,7 +465,15 @@ func isAllowedPricingModel(name string) bool {
 	if name == "seedance-2.0-fast-m5" || name == "seedance-2.0-m5" {
 		return true
 	}
-	// T3-seedance-2.5 已于 2026-11-24 下架（同渠道换成上面两档），不再上广场。
+	// T3-seedance-2.5（MegaAI，2026-11-30 重新上架）：
+	// 上游现口径「30图10视频10音频，720p，4-30秒，不卡脸，16:9 / 9:16 / 1:1」，
+	// 按次 ¥3.8/次 → 对外 ¥4.8/次（用户口径「上游 +¥1」）。只有 720p 一档。
+	//
+	// ⚠️ 精确匹配：站内还有 seedance-2-5 / seedance-2.5 / T2-seedance-2.0 等相近名，
+	// 前缀匹配会误命中别家商品。
+	if name == "T3-seedance-2.5" {
+		return true
+	}
 	// 有赞渠道的新独立模型（2026-11-18 上架，公开名 **wan-3.0-yz**）：
 	// 上游独立模型 ID 是 wan-3.0，按秒计费 ¥0.20/秒（720P）/ ¥0.25/秒（1080P），
 	// 时长 10-30 秒逐秒可选。

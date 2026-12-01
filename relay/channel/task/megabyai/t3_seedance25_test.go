@@ -1,16 +1,19 @@
 package megabyai
 
 // ════════════════════════════════════════════════════════════════════════════
-// T3-seedance-2.5（2026-11-23 重新接入 MegaAI 时上架）的能力契约
+// T3-seedance-2.5（2026-11-30 重新上架 MegaAI）的能力契约
 // ════════════════════════════════════════════════════════════════════════════
 //
-// 上游目录原文：「30图10视频10音频，480p/720p，4-30秒，不卡脸，支持全比例」，
-// 按次计费、分辨率分档（上游 480p ¥3 / 720p ¥4；本站对外 480p ¥4 / 720p ¥5）。
+// 上游目录现行原文：「30图10视频10音频，720p，4-30秒，不卡脸，支持 16:9/9:16/1:1」，
+// 按次计费 ¥3.8/次、**只有 720p 一档**；本站对外 ¥4.8/次（上游 +¥1）。
+//
+// ⚠️ 2026-11-23 首次上架时上游是「480p/720p 两档，¥3 / ¥4」，
+// 2026-11-30 重新上架时上游已取消 480p —— 不要再照抄旧的两档配置。
 //
 // 本文件把这些边界变成可执行断言，重点守三件会直接伤到钱或客户预期的事：
 //
-//  1. **没有 1080p 档** —— 客户传 1080p 必须本地 400。静默当 720p 发上去，
-//     客户拿到的清晰度低于他要求的；静默当 1080p 计费则是我们不存在的档位。
+//  1. **只有 720p** —— 客户传 480p / 1080p 必须本地 400。静默改成 720p，
+//     客户不知道档位变了；静默按别的档计费则是我们不存在的档位。
 //  2. **时长 4–30 秒** —— 越界必须 400，不能截断成 4/30 秒（客户看不出成片为什么短了）。
 //  3. **素材上限 30/10/10** —— 比 wan-3.0 的 10/5/5 高；沿用旧上限会把合法请求拒掉。
 
@@ -29,11 +32,12 @@ import (
 func TestT3Capabilities(t *testing.T) {
 	caps := capabilityFor(T3Seedance25Model)
 
-	assert.Equal(t, []string{"480p", "720p"}, caps.Resolutions,
-		"T3 只有 480p / 720p 两档，1080p 必须走不了")
-	assert.Equal(t, 1.0, caps.SizeRatios["480p"], "480p 是基准档")
-	assert.InDelta(t, 1.25, caps.SizeRatios["720p"], 1e-9,
-		"720p 相对 480p 的倍率 = 5.0/4.0（对外价 ¥5 / ¥4）")
+	assert.Equal(t, []string{"720p"}, caps.Resolutions,
+		"T3 上游现行只有 720p 一档，480p/1080p 必须走不了")
+	assert.Equal(t, "720p", caps.defaultResolution(),
+		"未指定分辨率时必须显式下发 720p（不能落回 wan-3.0 的 480p）")
+	assert.Empty(t, caps.SizeRatios,
+		"只有一档、没有档位差价：不得配 SizeRatios（否则按次价被乘倍率）")
 	assert.Equal(t, 30, caps.MaxImages)
 	assert.Equal(t, 10, caps.MaxVideos)
 	assert.Equal(t, 10, caps.MaxAudios)
@@ -60,27 +64,28 @@ func TestUnknownModelFallsBackToWan30Caps(t *testing.T) {
 	assert.Equal(t, wan30MaxReferenceImages, caps.MaxImages)
 }
 
-// 分辨率：480p/720p 通过，1080p 显式拒绝（不静默降档）。
+// 分辨率：720p 通过，480p / 1080p 显式拒绝（不静默降/升档）。
 func TestT3ResolutionWhitelist(t *testing.T) {
 	caps := capabilityFor(T3Seedance25Model)
 
-	for _, ok := range []string{"480p", "720p", "720P", "480"} {
+	for _, ok := range []string{"720p", "720P", "720"} {
 		resolution, err := resolveMegabyaiResolution(relaycommon.TaskSubmitReq{Resolution: ok}, caps)
 		require.NoError(t, err, "分辨率 %q 应通过", ok)
 		assert.Contains(t, caps.Resolutions, resolution)
 	}
 
-	_, err := resolveMegabyaiResolution(relaycommon.TaskSubmitReq{Resolution: "1080p"}, caps)
-	require.Error(t, err, "T3 没有 1080p 档，必须显式 400 而不是静默降到 720p")
-	assert.Contains(t, err.Error(), "1080p")
-	assert.Contains(t, err.Error(), "480p", "错误文案要告诉客户能用哪几档")
+	for _, bad := range []string{"480p", "1080p"} {
+		_, err := resolveMegabyaiResolution(relaycommon.TaskSubmitReq{Resolution: bad}, caps)
+		require.Error(t, err, "T3 只有 720p 一档，%s 必须显式 400 而不是静默改档", bad)
+		assert.Contains(t, err.Error(), bad)
+	}
 }
 
-// 未指定分辨率 → 显式下发 480p 基准档（保证收的价与下发的档是同一档）。
+// 未指定分辨率 → 显式下发 720p（唯一档；保证收的价与下发的档是同一档）。
 func TestT3DefaultResolutionIsBaseTier(t *testing.T) {
 	resolution, err := resolveMegabyaiResolution(relaycommon.TaskSubmitReq{}, capabilityFor(T3Seedance25Model))
 	require.NoError(t, err)
-	assert.Equal(t, "480p", resolution)
+	assert.Equal(t, "720p", resolution)
 }
 
 // 时长 4–30 秒：未给 → 不下发（按次计费，时长不参与算钱）；
@@ -155,21 +160,18 @@ func TestWan30KeepsStricterMediaLimits(t *testing.T) {
 	assert.Contains(t, err.Error(), "10")
 }
 
-// 计费：按分辨率档给 size 倍率，且只给 size（不能带 seconds，否则按秒多扣）。
-func TestT3EstimateBillingUsesResolutionRatio(t *testing.T) {
+// 计费：只有一档、按次一口价 → EstimateBilling 必须返回 nil。
+// 带 size 会乘档位倍率，带 seconds 会按秒多扣 —— 两种都是错价。
+func TestT3EstimateBillingIsFixedPerCall(t *testing.T) {
 	adaptor := &TaskAdaptor{}
 	info := &relaycommon.RelayInfo{OriginModelName: T3Seedance25Model}
 
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Set(wan30ResolutionContextKey, "720p")
-	got := adaptor.EstimateBilling(c, info)
-	require.Len(t, got, 1, "只能带 size 倍率（按次计费，时长不参与）")
-	assert.InDelta(t, 1.25, got["size"], 1e-9)
+	require.Nil(t, adaptor.EstimateBilling(c, info),
+		"T3 按次一口价：不得返回 size/seconds 倍率")
 
-	c480, _ := gin.CreateTestContext(httptest.NewRecorder())
-	c480.Set(wan30ResolutionContextKey, "480p")
-	got480 := adaptor.EstimateBilling(c480, info)
-	assert.InDelta(t, 1.0, got480["size"], 1e-9)
+	require.Nil(t, adaptor.EstimateBilling(nil, info))
 }
 
 func mediaTypeFor(suffix string) string {

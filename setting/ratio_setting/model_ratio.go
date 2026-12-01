@@ -428,8 +428,15 @@ var defaultModelPrice = map[string]float64{
 	// seconds 与 size —— 只给 size 会按「1 秒」收费（少收）。
 	"seedance-2.0-fast-m5": 0.20 / USD2RMB,
 	"seedance-2.0-m5":      0.25 / USD2RMB,
-	// T3-seedance-2.5 已于 2026-11-24 下架（同渠道换成上面两档）：
-	// 代码默认价一并删除 —— 否则 DB 的 ModelPrice 被重建时会回落到旧价。
+	// T3-seedance-2.5（MegaAI，type=64）2026-11-30 **重新上架**：
+	// 上游只剩 720p 一档、按次 ¥3.8/次 → 对外 720p **¥4.8/次**（用户口径「上游 +¥1」）。
+	//
+	// ⚠️ 没有档位差价，所以这里就是唯一价；adaptor 不配 SizeRatios、
+	// EstimateBilling 返回 nil（不乘 size/seconds），改价只改这一处。
+	// ⚠️ 客户传 480p/1080p 均为本地 400（上游已取消 480p），不做静默降档。
+	"T3-seedance-2.5": 4.8 / USD2RMB,
+	// T3-seedance-2.5 已于 2026-11-24 下架（同渠道换成上面两档），
+	// 2026-11-30 重新上架（720p 一档 ¥4.8/次），见上方价格键。
 	// ⚠️ "wan-3.0" 这个 ModelPrice 键**曾经**存在过，现在归位给
 	// "wan-3.0-yz"（有赞渠道的新独立模型，2026-11-18 上架，按秒计费
 	// ¥0.20/秒起）。

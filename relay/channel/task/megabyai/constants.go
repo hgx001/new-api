@@ -13,15 +13,21 @@ const ChannelName = "MegaAI"
 //
 // ⚠️ 上游已不再提供无后缀的 sd-2.5（/v1/models 里只剩 sd-2.5-720p 这类带档位后缀的型号），
 // 生产渠道只挂 wan-3.0 与 seedance2.5-特惠；代码里保留 sd-2.5 是不破坏既有路径。
-// T3Seedance25Model 是 2026-11-23 重新接入 MegaAI 时上架的第二个对外模型。
+// T3Seedance25Model 是 MegaAI 渠道的按次计费模型（2026-11-23 首次上架，
+// 2026-11-24 下架，**2026-11-30 重新上架**）。
 //
-// 上游目录（/api/pricing）描述：「30图10视频10音频，480p/720p，4-30秒，不卡脸，支持全比例」，
-// 按次计费、分辨率分档（上游 480p ¥3 / 720p ¥4；本站对外 480p ¥4 / 720p ¥5）。
+// 上游目录（/api/pricing）**现行**口径：「30图10视频10音频，720p，4-30秒，不卡脸，
+// 支持 16:9 / 9:16 / 1:1」，按次计费 ¥3.8/次，**只有 720p 一档**。
+// 本站对外 ¥4.8/次（用户 2026-11-30 口径「上游 +¥1」）。
 //
-// ⚠️ **2026-11-24 下架**（用户口径「下架同渠道 T3-seedance-2.5」）：
-// 不再出现在 ModelList（渠道 models / 广场都看不到），生产库的能力行与
-// ModelPrice 键同步清除。代码里的能力表与映射**保留** —— 已建单的在途任务
-// 仍走同一条链路轮询，删掉映射会让在途单改派到 passthrough。
+// ⚠️ 与 2026-11-23 首次上架时的差异（不要照抄旧配置）：
+//   - 上游**取消了 480p 档**，只剩 720p：客户传 480p 必须本地 400，
+//     不能静默改成 720p（收了 720p 的钱却没说清档位变了）。
+//   - 上游价从「480p ¥3 / 720p ¥4」变成「720p ¥3.8」，所以本站也只剩一档价。
+//   - 比例从「全比例」收窄到 16:9 / 9:16 / 1:1（本站仍透传，不做本地拦截）。
+//
+// 因为没有档位差价：T3 **不在** megabyaiResolutionTierModels 里，
+// EstimateBilling 返回 nil，按 ModelPrice 的一口价扣费。
 const T3Seedance25Model = "T3-seedance-2.5"
 
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
@@ -49,6 +55,7 @@ var ModelList = []string{
 	"sd-2.5",
 	wan30Model,
 	Seedance25TeHuiModel,
+	T3Seedance25Model,
 	Seedance20FastM5Model,
 	Seedance20M5Model,
 }
@@ -87,22 +94,25 @@ const Seedance25TeHuiModel = "seedance2.5-特惠"
 var megabyaiUnifiedContractModels = map[string]bool{
 	wan30Model:            true,
 	Seedance25TeHuiModel:  true,
-	T3Seedance25Model:     true, // 2026-11-24 已下架，仅保在途单兼容
+	T3Seedance25Model:     true,
 	Seedance20FastM5Model: true,
 	Seedance20M5Model:     true,
 }
 
 // megabyaiResolutionTierModels 是**按分辨率档计价**的模型（其余统一契约模型是固定按次价）。
+//
+// ⚠️ T3-seedance-2.5 不在这里：上游 2026-11-30 起只剩 720p 一档 ¥3.8/次，
+// 档位之间没有差价，按 ModelPrice 一口价扣费即可（进了这个集合就会按
+// SizeRatios 再乘一次倍率，白算）。
 var megabyaiResolutionTierModels = map[string]bool{
 	wan30Model:            true,
-	T3Seedance25Model:     true, // 已下架，仅保在途单兼容
 	Seedance20FastM5Model: true,
 	Seedance20M5Model:     true,
 }
 
 // megabyaiPerSecondModels 是**按秒 + 分辨率档**双重计价的模型（2026-11-24）。
 //
-// ⚠️ 与 megabyaiResolutionTierModels 的分工：那个集合里的 wan-3.0 / T3 是
+// ⚠️ 与 megabyaiResolutionTierModels 的分工：那个集合里的 wan-3.0 是
 // 「按次 + 分辨率档」（EstimateBilling 只给 size，**绝不能给 seconds**）；
 // 这里的 m5 两档是「按秒 + 分辨率档」，必须同时给 seconds 和 size。
 // 两边弄反的后果都是静默错价：少给 seconds 时 4 秒片只收 1 秒；
@@ -193,7 +203,10 @@ const (
 //   - MaxImages/MaxVideos/MaxAudios 为 0 → 用 wan-3.0 的 10/5/5。
 type megabyaiCapability struct {
 	Resolutions []string
-	SizeRatios  map[string]float64
+	// DefaultResolution 是客户端**没给分辨率**时显式下发的档位；
+	// 为空则回落 wan30DefaultResolution（480p，wan-3.0 的最低价档）。
+	DefaultResolution string
+	SizeRatios        map[string]float64
 
 	MaxImages int
 	MaxVideos int
@@ -203,17 +216,15 @@ type megabyaiCapability struct {
 	MaxSeconds int
 }
 
-// T3 的对外价：480p ¥4.0 / 720p ¥5.0（按次）→ 1 : 5.0/4.0。
-// 基准价（480p）落在 defaultModelPrice["T3-seedance-2.5"]，这里只放档位间相对倍率。
-var t3ResolutionSizeRatio = map[string]float64{
-	"480p": 1.0,
-	"720p": 5.0 / 4.0,
-}
+// t3Resolutions 是上游 T3-seedance-2.5 的分辨率档：**只有 720p**（2026-11-30 上游口径）。
+// 客户传 480p / 1080p 都必须本地 400：静默改成 720p 等于收了 720p 的钱却
+// 没告诉客户清晰度变了，静默按对方档位计费则是多收钱。
+// 没有档位差价，所以不配 SizeRatios（EstimateBilling 返回 nil，按一口价扣费）。
+var t3Resolutions = []string{"720p"}
 
-// t3Resolutions 是上游 T3-seedance-2.5 的分辨率档（**没有 1080p**）。
-// 客户传 1080p 必须本地 400：静默改成 720p 等于收了 720p 的钱却
-// 没告诉客户清晰度降了，静默按 1080p 计费则是多收钱。
-var t3Resolutions = []string{"480p", "720p"}
+// t3DefaultResolution 是客户没给分辨率时**显式下发**的档位。
+// 只有一个档，仍然显式下发：保证「收的价」与「上游按哪档生成」是同一个档。
+const t3DefaultResolution = "720p"
 
 // m5Resolutions 是上游 m5 两档的分辨率档（同样**没有 1080p**）。
 // 上游价目表只有 480p / 720p 两个 resolution_prices 键，多传档位只会让上游自己拒。
@@ -251,13 +262,13 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MaxAudios:   wan30MaxReferenceAudios,
 	},
 	T3Seedance25Model: {
-		Resolutions: t3Resolutions,
-		SizeRatios:  t3ResolutionSizeRatio,
-		MaxImages:   30,
-		MaxVideos:   10,
-		MaxAudios:   10,
-		MinSeconds:  4,
-		MaxSeconds:  30,
+		Resolutions:       t3Resolutions,
+		DefaultResolution: t3DefaultResolution,
+		MaxImages:         30,
+		MaxVideos:         10,
+		MaxAudios:         10,
+		MinSeconds:        4,
+		MaxSeconds:        30,
 	},
 	Seedance20FastM5Model: {
 		Resolutions: m5Resolutions,

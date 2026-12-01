@@ -49,20 +49,30 @@ func resolveWan30Resolution(req relaycommon.TaskSubmitReq) (string, error) {
 // resolveMegabyaiResolution 在能力表的档位白名单内解析分辨率。
 //
 // 与 resolveWan30Resolution 的区别：那个是 wan-3.0 的三档（480p/720p/1080p），
-// T3-seedance-2.5 只有两档 —— 传 1080p 必须 400，不能默默当成 720p 发上去
-// （上游会按自己的默认/最高档收钱，而我们对客户按 480p 收了费）。
+// 各模型只认自己能力表的档位 —— T3-seedance-2.5 只有 720p（2026-11-30 口径），
+// 传 480p/1080p 必须 400，不能默默当成 720p 发上去（上游会按自己那档收费，
+// 而我们对客户按别的档收了费）。
 func resolveMegabyaiResolution(req relaycommon.TaskSubmitReq, caps megabyaiCapability) (string, error) {
 	resolution, provided, err := resolveWan30ResolutionWithSource(req)
 	if err != nil {
 		return "", err
 	}
 	if !provided {
-		return wan30DefaultResolution, nil
+		return caps.defaultResolution(), nil
 	}
 	if !containsString(caps.Resolutions, resolution) {
 		return "", fmt.Errorf("this model only supports %s, got %s", strings.Join(caps.Resolutions, ", "), resolution)
 	}
 	return resolution, nil
+}
+
+// defaultResolution 返回本模型在客户端未指定分辨率时要下发的档位。
+// 能力表没配就用 wan30DefaultResolution（wan-3.0 的最低档）。
+func (c megabyaiCapability) defaultResolution() string {
+	if c.DefaultResolution != "" {
+		return c.DefaultResolution
+	}
+	return wan30DefaultResolution
 }
 
 func containsString(list []string, value string) bool {

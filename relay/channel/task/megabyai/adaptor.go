@@ -93,7 +93,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	// 分辨率必须在本地归一：按分辨率档计价的模型猜错档位就是少收钱；
 	// 锁定档位的模型（seedance2.5-特惠）只认自己那一档，给别的档位直接 400；
-	// T3-seedance-2.5 只有 480p/720p 两档，1080p 也必须 400。
+	// T3-seedance-2.5 只有 720p 一档，传 480p/1080p 也必须 400。
 	caps := capabilityFor(info.OriginModelName)
 	tier, locked := megabyaiLockedTierModels[info.OriginModelName]
 	var resolution string
@@ -143,7 +143,9 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 // EstimateBilling 返回计费倍率。
 //
 //   - sd-2.5：固定按次价 → nil（禁止带入 seconds/size，否则会按秒多扣费）。
-//   - wan-3.0 / T3-seedance-2.5：上游按次计价（时长不参与），只有分辨率档参与 → **只给 size**。
+//   - wan-3.0：上游按次计价（时长不参与），只有分辨率档参与 → **只给 size**。
+//   - T3-seedance-2.5：唯一档位 720p、一口价 → nil（带 size 会乘多重倍率）。
+//   - seedance-2.0-fast-m5 / seedance-2.0-m5：上游**按秒** + 分辨率档 → size + seconds。
 //   - seedance-2.0-fast-m5 / seedance-2.0-m5：上游**按秒** + 分辨率档 → size + seconds。
 //   - seedance2.5-特惠：固定 ¥3.0/条 → nil（不按分辨率分档，也不乘时长）。
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
@@ -163,7 +165,7 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	caps := capabilityFor(info.OriginModelName)
 	ratio := caps.SizeRatios[resolution]
 	if ratio == 0 {
-		ratio = caps.SizeRatios[wan30DefaultResolution]
+		ratio = caps.SizeRatios[caps.defaultResolution()]
 	}
 	ratios := map[string]float64{}
 	if ratio != 0 {
