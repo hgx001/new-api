@@ -120,13 +120,28 @@ SELECT 'seedance-2.5-kivo',
    SELECT 1 FROM models WHERE model_name = 'seedance-2.5-kivo' AND deleted_at IS NULL
  );
 
--- ---------- 4. 价表：720P 基准 ¥0.40/秒 → 0.40/7.3 = 0.0547945205479452 ----------
--- 480P（0.625）与 1080P（2.625）倍率在 adaptor 的 kivoResolutionSizeRatio
+-- ---------- 4. 价表：480P 基准 ¥0.25/秒 → 0.25/7.3 = 0.03424657534246575 ----------
+-- 基准档取**最低价档 480P**（与 hk-wan3 同口径：标价挂最低档，倍率往上乘）
+-- 720P（1.6）/ 1080P（4.2）的倍率在 adaptor 的 kivoResolutionSizeRatio
 -- 与 options.YouzanWan3Pricing.ratios 里，三处必须成对改。
 UPDATE options
    SET value = jsonb_set(value::jsonb, '{seedance-2.5-kivo}',
-                         to_jsonb(0.05479452054794521::double precision))::text
+                         to_jsonb(0.03424657534246575::double precision))::text
  WHERE key = 'ModelPrice';
+
+-- ---------- 5. YouzanWan3Pricing：把 kivo 纳入加价/钉价/倍率 ----------
+-- 存在的 option 才是权威口径（一旦存在，代码里的 defaultPolicy 就不再生效），
+-- 所以动态倍率必须在库里同步一份，否则「标 ¥0.25 却按 ¥0.40 乘法算」会错位。
+UPDATE options
+   SET value = jsonb_set(
+                 jsonb_set(
+                   jsonb_set(value::jsonb,
+                             '{markup,seedance-2.5-kivo}', '{"*": 0.05}'::jsonb),
+                   '{fixed_prices,seedance-2.5-kivo}',
+                   '{"480P": 0.25, "720P": 0.40, "1080P": 1.05}'::jsonb),
+                 '{ratios,seedance-2.5-kivo}',
+                 '{"480P": 1.0, "720P": 1.6, "1080P": 4.2}'::jsonb)
+ WHERE key = 'YouzanWan3Pricing';
 
 COMMIT;
 
@@ -137,8 +152,10 @@ COMMIT;
 -- 3) 卡片：  SELECT status, sort_weight, left(description,30) FROM models
 --            WHERE model_name='seedance-2.5-kivo' AND deleted_at IS NULL;
 -- 4) 价表：  SELECT round((value::jsonb->>'seedance-2.5-kivo')::numeric * 7.3, 4)
---            FROM options WHERE key='ModelPrice';   -- 期望 0.4000
--- 5) 广场：  /api/pricing 里应有 seedance-2.5-kivo，model_price=0.05479452054794521
+--            FROM options WHERE key='ModelPrice';   -- 期望 0.2500（480P 基准）
+-- 5) 倍率：  SELECT value::jsonb->'ratios'->'seedance-2.5-kivo' FROM options WHERE key='YouzanWan3Pricing';
+--            期望 480P 1.0 / 720P 1.6 / 1080P 4.2
+-- 6) 广场：  /api/pricing 里应有 seedance-2.5-kivo，model_price=0.03424657534246575
 --            （前端 isPerSecondModel 已登记 → 显示「/秒」）
 --
 -- 回滚（数据侧）：
@@ -146,3 +163,5 @@ COMMIT;
 --   DELETE FROM abilities WHERE model='seedance-2.5-kivo';
 --   UPDATE models SET status=0 WHERE model_name='seedance-2.5-kivo';
 --   UPDATE options SET value = (value::jsonb - 'seedance-2.5-kivo')::text WHERE key='ModelPrice';
+--   UPDATE options SET value = value::jsonb #- '{ratios,seedance-2.5-kivo}' #- '{markup,seedance-2.5-kivo}'
+--     #- '{fixed_prices,seedance-2.5-kivo}' WHERE key='YouzanWan3Pricing';

@@ -148,20 +148,20 @@ func TestKivoBillingIsPerSecondByResolution(t *testing.T) {
 	got := billing(relaycommon.TaskSubmitReq{Model: kivoModel, Duration: 10, Resolution: "480P"})
 	require.NotNil(t, got)
 	assert.Equal(t, float64(10), got["seconds"], "按秒计费必须带真实秒数")
-	assert.InDelta(t, 0.625, got["size"], 1e-9, "480P 相对 720P 基准的倍率 = 0.25/0.40")
+	assert.InDelta(t, 1.0, got["size"], 1e-9, "480P 是最低价档 = 基准（倍率 1）")
 
 	got = billing(relaycommon.TaskSubmitReq{Model: kivoModel, Duration: 10, Resolution: "720P"})
 	require.NotNil(t, got)
-	assert.InDelta(t, 1.0, got["size"], 1e-9)
+	assert.InDelta(t, 1.6, got["size"], 1e-9, "720P 倍率 = 0.40/0.25")
 
 	got = billing(relaycommon.TaskSubmitReq{Model: kivoModel, Duration: 10, Resolution: "1080P"})
 	require.NotNil(t, got)
-	assert.InDelta(t, 2.625, got["size"], 1e-9, "1080P 倍率 = 1.05/0.40")
+	assert.InDelta(t, 4.2, got["size"], 1e-9, "1080P 倍率 = 1.05/0.25")
 
 	got = billing(relaycommon.TaskSubmitReq{Model: kivoModel, Duration: 4})
 	require.NotNil(t, got)
 	assert.Equal(t, float64(4), got["seconds"], "没传分辨率也按真实秒数收")
-	assert.InDelta(t, 1.0, got["size"], 1e-9, "没传分辨率 → 720P（基准档）")
+	assert.InDelta(t, 1.6, got["size"], 1e-9, "没传分辨率 → 缺省 720P（1.6 倍）")
 }
 
 // 参考视频**不并入**计费秒数（上游 none/present 同价）。
@@ -247,9 +247,17 @@ func TestKivoRequestBodyShape(t *testing.T) {
 	require.Len(t, media, 3)
 }
 
-// 基价落库口径：720P 基准 ¥0.40，内部按 USD 等值（÷7.3）存储。
+// 基价落库口径：480P（最低价档）基准 ¥0.25/秒，内部按 USD 等值（÷7.3）存储。
 func TestKivoDefaultPrice(t *testing.T) {
 	price, ok := ratio_setting.GetDefaultModelPriceMap()["seedance-2.5-kivo"]
 	require.True(t, ok, "defaultModelPrice 必须配 seedance-2.5-kivo，否则查不到价会静默免单")
-	assert.InDelta(t, 0.40/7.3, price, 1e-12)
+	assert.InDelta(t, 0.25/7.3, price, 1e-12)
+}
+
+// 基准档 = 480P（最低价），倍率向上乘：720P 1.6、1080P 4.2。
+// 反了就是「标 ¥0.25 收 ¥0.40」的静默错价。
+func TestKivoResolutionRatiosUseCheapestTierAsBase(t *testing.T) {
+	require.InDelta(t, 1.0, resolutionRatioForModel(kivoModel, "480P"), 1e-9)
+	require.InDelta(t, 1.6, resolutionRatioForModel(kivoModel, "720P"), 1e-9)
+	require.InDelta(t, 4.2, resolutionRatioForModel(kivoModel, "1080P"), 1e-9)
 }

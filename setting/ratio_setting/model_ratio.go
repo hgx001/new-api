@@ -439,10 +439,11 @@ var defaultModelPrice = map[string]float64{
 	// 上游按秒 + 分辨率档 480p 0.20 / 720p 0.35 / 1080p 1.00（参考视频不额外收费），
 	// 对外每档 +¥0.05/秒 → 480P ¥0.25 / 720P ¥0.40 / 1080P ¥1.05（4K 不卖）。
 	//
-	// ⚠️ 这里只能写 **720P 基准档秒单价**（= 缺省分辨率那一档），480P/1080P
-	// 由 kivoResolutionSizeRatio（0.625 / 2.625）乘上去，两处必须成对改。
+	// ⚠️ 这里只能写 **480P 基准档秒单价**（= 最低价档），720P/1080P
+	// 由 kivoResolutionSizeRatio（1.6 / 4.2）乘上去，两处必须成对改。
+	// 缺省交付档是 720P，但**标价挂最低档**（与 hk-wan3 同口径）。
 	// ⚠️ 按秒模型必须同时给 seconds 与 size（见 youzanwan3.EstimateBilling）。
-	"seedance-2.5-kivo": 0.40 / USD2RMB,
+	"seedance-2.5-kivo": 0.25 / USD2RMB,
 	// T3-seedance-2.5 已于 2026-11-24 下架（同渠道换成上面两档），
 	// 2026-11-30 重新上架（720p 一档 ¥4.8/次），见上方价格键。
 	// ⚠️ "wan-3.0" 这个 ModelPrice 键**曾经**存在过，现在归位给
