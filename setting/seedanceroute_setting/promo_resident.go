@@ -46,6 +46,8 @@ const (
 	// ⚠️ 目标模型的契约由中间件的校验器按名字分派（见
 	// middleware/seedance_route_promo_resident.go 的
 	// promoResidentTargetMediaError）：换目标时校验器必须一起换。
+	// ⚠️ 目标还必须**保留首尾帧语义**：二春把 first_frame/last_frame 当普通
+	// 参考图收，所以带首尾帧的请求会被中间件挡回源链路，不会改派过去。
 	DefaultPromoResidentModel = "wan3-新大陆"
 
 	// DefaultPromoShortOwnModel 自营短档（漫屋 ch20：固定 720p / 9:16 /

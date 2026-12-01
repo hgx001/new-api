@@ -138,6 +138,23 @@ func TestPromoResidentSkipsBelowTargetMinDuration(t *testing.T) {
 	}
 }
 
+// TestPromoResidentSkipsFramesForTargetWithoutFrameSemantics
+// 带首尾帧的请求不能改派到「把 first_frame/last_frame 当普通参考图」的目标。
+//
+// 2026-12-01 常驻目标从客美（原生支持首尾帧）换成 wan3-新大陆（二春，
+// 把帧归到 input_images）时补的闸：不改派就留在源链路（mw 原生支持首尾帧），
+// 改了就是「客户要首帧、拿到参考图」的静默降级。
+func TestPromoResidentSkipsFramesForTargetWithoutFrameSemantics(t *testing.T) {
+	applyPromoPolicy(t, false, nil)
+
+	body := `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",` +
+		`"media":[{"type":"first_frame","url":"https://cdn.example.com/f.png"}]}`
+	rec := runRouteFull(t, body)
+
+	assert.Equal(t, body, rec.body, "目标不保留首尾帧语义时必须留在源链路")
+	assert.Empty(t, rec.originModel)
+}
+
 // TestPromoResidentNoChannelKeepsSource 目标没渠道时不改写（改写后重试不会退回源模型）。
 func TestPromoResidentNoChannelKeepsSource(t *testing.T) {
 	applyPromoPolicy(t, false, nil)

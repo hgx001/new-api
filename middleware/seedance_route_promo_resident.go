@@ -104,6 +104,19 @@ func tryPromoResidentRoute(
 		}
 	}
 
+	// 首尾帧闸门：目标链路必须真的支持「首帧/尾帧」语义。
+	//
+	// 客美 tj 把 first_frame / last_frame 当独立角色发给上游；二春（wan3-新大陆）
+	// 的 adaptor 把它们归到 input_images（普通参考图）—— 改派过去客户要的
+	// 「首帧」会静默变成「参考图」，成片从「从这里开始」变成「参考这个画面」。
+	// 留在源链路（mw-sd2.5-flash 原生支持首尾帧）才是对的。
+	// 2026-12-01 常驻目标换成新大陆时补的这道闸。
+	if hasFrameMedia(body) && strings.TrimSpace(target) != seedanceroute_setting.Wan3TjTargetModel {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过常驻改派：请求带首尾帧，目标 %s 不保留首帧/尾帧语义，保持源链路", target))
+		return false
+	}
+
 	// 素材闸门：直接用**目标链路自己**的校验器判，不另写一套。
 	// 素材上限 / 首尾帧 / MIME / 单文件大小都在它里面；不通过就留在源链路。
 	// 2026-12-01 常驻目标从客美 tj 换成 wan3-新大陆（二春），校验器跟着换 ——
