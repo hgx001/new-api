@@ -172,6 +172,11 @@ func upstreamCatalogWarnings(models []youzanwan3.UpstreamModel) []string {
 		"wan-3.0-pro":        true,
 		// hk-wan3（2026-11-19 接入）：公开名 == 上游 ID。
 		"hk-wan3": true,
+		// seedance-2.5-kivo（2026-11-30 接入）：公开名 == 上游 ID。
+		// 它的 /v1/models 不返回按秒价（只在 /api/pricing 的 billing_expr 里），
+		// 所以同步任务会报一条「未提供按秒价格、本次跳过」—— 那是预期行为，
+		// 售价已钉死在 youzanwan3_setting.FixedPrices。
+		"seedance-2.5-kivo": true,
 	}
 	for id := range upstream {
 		if !knownUpstreamIDs[id] {

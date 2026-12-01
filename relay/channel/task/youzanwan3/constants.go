@@ -209,7 +209,82 @@ var ModelList = []string{
 	mwSd25FlashModel,
 	// 2026-11-25：MAGI-2（多模态参考，按分辨率按条计费）。
 	magi2Model,
+	// 2026-11-30：seedance-2.5-kivo（SD2.5 按秒稳定线路，三档分辨率）。
+	kivoModel,
 }
+
+// ════════════════════════════════════════════════════════════════════════════
+// seedance-2.5-kivo（2026-11-30 上架）
+// ════════════════════════════════════════════════════════════════════════════
+//
+// 上游目录（api.youzan666.vip 的 /api/pricing，2026-11-30 实查）：
+// 卡片名「SD2.5特价渠道」、描述「SD2.5按秒稳定渠道」，tags 「视频,系列:SD2.5」。
+// 计费是 tiered_expr 的**按秒 + 分辨率档**，参考视频 none/present 同价
+// （带参考视频不额外收费，但上游会记录 input_video_seconds）：
+//
+// 上游成本：480p 0.20 / 720p 0.35 / 1080p 1.00 / 4k 1.80（元/秒）
+// 本站售价（用户 2026-11-30 口径「每档 +¥0.05/秒」）：
+//
+// 480p 0.25 / 720p 0.40 / 1080p 1.05；**4k 不开卖**（不卖就不收，不给“想买买不到”的台阶）
+//
+// ⚠️ 公开名 == 上游 ID（与 hk-wan3 / magi-2 同口径，/v1/models 里就是这个名字）。
+// ⚠️ 请求体形态与 SD2.5 母本 seedance-2.5 一致：
+//
+//	duration（整数）+ resolution（**小写**）+ ratio + media 数组，
+//	与上游 docs 的 seedance-2.5 示例逐字同形（mw-sd2.5-flash 也是这同一形态）。
+//
+// ⚠️ 时长 4–30 整数秒，不传默认 5 秒（上游示例值，也是最短的一档：按秒计费，
+// 不传就不应该按长时间收费）。
+// ⚠️ 素材上限按用户 2026-11-30 口径 **30 图 / 10 视频 / 10 音频**（合计 ≤50），
+// 参考视频/音频各自累计 ≤30 秒（同上游 -plus / -wx 线路口径）。
+const kivoModel = "seedance-2.5-kivo"
+
+// kivoResolutions 是 kivo 在售的三档分辨率（4k 不卖，见上）。
+var kivoResolutions = []string{"480P", "720P", "1080P"}
+
+// kivoDefaultResolution 是没传分辨率时的缺省档。
+//
+// 取 720P（站内视频模型的主流默认档）：ModelPrice 的基准档必须与它同档，
+// 否则会出现「标价是一个价、默认交付另一个价」。
+const kivoDefaultResolution = "720P"
+
+// kivoRatios 是支持的成片画幅（同上游 seedance-2.5 家族：16:9 / 9:16 / 4:3 / 3:4 / 1:1 / 21:9）。
+// 不支持 adaptive / auto —— 不在白名单就落缺省 16:9（不 400，老客户照旧能跑）。
+var kivoRatios = []string{"16:9", "9:16", "4:3", "3:4", "1:1", "21:9"}
+
+// kivoDefaultRatio 是没传画幅时的缺省值。
+const kivoDefaultRatio = "16:9"
+
+// kivoResolutionSizeRatio：kivo 按秒 + 分辨率档的 size 倍率。
+//
+// 基准档取 **720P**（¥0.40/秒，与 kivoDefaultResolution 同档）：
+//
+//	480P  0.25/0.40 = 0.625（低于基准 —— 客户选便宜档打折，正常）
+//	720P  1.0
+//	1080P 1.05/0.40 = 2.625
+//
+// ⚠️ 改价时 ModelPrice 与本表必须一起改；这里是动态倍率（YouzanWan3Pricing）
+// 读不到时的兜底。
+var kivoResolutionSizeRatio = map[string]float64{
+	"480P":  0.25 / 0.40,
+	"720P":  1.0,
+	"1080P": 1.05 / 0.40,
+}
+
+const (
+	// kivoMinDuration / kivoDefaultDuration：4–30 秒，不传按 5 秒。
+	kivoMinDuration     = 4
+	kivoDefaultDuration = 5
+
+	// 素材上限（用户 2026-11-30 口径）：30 图 / 10 视频 / 10 音频，合计 ≤50。
+	kivoMaxReferenceImages = 30
+	kivoMaxReferenceVideos = 10
+	kivoMaxReferenceAudios = 10
+	kivoMaxTotalMedia      = 50
+
+	// 参考视频/参考音频各自累计时长上限（同上游 -plus / -wx 线路：各 ≤30 秒）。
+	kivoMaxReferenceSeconds = 30
+)
 
 // videoResolutionSizeRatio：上游 wan3.0-video 三档同价（0.18 ⚡/秒 = ¥0.18/秒），
 // 售价统一 ¥0.23/秒（上游 + ¥0.05），故三档倍率均为 1。

@@ -237,6 +237,11 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if taskErr := validateSJWan3PrimeExplicitResolution(req); taskErr != nil {
 		return taskErr
 	}
+	// kivo 的 4K 挡：上游有 4k 档（¥1.80/秒）但本站不开卖。
+	// 静默回落 720P 等于「客户要 4K、拿到 720P」，必须 fail-loud。
+	if taskErr := validateKivoExplicitResolution(req); taskErr != nil {
+		return taskErr
+	}
 	// 促销族 1080P 兜底：常驻上游 SJ-wan3-prime 仅 720P。
 	// 正常流量会在路由层被改派到 seedance-2-0-fast，走到这里说明没改派成功。
 	if taskErr := validatePromoResolutionForModel(req); taskErr != nil {
@@ -387,6 +392,9 @@ func validateExplicitDurationForModel(req relaycommon.TaskSubmitReq) *dto.TaskEr
 		// hk-wan3 上游 4 秒起（文档 2026-11-19），不夹紧：夹到 5 秒等于
 		// 「客户要 4 秒多付一秒的钱」。
 		lowerBound = hkWan3MinDuration
+	case isKivoModel(req.Model):
+		// kivo：4–30 秒都合法（按秒计费，不夹紧）。
+		lowerBound = kivoMinDuration
 	case isPromoFamilyModel(req.Model):
 		// 母本特惠 5 秒起（常驻 SJ-wan3-prime 只接 15-30 秒，5-14 秒由
 		// 路由层改派豆包 Fast）；活动版按次档保持 4 秒下界。
@@ -467,6 +475,33 @@ func validateSJWan3PrimeExplicitResolution(req relaycommon.TaskSubmitReq) *dto.T
 			if normalized := normalizeResolution(raw); normalized != primeDefaultResolution {
 				return rejected(raw)
 			}
+		}
+	}
+	return nil
+}
+
+// validateKivoExplicitResolution 校验 kivo 请求显式要的分辨率。
+//
+// 在售只有 480P / 720P / 1080P。上游还有一档 4k（¥1.80/秒）但我们没开价：
+// 不问就静默回落 720P，客户拿到 720P 的片还以为自己报的 4K 只是“便宜了”；
+// 反过来按 4K 收钱又是我们不存在的商品。所以显式要 4K 一律 400。
+//
+// 其它写法（空、乱写）沿用全站“非法档位不报错、落缺省”的口径。
+func validateKivoExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskError {
+	if !isKivoModel(req.Model) {
+		return nil
+	}
+	candidates := []string{req.Resolution}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["resolution"].(string); ok {
+			candidates = append(candidates, raw)
+		}
+	}
+	for _, raw := range candidates {
+		if strings.EqualFold(strings.TrimSpace(raw), "4k") || normalizeResolution(raw) == "4K" {
+			return service.TaskErrorWrapperLocal(
+				errors.New("该模型不支持 4K，可选分辨率：480P / 720P / 1080P"),
+				"invalid_resolution", http.StatusBadRequest)
 		}
 	}
 	return nil
@@ -633,6 +668,11 @@ func validateGenerationSecondsWithReferenceVideo(c *gin.Context, media []relayco
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isMagi2Model(taskReq.Model) {
 			return nil
 		}
+		// kivo 同 MAGI-2：生成时长与参考素材时长是两条独立上限（各 30 秒），
+		// 套上「有参考视频就只能生成 15 秒」会把能跑的单挡掉。
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isKivoModel(taskReq.Model) {
+			return nil
+		}
 	}
 	if generation <= maxGenerationSecondsWithVideo {
 		return nil
@@ -678,6 +718,10 @@ func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycomm
 	if c != nil {
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isMagi2Model(taskReq.Model) {
 			limit = magi2MaxReferenceSeconds
+		}
+		// kivo：参考视频累计 ≤30 秒（同上游 -plus / -wx 线路口径）。
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isKivoModel(taskReq.Model) {
+			limit = kivoMaxReferenceSeconds
 		}
 	}
 	if total > limit {
@@ -742,6 +786,16 @@ func isWan30ProModel(model string) bool {
 // 按秒计费），表现是「客户按文档传 5 秒被拒」或「按秒多收」。
 func isMagi2Model(model string) bool {
 	return strings.TrimSpace(model) == magi2Model
+}
+
+// isKivoModel 判断是不是 seedance-2.5-kivo（2026-11-30 上架，SD2.5 按秒稳定线路）。
+//
+// 边界：时长 4–30 秒（不传默认 5）、480P/720P/1080P 三档逐档定价、
+// 画幅 16:9/9:16/4:3/3:4/1:1/21:9、素材 30 图/10 视频/10 音频。
+// 请求体形态与 SD2.5 母本 seedance-2.5 一致（duration 整数 + 小写 resolution
+// + ratio + media 数组），不要落进旧标准版分支（seconds 字符串 + 只有 720P/1080P）。
+func isKivoModel(model string) bool {
+	return strings.TrimSpace(model) == kivoModel
 }
 
 func isWan30Model(model string) bool {
@@ -907,7 +961,7 @@ func upstreamModelFor(model string) (string, error) {
 	case wan30ProModel:
 		// 公开名与上游 ID 完全一致（文档要求「请求使用精确模型 ID」）。
 		return wan30ProModel, nil
-	case hkWan3Model, magi2Model:
+	case hkWan3Model, magi2Model, kivoModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
 		return strings.TrimSpace(model), nil
 	case r2vModel:
@@ -1039,8 +1093,18 @@ func normalizeResolutionForModel(model, resolution string) string {
 			return ""
 		}
 	}
+	if isKivoModel(model) {
+		// seedance-2.5-kivo：480P / 720P / 1080P 三档逐档定价（¥0.25 / ¥0.40 / ¥1.05）。
+		// 三档全放行：480P 是最便宜的一档，不能静默升到 720P（那是按贵档收钱）。
+		// 4K 不卖：上游有 4k 档（1.80/秒）但我们没开价，显式要 4K 在校验阶段 400。
+		switch resolution {
+		case "480P", "720P", "1080P":
+			return resolution
+		default:
+			return ""
+		}
+	}
 	if isPrimeModel(model) {
-		// 上游 prime 只提供 720P / 1080P：480P 请求按最低档 720P 执行，
 		// 既不静默升到更贵的 1080P，也让请求能够成功。
 		// 2026-11-15 起 prime 收窄为仅 720P，显式 1080P 的直连请求在
 		// validatePrimeExplicitResolution 阶段 400（促销族仍支持 1080P ——
@@ -1091,6 +1155,10 @@ func defaultResolutionForModel(model string) string {
 	if isHkWan3Model(model) {
 		// hk-wan3 文档缺省 720p（不是最低档 480P，也不是更贵的 1080P）。
 		return "720P"
+	}
+	if isKivoModel(model) {
+		// kivo 缺省 720P（与 ModelPrice 基准档同档，避免「标一个价、默认交付另一个价」）。
+		return kivoDefaultResolution
 	}
 	if isPrimeModel(model) {
 		return primeDefaultResolution
@@ -1201,6 +1269,10 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 			// mw-sd2.5-flash 文档缺省 5 秒；与对外下界同值，
 			// 客户不传时长时拿到的片长不会低于承诺。
 			return mwSd25FlashDefaultDuration
+		case isKivoModel(model):
+			// kivo 按秒计费：不传就按最短档 5 秒（上游示例值），
+			// 不能默认 10/30 秒 —— 那是替客户多买秒数。
+			return kivoDefaultDuration
 		}
 		if isPerCallModel(model) || isPrimeOnlyModel(model) {
 			return perCallFixedDuration
@@ -1267,6 +1339,16 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 			return r2vMinDuration
 		}
 		return r2vMaxDuration
+	}
+	if isKivoModel(model) {
+		// kivo：4–30 秒。显式越界已在 validate 阶段 400，这里只做夹紧兜底。
+		if duration < kivoMinDuration {
+			return kivoMinDuration
+		}
+		if duration > maxDuration {
+			return maxDuration
+		}
+		return duration
 	}
 	if isPrimeOnlyModel(model) {
 		// 2026-11-15 起 prime 只接 30 秒：显式时长一律落到 30
@@ -1367,6 +1449,11 @@ func resolveRatio(req relaycommon.TaskSubmitReq) string {
 	if isMagi2Model(req.Model) {
 		allowedRatios = magi2Ratios
 		fallback = magi2DefaultRatio
+	}
+	// seedance-2.5-kivo：同 SD2.5 家族六档画幅，缺省 16:9。
+	if isKivoModel(req.Model) {
+		allowedRatios = kivoRatios
+		fallback = kivoDefaultRatio
 	}
 	candidates := make(relaycommon.TaskRatioCandidates, len(allowedRatios))
 	for _, ratio := range allowedRatios {
@@ -1486,7 +1573,7 @@ func buildMedia(req relaycommon.TaskSubmitReq) ([]relaycommon.TaskMedia, error) 
 	// MAGI-2 同样收顶层数组（文档：使用 image_urls / video_urls / audio_urls 传素材），
 	// 客户照文档只传这些字段时，不并进来就会被静默丢弃（付了钱、成片里没素材）。
 	if isWan30ProModel(req.Model) || isWan30Model(req.Model) || isHkWan3Model(req.Model) ||
-		isPromoResidentMw(req.Model) || isMagi2Model(req.Model) {
+		isPromoResidentMw(req.Model) || isMagi2Model(req.Model) || isKivoModel(req.Model) {
 		media = append(media, legacyVideoAudioMedia(req)...)
 	}
 	return media, validateMedia(media, req.Model)
@@ -1599,8 +1686,15 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 			return err
 		}
 	}
-	if counts["reference_image"] > maxReferenceImages {
-		return errors.Errorf("youzan wan3 accepts at most %d reference images", maxReferenceImages)
+	// 素材上限按模型分：默认是标准版的 10/5/5（合计 20）；
+	// kivo 按用户口径 30/10/10（合计 50）。
+	limitImages, limitVideos, limitAudios, limitTotal := maxReferenceImages, maxReferenceVideos, maxReferenceAudios, maxTotalMedia
+	if isKivoModel(model) {
+		limitImages, limitVideos, limitAudios, limitTotal =
+			kivoMaxReferenceImages, kivoMaxReferenceVideos, kivoMaxReferenceAudios, kivoMaxTotalMedia
+	}
+	if counts["reference_image"] > limitImages {
+		return errors.Errorf("youzan wan3 accepts at most %d reference images", limitImages)
 	}
 	// 2026-11-15 上游切换：标准版 wan3.0-video 的 media **仅接受 reference_image**
 	// （上游文档原话「wan3.0-video 当前路由的 media 素材仅接受 reference_image 类型」）。
@@ -1625,18 +1719,18 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 	// （10 图 / 5 视频 / 5 音频）与首尾帧。不放行等于把「换更宽的上游」
 	// 变成「比原来更窄的能力」—— 原来音视频靠规则九改派 CapCut，现在直达。
 	if !isPrimeOnlyModel(model) && !isWan30ProModel(model) && !isWan30Model(model) && !isHkWan3Model(model) &&
-		!isPromoResidentMw(model) && !isMagi2Model(model) &&
+		!isPromoResidentMw(model) && !isMagi2Model(model) && !isKivoModel(model) &&
 		(counts["reference_video"] > 0 || counts["reference_audio"] > 0) {
 		return errors.New("参考视频/参考音频已不再支持：上游 2026-11-15 切换后该链路仅接受 reference_image 参考图，请去掉视频/音频素材后重试（需要参考音视频请改用支持它们的模型）")
 	}
-	if counts["reference_video"] > maxReferenceVideos {
-		return errors.Errorf("youzan wan3 accepts at most %d reference videos", maxReferenceVideos)
+	if counts["reference_video"] > limitVideos {
+		return errors.Errorf("youzan wan3 accepts at most %d reference videos", limitVideos)
 	}
-	if counts["reference_audio"] > maxReferenceAudios {
-		return errors.Errorf("youzan wan3 accepts at most %d reference audios", maxReferenceAudios)
+	if counts["reference_audio"] > limitAudios {
+		return errors.Errorf("youzan wan3 accepts at most %d reference audios", limitAudios)
 	}
-	if total := counts["reference_image"] + counts["reference_video"] + counts["reference_audio"]; total > maxTotalMedia {
-		return errors.Errorf("youzan wan3 accepts at most %d media items in total", maxTotalMedia)
+	if total := counts["reference_image"] + counts["reference_video"] + counts["reference_audio"]; total > limitTotal {
+		return errors.Errorf("youzan wan3 accepts at most %d media items in total", limitTotal)
 	}
 	return nil
 }
@@ -1868,6 +1962,10 @@ func (a *TaskAdaptor) buildRequestBodyWithOptions(req relaycommon.TaskSubmitReq,
 		// MAGI-2：duration（整数）+ resolution（小写）+ ratio，
 		// 素材走顶层 image_urls / video_urls / audio_urls。
 		return buildMagi2RequestBody(req, upstreamModel, prompt, media)
+	case isKivoModel(req.Model):
+		// kivo：与 SD2.5 母本同形态（duration 整数 + 小写 resolution + ratio
+		// + media 数组），所以与 mw-sd2.5-flash 共用同一个构造函数。
+		return buildKivoRequestBody(req, upstreamModel, prompt, media)
 	}
 	body := map[string]interface{}{
 		"model":      upstreamModel,
@@ -2130,6 +2228,43 @@ func buildMwSd25FlashRequestBody(
 	return common.Marshal(body)
 }
 
+// buildKivoRequestBody 按上游 SD2.5 家族的契约构造请求体。
+//
+// 上游 docs 的 seedance-2.5 示例（kivo 同形态）：
+//
+//	{"model":"seedance-2.5","prompt":"...","duration":5,
+//	 "resolution":"720p","ratio":"16:9",
+//	 "media":[{"type":"reference_image","url":"..."}]}
+//
+// 要点：
+//   - 时长字段叫 **duration**（整数），不是 seconds；
+//   - resolution 下发**小写**（480p / 720p / 1080p）；
+//   - 素材走 media 数组，不是顶层 images/videos/audios。
+func buildKivoRequestBody(
+	req relaycommon.TaskSubmitReq,
+	upstreamModel, prompt string,
+	media []relaycommon.TaskMedia,
+) ([]byte, error) {
+	resolution := strings.ToLower(resolveResolutionForModel(req, req.Model))
+	if resolution == "" {
+		// 理论上到不了：分辨率已归一为 480P/720P/1080P。
+		// 真到了说明调用顺序被人改坏了 —— 明确报错，不要给上游发一个不认的档位。
+		return nil, errors.Errorf(
+			"seedance-2.5-kivo 无法推导合法分辨率：resolution=%q", req.Resolution)
+	}
+	body := map[string]interface{}{
+		"model":      upstreamModel,
+		"prompt":     prompt,
+		"duration":   resolveDurationForModel(req, req.Model),
+		"resolution": resolution,
+		"ratio":      resolveRatio(req),
+	}
+	if len(media) > 0 {
+		body["media"] = media
+	}
+	return common.Marshal(body)
+}
+
 // hkWan3AudioEnabled 返回本次 hk-wan3 请求是否要成片音轨。
 //
 // 优先级（高 → 低）：
@@ -2243,10 +2378,10 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	resolution := resolveResolutionForModel(req, modelName)
 	ratio := resolutionRatioForModel(modelName, resolution)
 	seconds := resolveDurationForModel(req, modelName)
-	// hk-wan3 的参考视频**不额外收费**（2026-11-20 老板口径）：seconds 只取
-	// 生成时长，不并入 refVideoSeconds。参考视频照样在 validate 阶段探测并
-	// 校验时长上限（那是上游的能力约束，与售价无关）。
-	if isHkWan3Model(modelName) {
+	// hk-wan3 / kivo 的参考视频**不额外收费**：seconds 只取生成时长，不并入
+	// refVideoSeconds（kivo 上游计费式里 reference_video none/present 同价）。
+	// 参考视频照样在 validate 阶段探测并校验时长上限（那是上游的能力约束）。
+	if isHkWan3Model(modelName) || isKivoModel(modelName) {
 		return map[string]float64{"seconds": float64(seconds), "size": ratio}
 	}
 	if value, ok := c.Get(refVideoSecondsContextKey); ok {
@@ -2337,6 +2472,17 @@ func resolutionRatioForModel(model, resolution string) float64 {
 			return ratio
 		}
 		if ratio := magi2ResolutionSizeRatio[resolution]; ratio > 0 {
+			return ratio
+		}
+		return 1
+	}
+	if isKivoModel(model) {
+		// kivo：基价 720P ¥0.40/秒，480P 0.625、1080P 2.625。
+		// 先读动态倍率（同步任务若纳入它，改价无需发版），读不到用常量表。
+		if ratio, ok := youzanwan3_setting.GetResolutionRatio(kivoModel, resolution); ok {
+			return ratio
+		}
+		if ratio := kivoResolutionSizeRatio[resolution]; ratio > 0 {
 			return ratio
 		}
 		return 1

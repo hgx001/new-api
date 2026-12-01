@@ -284,6 +284,13 @@ export function isPerSecondModel(model: PricingModel): boolean {
   if (name === 'hk-wan3') {
     return true
   }
+  // 有赞 seedance-2.5-kivo（2026-11-30 上广场）：SD2.5 按秒稳定线路，
+  // 按**秒**计费（480P ¥0.25 / 720P ¥0.40 / 1080P ¥1.05），参考视频不额外收费。
+  // ⚠️ 必须精确匹配：不能用 startsWith('seedance-2.5') —— T3-seedance-2.5（按次）
+  // 与 seedance-2.5-plus / -wx 等相近名都是不同商品，前缀匹配会把「/次」翻成「/秒」。
+  if (name === 'seedance-2.5-kivo') {
+    return true
+  }
   return (
     name.startsWith('wan3.0-video') ||
     name.startsWith('wan3.0-smart') ||
@@ -460,6 +467,15 @@ export function getModelHighlightKeys(model: PricingModel): string[] {
         '4-30s',
         '1080p supported',
         '1:1 supported',
+      ]
+    // seedance-2.5-kivo：同 hk-wan3，参考视频不额外收费（上游 none/present 同价），
+    // 但素材上限更宽（30 图 / 10 视频 / 10 音频）。
+    case 'seedance-2.5-kivo':
+      return [
+        'Reference video is free',
+        '4-30s',
+        '1080p supported',
+        '21:9 supported',
       ]
     default:
       return []

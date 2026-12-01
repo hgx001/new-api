@@ -55,6 +55,10 @@ func (a *TaskAdaptor) setReferenceAudioSeconds(c *gin.Context, media []relaycomm
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isMagi2Model(taskReq.Model) {
 			audioLimit = float64(magi2MaxReferenceSeconds)
 		}
+		// kivo：参考音频累计 ≤30 秒（同上游 -plus / -wx 线路口径）。
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isKivoModel(taskReq.Model) {
+			audioLimit = float64(kivoMaxReferenceSeconds)
+		}
 	}
 	unmeasured, enforceErr := taskcommon.EnforceReferenceAudioMaxSeconds(
 		ctx, urls, audioLimit, client)

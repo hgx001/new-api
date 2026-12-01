@@ -474,6 +474,12 @@ func isAllowedPricingModel(name string) bool {
 	if name == "T3-seedance-2.5" {
 		return true
 	}
+	// seedance-2.5-kivo（有赞 Wan3，2026-11-30 上架）：
+	// 上游 SD2.5 按秒稳定线路，480p/720p/1080p 三档逐档定价（对外 ¥0.25 / ¥0.40 / ¥1.05 每秒）。
+	// 精确匹配 —— 站内还有 seedance-2.5 / seedance-2.5-flash / seedance2.5-特惠 等相近名。
+	if name == "seedance-2.5-kivo" {
+		return true
+	}
 	// 有赞渠道的新独立模型（2026-11-18 上架，公开名 **wan-3.0-yz**）：
 	// 上游独立模型 ID 是 wan-3.0，按秒计费 ¥0.20/秒（720P）/ ¥0.25/秒（1080P），
 	// 时长 10-30 秒逐秒可选。
