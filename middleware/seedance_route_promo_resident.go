@@ -38,6 +38,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/channel/task/erchun"
 	"github.com/QuantumNous/new-api/relay/channel/task/kemeitv"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
@@ -103,11 +104,14 @@ func tryPromoResidentRoute(
 		}
 	}
 
-	// 素材闸门：直接用目标链路的校验器判，不另写一套。
-	// 素材上限 / 首尾帧互斥 / 后缀白名单都在它里面；不通过就留在源链路。
+	// 素材闸门：直接用**目标链路自己**的校验器判，不另写一套。
+	// 素材上限 / 首尾帧 / MIME / 单文件大小都在它里面；不通过就留在源链路。
+	// 2026-12-01 常驻目标从客美 tj 换成 wan3-新大陆（二春），校验器跟着换 ——
+	// 客美的校验器不查 MIME 与单文件体积，用它放行再让二春在上传阶段拒，
+	// 客户看到的是「白等一轮 + 一个看不懂的报错」。
 	var mediaReq relaycommon.TaskSubmitReq
 	if raw, err := common.Marshal(body); err == nil && common.Unmarshal(raw, &mediaReq) == nil {
-		if err := kemeitv.ValidateIncomingMedia(mediaReq); err != nil {
+		if err := promoResidentTargetMediaError(target, mediaReq); err != nil {
 			logger.LogInfo(c, fmt.Sprintf(
 				"条件路由跳过常驻改派：目标链路的素材校验不通过（%v），保持源链路", err))
 			return false
@@ -127,11 +131,11 @@ func tryPromoResidentRoute(
 		seconds = promoResidentDefaultSeconds
 	}
 
-	// 客美下限 5 秒（2026-11-24 起）：低于下限改派过去会被本地 400，
-	// 留在源链路让客户照常出片（源链路对短时长的处理由它自己负责）。
+	// 常驻目标的下限 5 秒：客美是 5、二春是 2 —— 取**严的那一边**。
+	// 低于下限改派过去会被目标 adaptor 本地 400，留在源链路让客户照常出片。
 	if seconds < kemeitv.MinDurationSeconds {
 		logger.LogInfo(c, fmt.Sprintf(
-			"条件路由跳过常驻改派：时长 %d 秒低于客美下限 %d 秒，保持源链路",
+			"条件路由跳过常驻改派：时长 %d 秒低于常驻目标下限 %d 秒，保持源链路",
 			seconds, kemeitv.MinDurationSeconds))
 		return false
 	}
@@ -153,15 +157,32 @@ func tryPromoResidentRoute(
 	if !applyRewrittenBody(c, rewritten, billingOriginModel) {
 		return false
 	}
-	// 计费按**源模型**口径：客美 tj 的 720P 倍率是 1.81（绝对档位价反推），
+	// 计费按**源模型**口径：目标链路的 720P 倍率（客美 1.81 / 二春 1.74）
 	// 不覆盖就会把特惠的 ¥0.20/秒 乘成 ¥0.36/秒。秒数**不覆盖** ——
-	// 客美 adaptor 自己会算「生成秒数 + 参考视频秒数」，与 mw 同口径。
+	// 两个目标 adaptor 都自己算「生成秒数 + 参考视频秒数」，与 mw 同口径。
 	setRouteBillingContext(c, 0, sourceModelSizeRatio(sourceModel, promoResidentDeliveryResolution))
 
 	logger.LogInfo(c, fmt.Sprintf(
 		"条件路由：未命中其它规则，改派 %s → %s（常驻链路，%d 秒，计费仍按 %s）",
 		sourceModel, target, seconds, sourceModel))
 	return true
+}
+
+// promoResidentTargetMediaError 用**常驻目标自己的**素材校验器判一次。
+//
+// 不另写一套判据：素材上限 / 首尾帧 / MIME 白名单 / 单文件体积都在目标
+// adaptor 里，两套判据迟早漂。
+//
+// 2026-12-01 常驻目标从客美 tj 换成 wan3-新大陆（二春）时，这里必须一起换：
+// 客美的校验器不查 MIME 与单文件大小，拿它放行会让二春在上传阶段拒，
+// 客户看到的是「白等一轮 + 一个不懂的报错」。
+func promoResidentTargetMediaError(target string, req relaycommon.TaskSubmitReq) error {
+	switch strings.TrimSpace(target) {
+	case seedanceroute_setting.Wan3XindaluTargetModel:
+		return erchun.ValidateIncomingMedia(req)
+	default:
+		return kemeitv.ValidateIncomingMedia(req)
+	}
 }
 
 // tryPromoShortOwnRoute 把「≤15 秒 + 9:16」的促销族请求改派到自营 sd- 档。

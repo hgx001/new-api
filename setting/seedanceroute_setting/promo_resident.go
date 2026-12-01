@@ -13,8 +13,11 @@ package seedanceroute_setting
 //
 // 落地方式：**尽量复用已有开关**，只新增两处配置：
 //
-//	① source_overrides[特惠].promo_resident_model = "wan3.0-video-tj"
-//	   → 「没有别的规则接手时」的常驻执行链路（本文件）；
+//	① source_overrides[特惠].promo_resident_model = "wan3-新大陆"
+//	   → 「没有别的规则接手时」的常驻执行链路（本文件）。
+//	   （2026-11-23 最初是客美 tj "wan3.0-video-tj"，2026-12-01 换成二春
+//	    "wan3-新大陆"：客美 720P 成本约 ¥0.25/秒、二春 ¥0.192/秒，
+//	    而特惠只收 ¥0.20/秒 —— 走客美长单是倒贴的。）
 //	② promo_short_own_enabled = true
 //	   → ≤15 秒且 9:16 的请求走自营 sd-seedance-2.0fast（本文件）。
 //
@@ -22,15 +25,28 @@ package seedanceroute_setting
 //
 //	> 15 秒 → seedance-2-5        ← 规则一（seconds_rule_enabled + seconds_trigger_seconds=15）
 //	≤ 15 秒 → seedance-2-0-fast   ← 规则六豆包 Fast（short_fast_enabled + short_trigger_seconds=15）
-//	带参考视频/音频/首尾帧        ← 什么规则都不命中 → 落回常驻 tj（②之外的兜底）
+//	带参考视频/音频/首尾帧        ← 什么规则都不命中 → 落回常驻链路（②之外的兜底）
 //
 // 为什么常驻要用 source_overrides 里的**模型名**而不是一个 bool：只有特惠要走
 // 客美 tj，活动版（按次 ¥4.5/次）必须留在自己的链路；用「该源模型的常驻目标」
 // 表达，活动版不配这个字段就天然不受影响，不需要在中间件里写死模型名。
 
 const (
-	// DefaultPromoResidentModel 常驻执行模型（客美 Kemeitv 的 tj 档）。
-	DefaultPromoResidentModel = "wan3.0-video-tj"
+	// DefaultPromoResidentModel 常驻执行模型。
+	//
+	// 2026-12-01 用户口径：**从客美 tj（wan3.0-video-tj）换成 wan3-新大陆**，
+	// 理由「成本更低」。成本对比（元/秒，720P 交付档）：
+	//
+	//	客美 tj   上游 0.15 基准 × 1.8116 ≈ ¥0.25/秒 → 30 秒 ¥7.50
+	//	wan3-新大陆 上游 0.192/秒                → 30 秒 ¥5.76
+	//
+	// 而促销族母本特惠收的是 ¥0.20/秒（30 秒 ¥6.00）：走客美 30 秒单**倒贴**
+	// ¥1.50，走新大陆还能赚 ¥0.24。这就是换货的直接原因。
+	//
+	// ⚠️ 目标模型的契约由中间件的校验器按名字分派（见
+	// middleware/seedance_route_promo_resident.go 的
+	// promoResidentTargetMediaError）：换目标时校验器必须一起换。
+	DefaultPromoResidentModel = "wan3-新大陆"
 
 	// DefaultPromoShortOwnModel 自营短档（漫屋 ch20：固定 720p / 9:16 /
 	// 4–15 秒 / **9 张**参考图）。
