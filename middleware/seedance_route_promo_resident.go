@@ -40,6 +40,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relay/channel/task/erchun"
 	"github.com/QuantumNous/new-api/relay/channel/task/kemeitv"
+	"github.com/QuantumNous/new-api/relay/channel/task/youzanwan3"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 
@@ -106,12 +107,12 @@ func tryPromoResidentRoute(
 
 	// 首尾帧闸门：目标链路必须真的支持「首帧/尾帧」语义。
 	//
-	// 客美 tj 把 first_frame / last_frame 当独立角色发给上游；二春（wan3-新大陆）
-	// 的 adaptor 把它们归到 input_images（普通参考图）—— 改派过去客户要的
-	// 「首帧」会静默变成「参考图」，成片从「从这里开始」变成「参考这个画面」。
-	// 留在源链路（mw-sd2.5-flash 原生支持首尾帧）才是对的。
-	// 2026-12-01 常驻目标换成新大陆时补的这道闸。
-	if hasFrameMedia(body) && strings.TrimSpace(target) != seedanceroute_setting.Wan3TjTargetModel {
+	// 客美 tj / hk-wan3 把 first_frame / last_frame 当独立角色发给上游；
+	// 二春（wan3-新大陆）的 adaptor 把它们归到 input_images（普通参考图）——
+	// 改派过去客户要的「首帧」会静默变成「参考图」。
+	// 2026-12-01 常驻目标两次换货时补的闸：目标不支持就留在源链路
+	// （mw-sd2.5-flash 原生支持首尾帧）。
+	if hasFrameMedia(body) && !promoResidentTargetKeepsFrames(target) {
 		logger.LogInfo(c, fmt.Sprintf(
 			"条件路由跳过常驻改派：请求带首尾帧，目标 %s 不保留首帧/尾帧语义，保持源链路", target))
 		return false
@@ -144,12 +145,12 @@ func tryPromoResidentRoute(
 		seconds = promoResidentDefaultSeconds
 	}
 
-	// 常驻目标的下限 5 秒：客美是 5、二春是 2 —— 取**严的那一边**。
+	// 常驻目标的下限按目标分：客美 5 秒、hk-wan3 4 秒、二春 2 秒。
 	// 低于下限改派过去会被目标 adaptor 本地 400，留在源链路让客户照常出片。
-	if seconds < kemeitv.MinDurationSeconds {
+	if minSeconds := promoResidentTargetMinSeconds(target); seconds < minSeconds {
 		logger.LogInfo(c, fmt.Sprintf(
 			"条件路由跳过常驻改派：时长 %d 秒低于常驻目标下限 %d 秒，保持源链路",
-			seconds, kemeitv.MinDurationSeconds))
+			seconds, minSeconds))
 		return false
 	}
 
@@ -170,9 +171,14 @@ func tryPromoResidentRoute(
 	if !applyRewrittenBody(c, rewritten, billingOriginModel) {
 		return false
 	}
-	// 计费按**源模型**口径：目标链路的 720P 倍率（客美 1.81 / 二春 1.74）
+	// 计费按**源模型**口径：目标链路的 720P 倍率（客美 1.81 / 二春 1.74 / hk-wan3 1.39）
 	// 不覆盖就会把特惠的 ¥0.20/秒 乘成 ¥0.36/秒。秒数**不覆盖** ——
-	// 两个目标 adaptor 都自己算「生成秒数 + 参考视频秒数」，与 mw 同口径。
+	// 目标 adaptor（youzanwan3 / kemeitv / erchun）都自己算
+	// 「生成秒数 + 参考视频秒数」，与 mw 同口径。
+	//
+	// ⚠️ hk-wan3 例外：它自己的 EstimateBilling 对 hk-wan3 模型名**不并入**参考视频秒
+	// （上游不收）。但改派后 billingModelName 取的是**源模型名**（特惠），
+	// 所以走的仍是通用分支、参考视频照旧并入 —— 与特惠对客户的计费口径一致。
 	setRouteBillingContext(c, 0, sourceModelSizeRatio(sourceModel, promoResidentDeliveryResolution))
 
 	logger.LogInfo(c, fmt.Sprintf(
@@ -193,8 +199,40 @@ func promoResidentTargetMediaError(target string, req relaycommon.TaskSubmitReq)
 	switch strings.TrimSpace(target) {
 	case seedanceroute_setting.Wan3XindaluTargetModel:
 		return erchun.ValidateIncomingMedia(req)
+	case seedanceroute_setting.Wan3HkModel:
+		// hk-wan3 在 youzan 渠道（type 63）里，用自己的素材契约：
+		// 图 10 / 视频 5 / 音频 5 / 合计 20，首尾帧与参考素材互斥，只收公网 http(s)。
+		return youzanwan3.ValidateIncomingMedia(req, seedanceroute_setting.Wan3HkModel)
 	default:
 		return kemeitv.ValidateIncomingMedia(req)
+	}
+}
+
+// promoResidentTargetKeepsFrames 判断常驻目标是否保留「首帧/尾帧」语义。
+//
+// 二春（wan3-新大陆）把 first_frame / last_frame 归到 input_images（普通参考图），
+// 改派过去是静默降级；客美与 hk-wan3 都当独立角色发上游。
+func promoResidentTargetKeepsFrames(target string) bool {
+	switch strings.TrimSpace(target) {
+	case seedanceroute_setting.Wan3XindaluTargetModel:
+		return false
+	default:
+		return true
+	}
+}
+
+// promoResidentTargetMinSeconds 是各常驻目标自己的时长下限（秒）。
+//
+// 数值与目标 adaptor 的常量对齐：客美 5、hk-wan3 4、二春 2。
+// 低于下限改派过去会被目标 adaptor 本地 400 —— 那是「路由层制造的回归」。
+func promoResidentTargetMinSeconds(target string) int {
+	switch strings.TrimSpace(target) {
+	case seedanceroute_setting.Wan3HkModel:
+		return 4
+	case seedanceroute_setting.Wan3XindaluTargetModel:
+		return 2
+	default:
+		return kemeitv.MinDurationSeconds
 	}
 }
 
