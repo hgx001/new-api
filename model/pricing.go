@@ -482,6 +482,15 @@ func isAllowedPricingModel(name string) bool {
 	if name == "T3-seedance-2.5" {
 		return true
 	}
+	// T1-seedance-2.5-720（MegaAI，2026-12-02 接入）：
+	// 与 T3-seedance-2.5 同一个上游、同一套任务接口，但**是另一个商品**（价格不同，不是别名）：
+	// 只出 720p、4–30 秒、30图/10视/10音，按次一口价对外 ¥4.5/次
+	// （用户 2026-12-02 口径「定价 4.5 一条」）。
+	//
+	// ⚠️ 精确匹配：站内还有 T2-seedance-2.0 / T3-seedance-2.5 / seedance-2-5 等相近名。
+	if name == "T1-seedance-2.5-720" {
+		return true
+	}
 	// seedance-2.5-kivo（有赞 Wan3，2026-11-30 上架）：
 	// 上游 SD2.5 按秒稳定线路，480p/720p/1080p 三档逐档定价（对外 ¥0.25 / ¥0.40 / ¥1.05 每秒）。
 	// 精确匹配 —— 站内还有 seedance-2.5 / seedance-2.5-flash / seedance2.5-特惠 等相近名。

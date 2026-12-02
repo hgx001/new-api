@@ -187,8 +187,9 @@ func TestIsAllowedPricingModelManwuWan3TeHui(t *testing.T) {
 }
 
 // OpenCode Go（oc-go，渠道 35）文本模型（2026-12-02 上架）：
-//   deepseek-v4.1-flash-1017 —— 对外名，渠道 model_mapping 转上游 deepseek-v4.1-flash；
-//   mimo-v2.6-flash          —— 上游同名。
+//
+//	deepseek-v4.1-flash-1017 —— 对外名，渠道 model_mapping 转上游 deepseek-v4.1-flash；
+//	mimo-v2.6-flash          —— 上游同名。
 //
 // 定价口径 = 官网 Go 档位（USD/1M tokens）；deepseek 是峰谷价，站内按高峰档统一计费。
 // hy4-flash-free 上游已停止提供（11-28 尚可用，现在 400），暂不上架，因此不得出现在广场。
@@ -220,4 +221,19 @@ func TestIsAllowedPricingModelDoubaoSeedance25Flash(t *testing.T) {
 	require.True(t, isAllowedPricingModel("seedance-2-5"))
 	require.True(t, isAllowedPricingModel("seedance-2-0"))
 	require.True(t, isAllowedPricingModel("cp-seedance-2.5flash"))
+}
+
+// T1-seedance-2.5-720（MegaAI，2026-12-02 上架）必须能进模型广场；
+// 精确匹配，相近的假名不得被这条放行。
+func TestIsAllowedPricingModelSeedance25T1(t *testing.T) {
+	require.True(t, isAllowedPricingModel("T1-seedance-2.5-720"),
+		"T1-seedance-2.5-720 必须出现在模型广场")
+	for _, near := range []string{
+		"T1-seedance-2.5",
+		"T1-seedance-2.5-1080",
+		"t1-seedance-2.5-720",
+	} {
+		assert.False(t, isAllowedPricingModel(near),
+			"相近名 %q 不得被 T1 的放行规则命中", near)
+	}
 }

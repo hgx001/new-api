@@ -30,6 +30,21 @@ const ChannelName = "MegaAI"
 // EstimateBilling 返回 nil，按 ModelPrice 的一口价扣费。
 const T3Seedance25Model = "T3-seedance-2.5"
 
+// T1Seedance25Model 是同上游（MegaAI，type=64）的另一档 Seedance 2.5 商品（2026-12-02 接入）。
+//
+// 上游目录（/api/pricing）原文：「参考素材按条计费，不额外累加参考视频秒数；文生、图生和混合
+// 参考使用同一计费单位。模型：T1-seedance-2.5-720。仅支持 720p；时长为 4～30 秒的 JSON 整数。
+// 画幅比例支持 21:9、16:9、9:16、1:1、4:3、3:4。提示词最多 15000 字符，默认生成声音，
+// 不支持关闭声音或负面提示词字段。参考图片最多 30 张、参考视频最多 10 段、参考音频最多 10 段，
+// 素材合计不超过 50 份。」
+//
+// 与 T3-seedance-2.5 的关系：**同一个上游、同一套任务接口，但是两个独立商品**（价格不同，
+// 不能互为别名）。上游名带 `-720` 后缀，本站对外名与上游名一致，渠道无需配 model_mapping。
+//
+// 本站对外 **¥4.5/次**（用户 2026-12-02 口径「定价 4.5 一条」）。按次一口价、只有 720p 一档，
+// 所以**不进** megabyaiResolutionTierModels / megabyaiPerSecondModels，EstimateBilling 返回 nil。
+const T1Seedance25Model = "T1-seedance-2.5-720"
+
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
 //
 // 上游是两个独立商品（同族但不同价，不能互为别名）：
@@ -56,6 +71,7 @@ var ModelList = []string{
 	wan30Model,
 	Seedance25TeHuiModel,
 	T3Seedance25Model,
+	T1Seedance25Model,
 	Seedance20FastM5Model,
 	Seedance20M5Model,
 }
@@ -95,6 +111,7 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	wan30Model:            true,
 	Seedance25TeHuiModel:  true,
 	T3Seedance25Model:     true,
+	T1Seedance25Model:     true,
 	Seedance20FastM5Model: true,
 	Seedance20M5Model:     true,
 }
@@ -130,6 +147,7 @@ var megabyaiUpstreamModels = map[string]string{
 	wan30Model:            wan30Model,
 	Seedance25TeHuiModel:  wan30Model,
 	T3Seedance25Model:     T3Seedance25Model,
+	T1Seedance25Model:     T1Seedance25Model,
 	Seedance20FastM5Model: Seedance20FastM5Model,
 	Seedance20M5Model:     Seedance20M5Model,
 }
@@ -226,6 +244,14 @@ var t3Resolutions = []string{"720p"}
 // 只有一个档，仍然显式下发：保证「收的价」与「上游按哪档生成」是同一个档。
 const t3DefaultResolution = "720p"
 
+// t1Resolutions 是上游 T1-seedance-2.5-720 的分辨率档：**只有 720p**（上游目录写明「仅支持 720p」）。
+//
+// 与 T3 相同的单档口径，但两者是**独立商品**（价格不同），所以各自一份能力表，
+// 改一个不会把另一个的档位带偏。
+var t1Resolutions = []string{"720p"}
+
+const t1DefaultResolution = "720p"
+
 // m5Resolutions 是上游 m5 两档的分辨率档（同样**没有 1080p**）。
 // 上游价目表只有 480p / 720p 两个 resolution_prices 键，多传档位只会让上游自己拒。
 var m5Resolutions = []string{"480p", "720p"}
@@ -264,6 +290,17 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 	T3Seedance25Model: {
 		Resolutions:       t3Resolutions,
 		DefaultResolution: t3DefaultResolution,
+		MaxImages:         30,
+		MaxVideos:         10,
+		MaxAudios:         10,
+		MinSeconds:        4,
+		MaxSeconds:        30,
+	},
+	// T1-seedance-2.5-720：同样 30 图 / 10 视频 / 10 音频、4–30 秒、只出 720p，
+	// 没有档位差价（固定按次价），所以不配 SizeRatios。
+	T1Seedance25Model: {
+		Resolutions:       t1Resolutions,
+		DefaultResolution: t1DefaultResolution,
 		MaxImages:         30,
 		MaxVideos:         10,
 		MaxAudios:         10,
