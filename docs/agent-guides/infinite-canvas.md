@@ -25,22 +25,44 @@
 画布原生只有「地址栏 `?baseUrl=&apiKey=`」一条导入通道，密钥会进浏览器历史和访问日志。fork 里改成同源 iframe 调用：
 
 ```js
-// 画布启动时挂到 window 上
+// 画布启动时挂到 window 上；宿主按分组循环调用，一个分组一条渠道
 window.__infiniteCanvasApplyChannel({
   baseUrl: 'https://api2.heibaidao.cn/v1',
   apiKey: 'sk-…',                     // 当前登录用户的令牌明文
   models: [{ name, capability, scriptId }],
-  channelId: 'newapi',
-  channelName: 'new-api',
-  groupName: '默认分组',
+  channelId: 'newapi-<分组>',          // 按分组名固定，重复注入覆盖同一条，不堆重复渠道
+  channelName: 'new-api · <分组>',
+  groupName: '<分组>',
 })
 ```
 
-- 宿主侧实现：`web/default/src/features/canvas/index.tsx`（取令牌 → `/api/token/` 列表 → `fetchTokenKey` 取明文 → `GET /v1/models` 拿模型清单 → 轮询注入，直到画布挂上入口）。令牌选择优先「无 `model_limits`」的那个：服务端列表按 id 倒序，直接取第一个会把画布绑到用户最后创建、可能限了模型/分组的令牌上。
+- 宿主侧实现：`web/default/src/features/canvas/index.tsx`（取令牌 → `/api/token/` 列表 → `fetchTokenKey` 取明文 → `GET /v1/models` 拿模型清单 → 轮询注入，直到画布挂上入口）。
+- **按分组注入，不是一个令牌打天下**：本站文本 / 图片 / 视频模型分在不同分组，只注入「最合用的那一个」会让其它创作标签页是空的。分组内令牌逐个试，某个令牌的分组被判 403 就换同组下一个；`channelId` 固定成 `newapi-<分组>`，每次都覆盖同一渠道，模型清单变了也能刷新。
+- 令牌分组为空表示「跟随用户自己的分组」。
 - 画布侧实现：`packages/workbench/src/services/channels/injected.ts` + `startup/browser.ts`。
 - iframe 必须 `sandbox='allow-scripts allow-same-origin'`（同源注入的前提，oxlint 会对这条规则报错，已就地禁用并注释原因）。
 - 顶部导航项由 `hooks/use-top-nav-links.ts` 生成，开关在 `lib/nav-modules.ts` 的 `canvas`（默认显示，后端 `HeaderNavModules` 可置 false 隐藏）。
 - `injected.ts` 里对配置 store 用**动态 import**：静态导入会形成 store → channels runtime → 启动流程的循环，运行时拿到 `undefined`（实测白屏，`Cannot read properties of undefined (reading 'state')`）。
+- `/v1/models` 必须用裸 `fetch` + `credentials: 'omit'`：走共享 `api` 实例会被换成浏览器会话令牌，服务端收到 web 令牌而不是 API Key（401）。
+
+## 用户零密钥也能用（自动补建）
+
+普通用户不先去「API 密钥」页建令牌，画布进去就该能用。宿主按下面三步补齐，全部在前端完成，注册流程**不**预建令牌（`GENERATE_DEFAULT_TOKEN` 默认关）：
+
+1. 后台「画布模型」清单（选项 `canvas_models`，面板在 `系统设置 → 模型 → 画布模型`）经 `/api/status` 的 `CanvasModels` 下发，形如 `[{model, capability}]`，顺序即展示顺序；只保留模型广场在售的模型，空清单表示「不筛选，全部模型都能选」。
+2. 清单里每个模型在哪些分组，由**用户维度**的 `/api/pricing` 决定（`enable_groups` 已按用户可用分组过滤，`all` 映射到用户自己的分组）。`/api/status` 故意不带分组：那是管理员的全量分组表，不该公开，也不代表该用户可用。
+3. 用户一条令牌都没有的分组，进画布时自动建一条 `画布 · <分组>`（`unlimited_quota`，不限模型，只绑该分组），建完重新拉清单并注入。保护：同分组 10 分钟冷却（`sessionStorage`）、单次最多补 3 条、建不出来就退回顶部提示让用户自己建。
+
+额度仍是用户余额在扣，自动建的密钥只是「不额外设上限」；哪些模型能用由后台清单决定，不写在这条密钥上。
+
+## 浏览器存储按账号隔离
+
+画布的 IndexedDB / localStorage 按 **origin** 隔离、不按账号隔离：同一浏览器换账号登录会看到上一个人的作品，还能读出他渠道里的 API Key。
+
+- 宿主打开画布时带 `?ns=<用户ID>&v=<时间戳>`（`features/canvas/storage.ts`），画布侧 `utils/storage-namespace.ts` 把它拼进每个存储键（`name@<ns>`）。
+- 上线命名空间前的那份共享存储由 `purgeLegacyCanvasStorage()` 清一次（只删没有 `@账号` 后缀的老键）。
+- `v` 是一次性缓存号：画布是独立镜像的静态站，只靠缓存头救不了已经缓存的旧 `index.html`。
+
 
 ## 协议脚本（fork 内置）
 

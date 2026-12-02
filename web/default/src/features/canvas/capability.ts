@@ -25,9 +25,9 @@ export type CanvasCapability = 'text' | 'image' | 'video' | 'audio'
  * 纯正则按顺序判会把它绑到视频脚本，结果拿图片模型去 POST /v1/videos。
  */
 const VIDEO_MODEL_PATTERN =
-  /seedance|wan\d|wan3|video|magi|omni|kling|vidu|hailuo|h3/i
+  /seedance|wan\d|wan3|wanx|sora|veo|kling|vidu|hailuo|hunyuan-?video|magi|omni|h3|video/i
 const IMAGE_MODEL_PATTERN =
-  /seedream|banana|image|nano|flux|dall|midjourney|mj/i
+  /seedream|banana|image|imagen|nano|flux|dall|midjourney|mj\d|mj2|muse|z-image|qwen-image|t2i/i
 const AUDIO_MODEL_PATTERN = /tts|speech|voice|audio|music|suno/i
 
 /**
@@ -76,10 +76,12 @@ export function detectCapability(
  * 画布用哪个调用脚本。
  *
  * 图片有两条互不兼容的协议，选错会 404 或拿到非图片语义的回执：
- *   - 同步图片：/v1/images/generations，模型声明 image-generation
- *     （h3-image、gpt-image-*）；
- *   - 任务图片：POST /v1/videos + 轮询，模型声明 openai-video
- *     （Nano Banana Pro、Seedream 4.5、Seedream 5.0 Flash）。
+ *   - 同步图片：/v1/images/generations（模型声明 image-generation，或者根本没有声明任务端点）；
+ *   - 任务图片：POST /v1/videos + 轮询（模型声明 openai-video）。
+ *
+ * 只有「声明了 openai-video」才走任务协议。名字叫 image、但端点只有 openai 的模型
+ * （gemini-3.1-flash-image-preview、mu1-muse-image）在本站走的是 /v1/images/generations，
+ * 把它们送进 /v1/videos 只会 404。
  */
 export function detectScriptId(
   capability: CanvasCapability,
@@ -87,9 +89,7 @@ export function detectScriptId(
 ): string {
   if (capability === 'video') return 'newapi-video'
   if (capability === 'image') {
-    return detectCapabilityFromEndpoints(endpoints) === 'image'
-      ? 'newapi-image'
-      : 'newapi-image-task'
+    return usesTaskProtocol(endpoints) ? 'newapi-image-task' : 'newapi-image'
   }
   if (capability === 'audio') return 'openai-chat-audio'
   return 'openai-chat-text'

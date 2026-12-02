@@ -17,10 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 
-import {
-  detectCapability,
-  detectScriptId,
-} from '@/features/canvas/capability'
+import { detectCapability, detectScriptId } from '@/features/canvas/capability'
 
 /**
  * 画布把模型绑到调用脚本，选错脚本的表现是「生图打到 /v1/videos」或
@@ -36,20 +33,29 @@ import {
  */
 describe('canvas capability detection', () => {
   test('image-generation endpoint always means sync image', () => {
-    assert.equal(detectCapability('h3-image', ['image-generation', 'openai']), 'image')
+    assert.equal(
+      detectCapability('h3-image', ['image-generation', 'openai']),
+      'image'
+    )
     assert.equal(
       detectCapability('gpt-image-2.6-flare', ['image-generation', 'openai']),
       'image'
     )
     // 即使名字像视频也要听端点的。
-    assert.equal(detectCapability('h3-omni-image', ['image-generation']), 'image')
+    assert.equal(
+      detectCapability('h3-omni-image', ['image-generation']),
+      'image'
+    )
   })
 
   test('task-protocol image models stay images, not videos', () => {
     // 生产实际声明：这两个只有 openai-video，但产物是图片。
     assert.equal(detectCapability('Nano Banana Pro', ['openai-video']), 'image')
     assert.equal(detectCapability('Seedream 4.5', ['openai-video']), 'image')
-    assert.equal(detectCapability('Seedream 5.0 Flash', ['openai-video']), 'image')
+    assert.equal(
+      detectCapability('Seedream 5.0 Flash', ['openai-video']),
+      'image'
+    )
   })
 
   test('name fallback does not turn h3-image into a video model', () => {
@@ -69,10 +75,16 @@ describe('canvas capability detection', () => {
 
   test('image capability picks the matching protocol script', () => {
     // 同步图片 → /v1/images/generations
-    assert.equal(detectScriptId('image', ['image-generation', 'openai']), 'newapi-image')
+    assert.equal(
+      detectScriptId('image', ['image-generation', 'openai']),
+      'newapi-image'
+    )
     // 任务图片 → POST /v1/videos + 轮询
     assert.equal(detectScriptId('image', ['openai-video']), 'newapi-image-task')
-    assert.equal(detectScriptId('image', undefined), 'newapi-image-task')
+    // 名字像图片、端点只有 openai 的模型（gemini-3.1-flash-image-preview）走同步图片，
+    // 送进 /v1/videos 只会 404；端点完全未知时也按同步图片处理。
+    assert.equal(detectScriptId('image', ['openai']), 'newapi-image')
+    assert.equal(detectScriptId('image', undefined), 'newapi-image')
 
     assert.equal(detectScriptId('video', ['openai-video']), 'newapi-video')
     assert.equal(detectScriptId('text', ['openai']), 'openai-chat-text')

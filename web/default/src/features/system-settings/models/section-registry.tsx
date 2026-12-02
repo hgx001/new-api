@@ -20,6 +20,7 @@ import { ChannelAffinitySection } from '../general/channel-affinity'
 import { IoNetDeploymentSettingsSection } from '../integrations/ionet-deployment-settings-section'
 import type { ModelSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
+import { CanvasModelsSection } from './canvas-models-section'
 import { ClaudeSettingsCard } from './claude-settings-card'
 import { GeminiSettingsCard } from './gemini-settings-card'
 import { GlobalSettingsCard } from './global-settings-card'
@@ -165,6 +166,13 @@ const MODELS_SECTIONS = [
             settings['channel_affinity_setting.rules'],
         }}
       />
+    ),
+  },
+  {
+    id: 'canvas-models',
+    titleKey: 'Canvas models',
+    build: (settings: ModelSettings) => (
+      <CanvasModelsSection value={settings['canvas_models'] ?? ''} />
     ),
   },
   {

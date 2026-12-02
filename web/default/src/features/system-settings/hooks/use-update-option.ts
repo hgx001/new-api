@@ -28,6 +28,7 @@ const STATUS_RELATED_KEYS = [
   'theme.frontend',
   'HeaderNavModules',
   'SidebarModulesAdmin',
+  'canvas_models',
   'Notice',
   'LogConsumeEnabled',
   'QuotaPerUnit',
