@@ -186,6 +186,25 @@ func TestIsAllowedPricingModelManwuWan3TeHui(t *testing.T) {
 		"有赞 wan-3.0-yz 仍须独立上广场")
 }
 
+// OpenCode Go（oc-go，渠道 35）文本模型（2026-12-02 上架）：
+//   deepseek-v4.1-flash-1017 —— 对外名，渠道 model_mapping 转上游 deepseek-v4.1-flash；
+//   mimo-v2.6-flash          —— 上游同名。
+//
+// 定价口径 = 官网 Go 档位（USD/1M tokens）；deepseek 是峰谷价，站内按高峰档统一计费。
+// hy4-flash-free 上游已停止提供（11-28 尚可用，现在 400），暂不上架，因此不得出现在广场。
+func TestIsAllowedPricingModelOpenCodeGo(t *testing.T) {
+	for _, name := range []string{"deepseek-v4.1-flash-1017", "mimo-v2.6-flash"} {
+		require.True(t, isAllowedPricingModel(name), "%s must show in pricing square", name)
+	}
+
+	// 上游真实 id 只做映射目标，不是公开名：广场上不能同时挂两个名字。
+	require.False(t, isAllowedPricingModel("deepseek-v4.1-flash"),
+		"upstream id deepseek-v4.1-flash must not show in pricing square")
+
+	require.False(t, isAllowedPricingModel("hy4-flash-free"),
+		"hy4-flash-free 上游已不提供，不得上广场")
+}
+
 // 豆包 Seedance 2.5 Flash（2026-11-22 上架）：`isAllowedPricingModel` 是逐个放行的
 // 硬编码白名单，漏加 = 模型在库里有能力行、能调用，但**广场上看不到**
 // （用户视角等于没上架）。同时锁死三个近名互不串档。

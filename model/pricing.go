@@ -377,6 +377,14 @@ func isAllowedPricingModel(name string) bool {
 	if name == "wan3-新大陆" {
 		return true
 	}
+	// OpenCode Go（oc-go，渠道 35）文本模型（2026-12-02 上架）：
+	//   deepseek-v4.1-flash-1017：对外名，渠道 model_mapping 转上游 deepseek-v4.1-flash；
+	//   mimo-v2.6-flash：上游同名。
+	// 定价与官网 Go 档位一致（USD/1M tokens）。deepseek 官网分峰谷价，站内统一按高峰档计费。
+	// hy4-flash-free 上游已停止提供，暂不上架；hy4-flash 未定价前同样不放行。
+	if name == "deepseek-v4.1-flash-1017" || name == "mimo-v2.6-flash" {
+		return true
+	}
 	// Youkou 直连文本模型
 	if name == "deepseek-v4-flash" {
 		return true
