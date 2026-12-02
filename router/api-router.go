@@ -279,6 +279,9 @@ func SetApiRouter(router *gin.Engine) {
 			userRoute.GET("/epay/notify", middleware.PaymentNotifyRateLimit(), controller.EpayNotify)
 			userRoute.POST("/alipay/notify", middleware.PaymentNotifyRateLimit(), anonymousRequestBodyLimit, controller.AlipayNotify)
 			userRoute.GET("/alipay/notify", middleware.PaymentNotifyRateLimit(), controller.AlipayNotify)
+			// 微信支付（API v3）异步通知：微信只支持 POST，报文验签要拿**原始字节**，
+			// 所以同样要先过 anonymousRequestBodyLimit 再进 handler。
+			userRoute.POST("/wechat/notify", middleware.PaymentNotifyRateLimit(), anonymousRequestBodyLimit, controller.WechatPayNotify)
 			userRoute.GET("/alipay/return", controller.AlipayReturn)
 			userRoute.POST("/alipay/return", anonymousRequestBodyLimit, controller.AlipayReturn)
 			userRoute.POST("/vpn/epay/notify", middleware.PaymentNotifyRateLimit(), anonymousRequestBodyLimit, controller.VpnEpayNotify)
@@ -310,6 +313,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/topup/self", controller.GetUserTopUps)
 				selfRoute.POST("/topup", middleware.CriticalRateLimit(), controller.TopUp)
 				selfRoute.POST("/pay", middleware.CriticalRateLimit(), controller.RequestEpay)
+				// 微信支付扫码后的状态轮询：通知丢失时主动查单兼容，入账口径与回调一致。
+				selfRoute.POST("/wechat/query", middleware.CriticalRateLimit(), controller.QueryWechatTopUp)
 				selfRoute.POST("/vpn/order", middleware.CriticalRateLimit(), controller.RequestVpnOrder)
 				selfRoute.GET("/vpn/orders", controller.GetVpnMyOrders)
 				selfRoute.GET("/vpn/key", controller.GetVpnMyKey)

@@ -240,6 +240,7 @@ export type ModelSettings = {
   'channel_affinity_setting.max_entries': number
   'channel_affinity_setting.default_ttl_seconds': number
   'channel_affinity_setting.rules': string
+  canvas_models: string
   'model_deployment.ionet.api_key': string
   'model_deployment.ionet.enabled': boolean
 }
@@ -288,6 +289,14 @@ export type BillingSettings = {
   AlipayProduction: boolean
   AlipayNotifyURL: string
   AlipayReturnURL: string
+  WechatPayEnabled: boolean
+  WechatPayAppID: string
+  WechatPayMchID: string
+  WechatPayAPIv3Key: string
+  WechatPaySerialNo: string
+  WechatPayPrivateKey: string
+  WechatPayPlatformPublicKey: string
+  WechatPayNotifyURL: string
   Price: number
   MinTopUp: number
   CustomCallbackAddress: string

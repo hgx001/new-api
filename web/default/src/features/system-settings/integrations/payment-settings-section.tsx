@@ -109,6 +109,17 @@ const paymentSchema = z.object({
   AlipayProduction: z.boolean(),
   AlipayNotifyURL: z.string(),
   AlipayReturnURL: z.string(),
+  WechatPayEnabled: z.boolean(),
+  WechatPayAppID: z.string(),
+  WechatPayMchID: z.string(),
+  WechatPayAPIv3Key: z.string().refine(
+    (value) => value.trim() === '' || value.trim().length === 32,
+    'APIv3 key must be exactly 32 characters'
+  ),
+  WechatPaySerialNo: z.string(),
+  WechatPayPrivateKey: z.string(),
+  WechatPayPlatformPublicKey: z.string(),
+  WechatPayNotifyURL: z.string(),
   Price: z.coerce.number().min(0),
   MinTopUp: z.coerce.number().min(0),
   CustomCallbackAddress: z
@@ -435,6 +446,14 @@ export function PaymentSettingsSection({
       AlipayProduction: values.AlipayProduction,
       AlipayNotifyURL: removeTrailingSlash(values.AlipayNotifyURL.trim()),
       AlipayReturnURL: removeTrailingSlash(values.AlipayReturnURL.trim()),
+      WechatPayEnabled: values.WechatPayEnabled,
+      WechatPayAppID: values.WechatPayAppID.trim(),
+      WechatPayMchID: values.WechatPayMchID.trim(),
+      WechatPayAPIv3Key: values.WechatPayAPIv3Key.trim(),
+      WechatPaySerialNo: values.WechatPaySerialNo.trim(),
+      WechatPayPrivateKey: values.WechatPayPrivateKey.trim(),
+      WechatPayPlatformPublicKey: values.WechatPayPlatformPublicKey.trim(),
+      WechatPayNotifyURL: removeTrailingSlash(values.WechatPayNotifyURL.trim()),
       Price: values.Price,
       MinTopUp: values.MinTopUp,
       CustomCallbackAddress: removeTrailingSlash(values.CustomCallbackAddress),
@@ -487,6 +506,17 @@ export function PaymentSettingsSection({
       ),
       AlipayReturnURL: removeTrailingSlash(
         initialRef.current.AlipayReturnURL.trim()
+      ),
+      WechatPayEnabled: initialRef.current.WechatPayEnabled,
+      WechatPayAppID: initialRef.current.WechatPayAppID.trim(),
+      WechatPayMchID: initialRef.current.WechatPayMchID.trim(),
+      WechatPayAPIv3Key: initialRef.current.WechatPayAPIv3Key.trim(),
+      WechatPaySerialNo: initialRef.current.WechatPaySerialNo.trim(),
+      WechatPayPrivateKey: initialRef.current.WechatPayPrivateKey.trim(),
+      WechatPayPlatformPublicKey:
+        initialRef.current.WechatPayPlatformPublicKey.trim(),
+      WechatPayNotifyURL: removeTrailingSlash(
+        initialRef.current.WechatPayNotifyURL.trim()
       ),
       Price: initialRef.current.Price,
       MinTopUp: initialRef.current.MinTopUp,
@@ -577,6 +607,57 @@ export function PaymentSettingsSection({
     }
     if (sanitized.AlipayReturnURL !== initial.AlipayReturnURL) {
       updates.push({ key: 'AlipayReturnURL', value: sanitized.AlipayReturnURL })
+    }
+
+    if (sanitized.WechatPayEnabled !== initial.WechatPayEnabled) {
+      updates.push({ key: 'WechatPayEnabled', value: sanitized.WechatPayEnabled })
+    }
+    if (sanitized.WechatPayAppID !== initial.WechatPayAppID) {
+      updates.push({ key: 'WechatPayAppID', value: sanitized.WechatPayAppID })
+    }
+    if (sanitized.WechatPayMchID !== initial.WechatPayMchID) {
+      updates.push({ key: 'WechatPayMchID', value: sanitized.WechatPayMchID })
+    }
+    if (sanitized.WechatPaySerialNo !== initial.WechatPaySerialNo) {
+      updates.push({
+        key: 'WechatPaySerialNo',
+        value: sanitized.WechatPaySerialNo,
+      })
+    }
+    if (sanitized.WechatPayNotifyURL !== initial.WechatPayNotifyURL) {
+      updates.push({
+        key: 'WechatPayNotifyURL',
+        value: sanitized.WechatPayNotifyURL,
+      })
+    }
+    // 密钥类字段只在用户真的填了新值时才提交：服务端返回的是脱敏值，
+    // 原样回写会把脱敏串当成新密钥存库。
+    if (
+      sanitized.WechatPayAPIv3Key &&
+      sanitized.WechatPayAPIv3Key !== initial.WechatPayAPIv3Key
+    ) {
+      updates.push({
+        key: 'WechatPayAPIv3Key',
+        value: sanitized.WechatPayAPIv3Key,
+      })
+    }
+    if (
+      sanitized.WechatPayPrivateKey &&
+      sanitized.WechatPayPrivateKey !== initial.WechatPayPrivateKey
+    ) {
+      updates.push({
+        key: 'WechatPayPrivateKey',
+        value: sanitized.WechatPayPrivateKey,
+      })
+    }
+    if (
+      sanitized.WechatPayPlatformPublicKey &&
+      sanitized.WechatPayPlatformPublicKey !== initial.WechatPayPlatformPublicKey
+    ) {
+      updates.push({
+        key: 'WechatPayPlatformPublicKey',
+        value: sanitized.WechatPayPlatformPublicKey,
+      })
     }
 
     if (sanitized.Price !== initial.Price) {
@@ -940,6 +1021,7 @@ export function PaymentSettingsSection({
                 <TabsTrigger value='general'>{t('General')}</TabsTrigger>
                 <TabsTrigger value='epay'>Epay</TabsTrigger>
                 <TabsTrigger value='alipay'>{t('Alipay Official')}</TabsTrigger>
+                <TabsTrigger value='wechatpay'>{t('WeChat Pay Official')}</TabsTrigger>
                 <TabsTrigger value='stripe'>{t('Stripe')}</TabsTrigger>
                 <TabsTrigger value='creem'>Creem</TabsTrigger>
                 <TabsTrigger value='waffo-pancake'>Waffo Pancake</TabsTrigger>
@@ -1469,6 +1551,187 @@ export function PaymentSettingsSection({
                       <FormDescription>
                         {t(
                           'Alipay public key used to verify asynchronous notifications.'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </TabsContent>
+
+            <TabsContent value='wechatpay' className={paymentTabContentClassName}>
+              <div className='space-y-4'>
+                <div>
+                  <h3 className='text-lg font-medium'>
+                    {t('WeChat Pay Official Gateway')}
+                  </h3>
+                  <p className='text-muted-foreground text-sm'>
+                    {t(
+                      'Direct WeChat Pay (API v3, Native QR) for the web checkout; keep disabled until credentials and the callback URL are verified.'
+                    )}
+                  </p>
+                </div>
+                <Alert>
+                  <ShieldAlert className='h-4 w-4' />
+                  <AlertTitle>
+                    {t('WeChat Pay production safety reminder')}
+                  </AlertTitle>
+                  <AlertDescription>
+                    {t(
+                      'Only a signature-verified asynchronous notification can complete an order. The browser never credits quota.'
+                    )}
+                  </AlertDescription>
+                </Alert>
+                <FormField
+                  control={form.control}
+                  name='WechatPayEnabled'
+                  render={({ field }) => (
+                    <FormItem className='flex items-center justify-between rounded-md border p-4'>
+                      <div>
+                        <FormLabel>{t('Enable official WeChat Pay')}</FormLabel>
+                        <FormDescription>
+                          {t(
+                            'Adds a WeChat Pay method that shows a QR code on the top-up page.'
+                          )}
+                        </FormDescription>
+                      </div>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+                <div className='grid gap-6 md:grid-cols-2'>
+                  <FormField
+                    control={form.control}
+                    name='WechatPayAppID'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('WeChat AppID')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='WechatPayMchID'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Merchant ID (mchid)')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='WechatPaySerialNo'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Merchant certificate serial number')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t('Serial number of the merchant API certificate.')}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='WechatPayNotifyURL'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('WeChat Pay notify URL')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder='https://api.example.com/api/user/wechat/notify'
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Must be publicly reachable over HTTPS; leave empty to use the callback domain.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+                <FormField
+                  control={form.control}
+                  name='WechatPayAPIv3Key'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('APIv3 key')}</FormLabel>
+                      <FormControl>
+                        <Input
+                          type='password'
+                          className='font-mono text-xs'
+                          autoComplete='new-password'
+                          placeholder={t('Enter new key to update')}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(
+                          'Exactly 32 characters. Used to decrypt notification payloads; never paste it into chat.'
+                        )}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name='WechatPayPrivateKey'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('Merchant private key (apiclient_key.pem)')}</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          rows={5}
+                          className='font-mono text-xs'
+                          autoComplete='new-password'
+                          placeholder={t('Enter new key to update')}
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t('PKCS#8 PEM used to sign API v3 requests.')}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name='WechatPayPlatformPublicKey'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t('WeChat Pay public key or platform certificate')}</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          rows={5}
+                          className='font-mono text-xs'
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(
+                          'PEM of the WeChat Pay public key (PUB_KEY_ID_...) or of a platform certificate; used to verify notifications.'
                         )}
                       </FormDescription>
                       <FormMessage />

@@ -60,6 +60,19 @@ export type WaffoPancakePaymentResponse = ApiResponse<
   | string
 >
 
+export type WechatPaymentResponse = ApiResponse<{
+  /** weixin://wxpay/bizpayurl?... — render as QR code for the user to scan */
+  code_url: string
+  trade_no: string
+  amount: string
+}>
+
+export type WechatPaymentStatusResponse = ApiResponse<{
+  status: 'paid' | 'pending'
+  trade_no: string
+  trade_state?: string
+}>
+
 /**
  * Creem product configuration
  */
@@ -122,6 +135,10 @@ export interface WaffoPayMethod {
 export interface TopupInfo {
   /** Whether online topup is enabled */
   enable_online_topup: boolean
+  /** Whether official Alipay direct topup is enabled */
+  enable_alipay_topup?: boolean
+  /** Whether official WeChat Pay (Native QR) direct topup is enabled */
+  enable_wechat_topup?: boolean
   /** Whether Stripe topup is enabled */
   enable_stripe_topup: boolean
   /** Available payment methods */

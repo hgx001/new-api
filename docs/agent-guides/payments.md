@@ -77,3 +77,32 @@
 - **共享判定只认节点侧真实连接 IP**（`model.CountVpnCredentialIPs(credId, "node", now)`）：订阅拉取 IP 只留痕不参与阈值，否则「手机拉订阅 + 电脑连接」两个本人 IP 就会被误封。阈值 `VpnMaxDistinctIPs=3` 是 24h 内不同源 IP 数，超限置 `frozen`；节点侧下一轮清单里该 UUID 消失即无法认证，用户点「重置密钥」换新 UUID 即可恢复，订阅地址不变。
 - **凭据状态不等于订单状态**：`frozen/revoked` 只影响节点接入，不改 `vpn_orders.status`，也不触发任何资金动作。发版时若把两者混写，会出现「已付款却显示未付款」或反向的假到账。
 - 节点侧落地逻辑在 `deploy/vpn-node-agent/`（只替换 `^v\d+$` 用户，老共享 UUID 无 `name` 因而永不被碰）；任何节点配置变更必须先过 `sing-box check` 再重启，重启后核对全部入站端口，异常自动回滚。
+
+## 微信支付官方直连（API v3 Native 扫码，2026-12-02 接入）
+
+PC 网站收款只有 Native 一种形态（H5 要手机浏览器、JSAPI 要微信内置环境），所以走
+`POST /v3/pay/transactions/native` 拿 `code_url`，前端渲染二维码，用户手机微信扫码。
+
+- **配置项**（options，与支付宝同属凭据型直连，走 legacy option key 而非 `payment_setting.*`）：
+  `WechatPayEnabled` / `WechatPayAppID` / `WechatPayMchID` / `WechatPayAPIv3Key` /
+  `WechatPaySerialNo` / `WechatPayPrivateKey` / `WechatPayPlatformPublicKey` / `WechatPayNotifyURL`。
+  `isWechatPayTopUpEnabled()` 要求合规已确认 + 上述凭据齐全 + **APIv3 密钥正好 32 字节**；
+  少一项就不向前端暴露支付方式（不是运行期才报错）。
+- **支付方式标识是 `wechat`，不是 `wxpay`**。`wxpay` 是易支付网关的渠道名，两者回调地址、
+  入账函数、对账口径全不同；混用会让对账分不清资金来源。
+- **签名串是五行**：`METHOD\nURL(含query)\n时间戳\n随机串\nbody\n`，body 为空时最后一行也是空的
+  但要保留换行。写成四行或漏末尾换行 → 微信侧 401。
+- **验签只用原始字节**：`Wechatpay-Timestamp\nWechatpay-Nonce\nbody\n`，公钥取自
+  `WechatPayPlatformPublicKey`（微信支付公钥 `PUB_KEY_ID_*` 或平台证书均接受）；不得先反序列化
+  再序列化当签名源。时间戳偏差超 5 分钟直接拒（防重放的第一层，最终仍靠 CAS 幂等）。
+- **回调**：`POST /api/user/wechat/notify`，只处理 `TRANSACTION.SUCCESS`，其它事件回 SUCCESS 停止重投。
+  解密用 `AEAD_AES_256_GCM`（key=APIv3 密钥、nonce/AAD 取 `resource` 字段）。解密后必须校验
+  `mchid`/`appid` 与本站配置一致 —— 验签通过只证明报文来自微信，不证明是本站商户。
+- **金额比对**：下单时 `amount.total` 用 `payMoney.Round(2) * 100`，回调拿 `amount.total`（分）
+  与同一个四舍五入结果比，不符即拒绝并保持 pending（钱收了不入账也比按错价入账好）。
+- **入账**：`model.RechargeWechat` 与 `RechargeAlipay` 同构 —— 行锁 + `MarkTopUpPaidOnce` 条件更新
+  + 同事务加额度 + 同步额度缓存 + 记账日志；重复回调只回幂等，不写假成功日志。
+- **前端轮询是兜底不是入账点**：`POST /api/user/wechat/query` 在本地订单仍 pending 时主动向微信
+  查单（查单响应同样验签），查到 SUCCESS 走**同一个**入账函数，谁先到谁入账。
+- 已知边界：扫码后用户不付款的订单停在 pending 无超时关单（微信侧 Native 订单 2 小时自然失效，
+  本站不做关单动作；长期可加定时关单，但要对齐「关单与到账并发」的竞态）。

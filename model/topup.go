@@ -33,6 +33,10 @@ const (
 	PaymentMethodWaffoPancake = "waffo_pancake"
 	PaymentMethodBalance      = "balance"
 	PaymentMethodAlipay       = "alipay"
+	// PaymentMethodWechat 是微信支付官方直连（API v3 Native 扫码）。
+	// 故意不复用易支付那边的 "wxpay"：那一串是易支付网关的渠道标识，
+	// 两者走的是不同回调与不同入账函数，标识混用会让对账无法区分资金来源。
+	PaymentMethodWechat = "wechat"
 )
 
 const (
@@ -42,6 +46,7 @@ const (
 	PaymentProviderWaffo        = "waffo"
 	PaymentProviderWaffoPancake = "waffo_pancake"
 	PaymentProviderAlipay       = "alipay"
+	PaymentProviderWechat       = "wechat"
 	PaymentProviderBalance      = "balance"
 )
 
@@ -270,6 +275,88 @@ func RechargeAlipay(referenceId string, totalAmount decimal.Decimal, callerIp st
 		RecordTopupLog(topUp.UserId,
 			fmt.Sprintf("支付宝官方直连充值成功，充值额度: %v，支付金额：%s", logger.FormatQuota(quotaToAdd), totalAmount.StringFixed(2)),
 			callerIp, PaymentMethodAlipay, PaymentProviderAlipay)
+	}
+	return nil
+}
+
+// RechargeWechat 完成一笔微信支付（API v3 Native）待支付订单，且只能成功一次。
+//
+// 入账口径与 RechargeAlipay 完全一致，三条铁律不能变：
+//  1. 行锁（clause.Locking{Strength:"UPDATE"}）把同一订单的并发回调串行化；
+//  2. 「pending → success」用条件更新 CAS 并看 RowsAffected，拿到转换权的那一个才加额度；
+//  3. 置成功与加额度在同一事务，失败整体回滚（不能出现订单 success 但额度没加）。
+//
+// paidCents 是微信回调里的 amount.total（**分**，整数）。金额比对必须拿
+// 「入库时四舍五入到分的那一份」与它比，不能拿 float 原值或字符串格式化各算一次。
+func RechargeWechat(outTradeNo string, paidCents int64, callerIp string) error {
+	if outTradeNo == "" {
+		return errors.New("未提供微信支付订单号")
+	}
+	if paidCents <= 0 {
+		return fmt.Errorf("微信支付金额无效：%d 分", paidCents)
+	}
+
+	var topUp TopUp
+	var quotaToAdd int
+	var alreadyPaid bool
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		refCol := "`trade_no`"
+		if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
+			refCol = `"trade_no"`
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where(refCol+" = ?", outTradeNo).First(&topUp).Error; err != nil {
+			return ErrTopUpNotFound
+		}
+		if topUp.PaymentProvider != PaymentProviderWechat {
+			return ErrPaymentMethodMismatch
+		}
+		if topUp.Status == common.TopUpStatusSuccess {
+			// 幂等：已入账，绝不重复加额度
+			alreadyPaid = true
+			return nil
+		}
+		if topUp.Status != common.TopUpStatusPending {
+			return ErrTopUpStatusInvalid
+		}
+		expectedCents := decimal.NewFromFloat(topUp.Money).Mul(decimal.NewFromInt(100)).Round(0).IntPart()
+		if expectedCents != paidCents {
+			return fmt.Errorf("微信支付订单金额不一致：expected=%d 分 actual=%d 分", expectedCents, paidCents)
+		}
+		quotaToAdd = int(decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart())
+		if quotaToAdd <= 0 {
+			return errors.New("无效的充值额度")
+		}
+		completed, err := MarkTopUpPaidOnce(tx, outTradeNo, PaymentProviderWechat, nil)
+		if err != nil {
+			return err
+		}
+		if !completed {
+			// 已被并发回调抢先处理：幂等返回，不加额度
+			alreadyPaid = true
+			quotaToAdd = 0
+			return nil
+		}
+		return tx.Model(&User{}).Where("id = ?", topUp.UserId).
+			Update("quota", gorm.Expr("quota + ?", quotaToAdd)).Error
+	})
+	if err != nil {
+		return err
+	}
+	if quotaToAdd > 0 {
+		gopool.Go(func() {
+			if cacheErr := cacheIncrUserQuota(topUp.UserId, int64(quotaToAdd)); cacheErr != nil {
+				common.SysLog("failed to increase user quota cache: " + cacheErr.Error())
+			}
+		})
+		RecordTopupLog(topUp.UserId,
+			fmt.Sprintf("微信支付直连充值成功，充值额度: %v，支付金额：%s",
+				logger.FormatQuota(quotaToAdd),
+				decimal.New(paidCents, -2).StringFixed(2)),
+			callerIp, PaymentMethodWechat, PaymentProviderWechat)
+	} else if alreadyPaid {
+		// 幂等：不写假成功日志、不加额度
+		return nil
 	}
 	return nil
 }

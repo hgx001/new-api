@@ -24,6 +24,26 @@ var AlipayProduction = true
 var AlipayNotifyURL = ""
 var AlipayReturnURL = ""
 
+// 微信支付（API v3，Native 扫码）官方直连配置。
+//
+// 与支付宝直连同构，也放在这个旧版文件里：两者都是「凭据型直连通道」，
+// 靠 model/option.go 的 option key（WechatPayXxx）读写，与支付宝那批字段
+// 同生命周期。config 体系（payment_setting.*）只放合规与金额档位。
+//
+// 开通前必须齐全：mchid + APIv3 密钥（32 字节）+ 商户证书序列号 +
+// 商户私钥 + 微信支付公钥（或平台证书），缺一项 isWechatPayTopUpEnabled() 返回 false。
+var WechatPayEnabled = false
+var WechatPayAppID = ""
+var WechatPayMchID = ""
+var WechatPayAPIv3Key = ""
+var WechatPaySerialNo = ""
+var WechatPayPrivateKey = ""
+
+// WechatPayPlatformPublicKey 既接受「微信支付公钥」PEM，也接受「平台证书」PEM。
+// 2024 年后的新商户默认发公钥（公钥ID 形如 PUB_KEY_ID_xxx），老商户是平台证书。
+var WechatPayPlatformPublicKey = ""
+var WechatPayNotifyURL = ""
+
 var Price = 7.3
 var MinTopUp = 1
 var USDExchangeRate = 7.3

@@ -92,6 +92,14 @@ func InitOptionMap() {
 	common.OptionMap["AlipayProduction"] = strconv.FormatBool(operation_setting.AlipayProduction)
 	common.OptionMap["AlipayNotifyURL"] = ""
 	common.OptionMap["AlipayReturnURL"] = ""
+	common.OptionMap["WechatPayEnabled"] = strconv.FormatBool(operation_setting.WechatPayEnabled)
+	common.OptionMap["WechatPayAppID"] = ""
+	common.OptionMap["WechatPayMchID"] = ""
+	common.OptionMap["WechatPayAPIv3Key"] = ""
+	common.OptionMap["WechatPaySerialNo"] = ""
+	common.OptionMap["WechatPayPrivateKey"] = ""
+	common.OptionMap["WechatPayPlatformPublicKey"] = ""
+	common.OptionMap["WechatPayNotifyURL"] = ""
 	common.OptionMap["Price"] = strconv.FormatFloat(operation_setting.Price, 'f', -1, 64)
 	common.OptionMap["USDExchangeRate"] = strconv.FormatFloat(operation_setting.USDExchangeRate, 'f', -1, 64)
 	common.OptionMap["MinTopUp"] = strconv.Itoa(operation_setting.MinTopUp)
@@ -381,6 +389,8 @@ func updateOptionMap(key string, value string) (err error) {
 			operation_setting.AlipayEnabled = boolValue
 		case "AlipayProduction":
 			operation_setting.AlipayProduction = boolValue
+		case "WechatPayEnabled":
+			operation_setting.WechatPayEnabled = boolValue
 		case "DefaultUseAutoGroup":
 			setting.DefaultUseAutoGroup = boolValue
 		case "ExposeRatioEnabled":
@@ -429,6 +439,20 @@ func updateOptionMap(key string, value string) (err error) {
 		operation_setting.AlipayNotifyURL = value
 	case "AlipayReturnURL":
 		operation_setting.AlipayReturnURL = value
+	case "WechatPayAppID":
+		operation_setting.WechatPayAppID = value
+	case "WechatPayMchID":
+		operation_setting.WechatPayMchID = value
+	case "WechatPayAPIv3Key":
+		operation_setting.WechatPayAPIv3Key = value
+	case "WechatPaySerialNo":
+		operation_setting.WechatPaySerialNo = value
+	case "WechatPayPrivateKey":
+		operation_setting.WechatPayPrivateKey = value
+	case "WechatPayPlatformPublicKey":
+		operation_setting.WechatPayPlatformPublicKey = value
+	case "WechatPayNotifyURL":
+		operation_setting.WechatPayNotifyURL = value
 	case "Price":
 		operation_setting.Price, _ = strconv.ParseFloat(value, 64)
 	case "USDExchangeRate":

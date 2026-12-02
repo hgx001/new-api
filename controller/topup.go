@@ -110,9 +110,27 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 
+	// 微信支付直连（Native 扫码）：开关与凭据齐全才向客户展示。
+	// 与易支付那串 PayMethods 里的 "wxpay" 不是一回事，type 用独立的 "wechat"。
+	if isWechatPayTopUpEnabled() {
+		hasWechat := false
+		for _, method := range payMethods {
+			if method["type"] == model.PaymentMethodWechat {
+				hasWechat = true
+				break
+			}
+		}
+		if !hasWechat {
+			payMethods = append(payMethods, map[string]string{
+				"name": "微信支付", "icon": "SiWechat", "type": model.PaymentMethodWechat,
+			})
+		}
+	}
+
 	data := gin.H{
-		"enable_online_topup":              isEpayTopUpEnabled() || isAlipayTopUpEnabled(),
+		"enable_online_topup":              isEpayTopUpEnabled() || isAlipayTopUpEnabled() || isWechatPayTopUpEnabled(),
 		"enable_alipay_topup":              isAlipayTopUpEnabled(),
+		"enable_wechat_topup":              isWechatPayTopUpEnabled(),
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,
@@ -245,12 +263,18 @@ func RequestEpay(c *gin.Context) {
 		return
 	}
 
-	if !operation_setting.ContainsPayMethod(req.PaymentMethod) && !(req.PaymentMethod == model.PaymentMethodAlipay && isAlipayTopUpEnabled()) {
+	if !operation_setting.ContainsPayMethod(req.PaymentMethod) &&
+		!(req.PaymentMethod == model.PaymentMethodAlipay && isAlipayTopUpEnabled()) &&
+		!(req.PaymentMethod == model.PaymentMethodWechat && isWechatPayTopUpEnabled()) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "支付方式不存在"})
 		return
 	}
 	if req.PaymentMethod == model.PaymentMethodAlipay && isAlipayTopUpEnabled() {
 		RequestAlipay(c, req.Amount, group)
+		return
+	}
+	if req.PaymentMethod == model.PaymentMethodWechat && isWechatPayTopUpEnabled() {
+		RequestWechat(c, req.Amount, group)
 		return
 	}
 

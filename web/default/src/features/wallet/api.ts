@@ -29,6 +29,8 @@ import type {
   AmountResponse,
   PaymentResponse,
   StripePaymentResponse,
+  WechatPaymentResponse,
+  WechatPaymentStatusResponse,
   AffiliateCodeResponse,
   AffiliateTransferResponse,
   BillingHistoryResponse,
@@ -120,6 +122,39 @@ export async function requestPayment(
     ...res.data,
     url: responseUrl || nestedUrl,
   }
+}
+
+/**
+ * Request WeChat Pay (official Native / QR) payment.
+ *
+ * Returns a `code_url` (weixin://wxpay/bizpayurl?...). The caller renders it as a
+ * QR code and polls {@link queryWechatPayment} until the order is paid.
+ */
+export async function requestWechatPayment(
+  request: PaymentRequest
+): Promise<WechatPaymentResponse> {
+  const res = await api.post('/api/user/pay', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return res.data
+}
+
+/**
+ * Poll one WeChat Pay order.
+ *
+ * The backend queries the payment gateway when the local order is still pending,
+ * so a delayed or lost asynchronous notification does not leave the user paid
+ * but uncredited. Crediting stays idempotent on the server side.
+ */
+export async function queryWechatPayment(
+  tradeNo: string
+): Promise<WechatPaymentStatusResponse> {
+  const res = await api.post(
+    '/api/user/wechat/query',
+    { trade_no: tradeNo },
+    { skipBusinessError: true } as Record<string, unknown>
+  )
+  return res.data
 }
 
 /**
