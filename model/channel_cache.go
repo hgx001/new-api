@@ -41,29 +41,7 @@ func InitChannelCache() {
 	}
 	var abilities []*Ability
 	DB.Find(&abilities)
-	groups := make(map[string]bool)
-	for _, ability := range abilities {
-		groups[ability.Group] = true
-	}
-	newGroup2model2channels := make(map[string]map[string][]int)
-	for group := range groups {
-		newGroup2model2channels[group] = make(map[string][]int)
-	}
-	for _, channel := range channels {
-		if channel.Status != common.ChannelStatusEnabled {
-			continue // skip disabled channels
-		}
-		groups := strings.Split(channel.Group, ",")
-		for _, group := range groups {
-			models := strings.Split(channel.Models, ",")
-			for _, model := range models {
-				if _, ok := newGroup2model2channels[group][model]; !ok {
-					newGroup2model2channels[group][model] = make([]int, 0)
-				}
-				newGroup2model2channels[group][model] = append(newGroup2model2channels[group][model], channel.Id)
-			}
-		}
-	}
+	newGroup2model2channels := buildGroup2Model2Channels(channels, abilities)
 
 	// sort by priority
 	for group, model2channels := range newGroup2model2channels {
@@ -95,6 +73,52 @@ func InitChannelCache() {
 	channel2advancedCustomConfig = newChannel2advancedCustomConfig
 	channelSyncLock.Unlock()
 	common.SysLog("channels synced from database")
+}
+
+// buildGroup2Model2Channels 聚合「分组 → 模型 → 渠道 id」。
+//
+// 必须容忍数据不一致：SyncChannelCache 的后台协程每 60s 调一次 InitChannelCache，
+// **没有 recover**，这里 panic 就是整个进程 crash。历史实现只按 abilities 里出现过的
+// 分组初始化内层 map，渠道 group 多出一个 abilities 尚未覆盖的分组就会写 nil map
+// 崩溃（2026-12-02 手工给渠道加分组时实测 exit code 2、容器重启两次）。
+// 同时 trim 分组/模型名：库里 " default,ocgo " 这类首尾空格会造出幽灵分组，
+// 表现为「分组存在但永远选不到渠道」。
+func buildGroup2Model2Channels(channels []*Channel, abilities []*Ability) map[string]map[string][]int {
+	group2model2channels := make(map[string]map[string][]int)
+	for _, ability := range abilities {
+		if ability == nil {
+			continue
+		}
+		group := strings.TrimSpace(ability.Group)
+		if group == "" {
+			continue
+		}
+		if _, ok := group2model2channels[group]; !ok {
+			group2model2channels[group] = make(map[string][]int)
+		}
+	}
+	for _, channel := range channels {
+		if channel == nil || channel.Status != common.ChannelStatusEnabled {
+			continue // skip disabled channels
+		}
+		for _, rawGroup := range strings.Split(channel.Group, ",") {
+			group := strings.TrimSpace(rawGroup)
+			if group == "" {
+				continue
+			}
+			if _, ok := group2model2channels[group]; !ok {
+				group2model2channels[group] = make(map[string][]int)
+			}
+			for _, rawModel := range strings.Split(channel.Models, ",") {
+				model := strings.TrimSpace(rawModel)
+				if model == "" {
+					continue
+				}
+				group2model2channels[group][model] = append(group2model2channels[group][model], channel.Id)
+			}
+		}
+	}
+	return group2model2channels
 }
 
 func SyncChannelCache(frequency int) {
