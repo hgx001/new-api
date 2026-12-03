@@ -45,6 +45,21 @@ const T3Seedance25Model = "T3-seedance-2.5"
 // 所以**不进** megabyaiResolutionTierModels / megabyaiPerSecondModels，EstimateBilling 返回 nil。
 const T1Seedance25Model = "T1-seedance-2.5-720"
 
+// T5Seedance25Model 是同上游（MegaAI，type=64）的第三档 Seedance 2.5 商品（2026-12-02 接入）。
+//
+// 上游目录（/api/pricing）原文：「30图10视频10音频，4-30秒，720p，不卡脸，支持全比例。」
+// 按次计费：上游 ¥5.5/次；本站对外 **¥7.00/次**（用户 2026-12-02 口径「定价 7 元一条」）。
+//
+// 与 T3-seedance-2.5 的差异（不要照搬 T3 的配置）：
+//   - 上游价不同（5.5 vs 3.8），是**独立商品**，不是别名、不能互相 mapping；
+//   - T3 上游只支持 16:9 / 9:16 / 1:1，T5 上游写明「支持全比例」——
+//     所以 T5 不做画幅本地拦截（21:9 / 4:3 / 3:4 均透传）。
+//
+// 相同部分：只出 720p、4–30 秒、30 图 / 10 视频 / 10 音频、不卡脸。
+// 没有档位差价 → 不进 megabyaiResolutionTierModels / megabyaiPerSecondModels，
+// EstimateBilling 返回 nil，按 ModelPrice 一口价扣费。
+const T5Seedance25Model = "T5-seedance-2.5"
+
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
 //
 // 上游是两个独立商品（同族但不同价，不能互为别名）：
@@ -72,6 +87,7 @@ var ModelList = []string{
 	Seedance25TeHuiModel,
 	T3Seedance25Model,
 	T1Seedance25Model,
+	T5Seedance25Model,
 	Seedance20FastM5Model,
 	Seedance20M5Model,
 }
@@ -112,6 +128,7 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	Seedance25TeHuiModel:  true,
 	T3Seedance25Model:     true,
 	T1Seedance25Model:     true,
+	T5Seedance25Model:     true,
 	Seedance20FastM5Model: true,
 	Seedance20M5Model:     true,
 }
@@ -148,6 +165,7 @@ var megabyaiUpstreamModels = map[string]string{
 	Seedance25TeHuiModel:  wan30Model,
 	T3Seedance25Model:     T3Seedance25Model,
 	T1Seedance25Model:     T1Seedance25Model,
+	T5Seedance25Model:     T5Seedance25Model,
 	Seedance20FastM5Model: Seedance20FastM5Model,
 	Seedance20M5Model:     Seedance20M5Model,
 }
@@ -250,6 +268,12 @@ const t3DefaultResolution = "720p"
 // 改一个不会把另一个的档位带偏。
 var t1Resolutions = []string{"720p"}
 
+// t5Resolutions 是上游 T5-seedance-2.5 的分辨率档：同样只有 720p。
+var t5Resolutions = []string{"720p"}
+
+// t5DefaultResolution 是客户没给分辨率时显式下发的档位。
+const t5DefaultResolution = "720p"
+
 const t1DefaultResolution = "720p"
 
 // m5Resolutions 是上游 m5 两档的分辨率档（同样**没有 1080p**）。
@@ -301,6 +325,17 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 	T1Seedance25Model: {
 		Resolutions:       t1Resolutions,
 		DefaultResolution: t1DefaultResolution,
+		MaxImages:         30,
+		MaxVideos:         10,
+		MaxAudios:         10,
+		MinSeconds:        4,
+		MaxSeconds:        30,
+	},
+	// T5-seedance-2.5：与 T3 同族（720p、4–30 秒、30/10/10），但上游写明
+	// 「支持全比例」，所以不做画幅限制；同样没有档位差价（固定按次 ¥7/次）。
+	T5Seedance25Model: {
+		Resolutions:       t5Resolutions,
+		DefaultResolution: t5DefaultResolution,
 		MaxImages:         30,
 		MaxVideos:         10,
 		MaxAudios:         10,

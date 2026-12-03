@@ -443,6 +443,14 @@ var defaultModelPrice = map[string]float64{
 	// ⚠️ 没有档位差价，所以这里就是唯一价：adaptor 不配 SizeRatios、
 	// EstimateBilling 返回 nil（不乘 size/seconds），改价只改这一处。
 	"T1-seedance-2.5-720": 4.5 / USD2RMB,
+	// T5-seedance-2.5（MegaAI，type=64）2026-12-02 接入：
+	// 与 T3/T1 同上游、同一套任务接口，但为**独立商品**（上游 ¥5.5/次，不是别名）。
+	// 能力：只出 720p、4–30 秒、30 图 / 10 视 / 10 音，上游写明「支持全比例」；
+	// 按次一口价对外 **¥7.00/次**（用户 2026-12-02 口径「定价 7 元一条」）。
+	//
+	// ⚠️ 没有档位差价，所以这里就是唯一价：adaptor 不配 SizeRatios、
+	// EstimateBilling 返回 nil（不乘 size/seconds），改价只改这一处。
+	"T5-seedance-2.5": 7.0 / USD2RMB,
 	// seedance-2.5-kivo（有赞 Wan3，type=63）2026-11-30 上架：
 	// 上游按秒 + 分辨率档 480p 0.20 / 720p 0.35 / 1080p 1.00（参考视频不额外收费），
 	// 对外每档 +¥0.05/秒 → 480P ¥0.25 / 720P ¥0.40 / 1080P ¥1.05（4K 不卖）。

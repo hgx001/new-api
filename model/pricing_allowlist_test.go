@@ -237,3 +237,18 @@ func TestIsAllowedPricingModelSeedance25T1(t *testing.T) {
 			"相近名 %q 不得被 T1 的放行规则命中", near)
 	}
 }
+
+// T5-seedance-2.5（MegaAI，2026-12-02 上架，¥7/次）必须能进模型广场；
+// 精确匹配，相近的假名不得被这条放行。
+func TestIsAllowedPricingModelSeedance25T5(t *testing.T) {
+	require.True(t, isAllowedPricingModel("T5-seedance-2.5"),
+		"T5-seedance-2.5 必须出现在模型广场")
+	for _, near := range []string{
+		"T5-seedance-2.5-720",
+		"t5-seedance-2.5",
+		"T5-seedance-2.0",
+	} {
+		assert.False(t, isAllowedPricingModel(near),
+			"相近名 %q 不得被 T5 的放行规则命中", near)
+	}
+}
