@@ -106,3 +106,33 @@ func TestT5UpstreamModelIsItself(t *testing.T) {
 	info := &relaycommon.RelayInfo{OriginModelName: T5Seedance25Model}
 	require.Equal(t, T5Seedance25Model, resolveMegabyaiUpstreamModel(info))
 }
+
+// T5 上游写明「支持全比例」，而客户常用 size 写法（2560x1080）表达 21:9。
+// size→ratio 的候选表必须能把 21:9 归一出来，否则会落成 adaptive
+// —— 一个上游没描述的值（2026-12-02 补的候选，见 wan30.go ratioFromWan30Size）。
+func TestT5SizeToRatioCovers21x9(t *testing.T) {
+	cases := []struct {
+		size  string
+		ratio string
+	}{
+		{"2560x1080", "21:9"},
+		{"3440x1440", "21:9"},
+		{"1920x1080", "16:9"},
+		{"1080x1920", "9:16"},
+		{"1440x1080", "4:3"},
+		{"1080x1440", "3:4"},
+		{"1024x1024", "1:1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.size, func(t *testing.T) {
+			resolved, ok := ratioFromWan30Size(tc.size)
+			require.True(t, ok, "size %q 应能解析", tc.size)
+			assert.Equal(t, tc.ratio, resolved)
+		})
+	}
+
+	// 明显不是常见画幅（比如 1000x300）仍然落 adaptive，不硬凑成最近的档
+	resolved, ok := ratioFromWan30Size("1000x300")
+	require.True(t, ok)
+	assert.Equal(t, "adaptive", resolved)
+}

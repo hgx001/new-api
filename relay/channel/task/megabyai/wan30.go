@@ -233,12 +233,18 @@ func resolveWan30Ratio(rawRatio string, req relaycommon.TaskSubmitReq) string {
 }
 
 // ratioFromWan30Size 把 "1280x720" 之类的尺寸映射成宽高比；差距过大时返回 adaptive。
+//
+// 候选表必须与上游**共同支持**的画幅取交集：2026-12-02 补上 21:9 —— 上游 T5-seedance-2.5
+// 目录写明「支持全比例」，客户用 size 写法（如 2560x1080）表达 21:9 时，
+// 以前会算不出候选（最近的是 16:9，差 0.59 > 0.25）而落成 adaptive，
+// 等于用一个上游没描述的值去提交。补上后 21:9 的 size 写法能正确归一。
 func ratioFromWan30Size(size string) (string, bool) {
 	width, height, ok := parseWan30Size(size)
 	if !ok {
 		return "", false
 	}
 	candidates := map[string]float64{
+		"21:9": 21.0 / 9.0,
 		"16:9": 16.0 / 9.0,
 		"9:16": 9.0 / 16.0,
 		"4:3":  4.0 / 3.0,
