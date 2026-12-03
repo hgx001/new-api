@@ -57,7 +57,14 @@ const (
 	// defaultSeconds 与上游默认值一致（「省略 seconds 默认 30 秒」）。
 	defaultSeconds = 30
 
+	// probePerMediaTimeout 单条音视频的探测上限。
 	probePerMediaTimeout = 10 * time.Second
+
+	// probeTotalTimeout 一次请求里所有素材探测的**总**预算。
+	//
+	// 没有总预算时，10 条视频 + 10 段音频的最坏情况是 200 秒 —— 客户早超时了，
+	// 而我们已经把请求挂在探测上。总预算耗尽后全部 fail-fast 成 400。
+	probeTotalTimeout = 30 * time.Second
 )
 
 type TaskAdaptor struct {
@@ -313,7 +320,18 @@ func (a *TaskAdaptor) buildFiles(req relaycommon.TaskSubmitReq, caps capability)
 	}
 	var materials []material
 
+	// metadata.media 兼容：部分客户端（以及我们自己的任务协议文档）会把素材
+	// 放在 metadata.media 里。解码层不会展开它（只把顶层 images/videos/audios
+	// 归一），适配器不读就是**静默丢素材** —— 客户付钱拿到一条没参考的片。
+	// 与 megabyai / kemeitv 同口径：只在顶层 media[] 为空时才用 metadata 里的。
 	media := req.Media
+	if len(media) == 0 {
+		fromMetadata, err := metadataMedia(req.Metadata)
+		if err != nil {
+			return nil, nil, err
+		}
+		media = fromMetadata
+	}
 	for _, item := range media {
 		raw := strings.TrimSpace(item.URL)
 		if raw == "" {
@@ -369,6 +387,8 @@ func (a *TaskAdaptor) buildFiles(req relaycommon.TaskSubmitReq, caps capability)
 	}
 
 	var client *http.Client
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), probeTotalTimeout)
+	defer cancelProbe()
 	mediaTotal := 0.0
 	files := make([]miliFile, 0, len(materials))
 	for _, item := range materials {
@@ -388,7 +408,7 @@ func (a *TaskAdaptor) buildFiles(req relaycommon.TaskSubmitReq, caps capability)
 				return nil, nil, fmt.Errorf("new http client failed: %s", err.Error())
 			}
 		}
-		seconds, probeErr := probeMediaSeconds(context.Background(), item.url, item.kind, client)
+		seconds, probeErr := probeMediaSeconds(probeCtx, item.url, item.kind, client)
 		if probeErr != nil {
 			// 时长拿不到就拒单：既算不出「合计 ≤30 秒」，也没法填 files[].seconds。
 			// 放行等于把必然失败的单送去上游，先扣钱再退款。
@@ -412,6 +432,34 @@ func (a *TaskAdaptor) buildFiles(req relaycommon.TaskSubmitReq, caps capability)
 		files = append(files, file)
 	}
 	return files, counts, nil
+}
+
+// metadataMedia 读取 metadata.media（兼容 metadata.input.media 写法）。
+//
+// 与 megabyai 的 wan30MetadataMedia / kemeitv 的 metadataMedia 同一口径：
+// 顶层 media[] 为空时才看这里，避免同一份素材被两处各算一遍（数量上限会被多算）。
+func metadataMedia(metadata map[string]interface{}) ([]relaycommon.TaskMedia, error) {
+	if metadata == nil {
+		return nil, nil
+	}
+	raw, ok := metadata["media"]
+	if !ok {
+		if input, inputOK := metadata["input"].(map[string]interface{}); inputOK {
+			raw, ok = input["media"]
+		}
+	}
+	if !ok || raw == nil {
+		return nil, nil
+	}
+	encoded, err := common.Marshal(raw)
+	if err != nil {
+		return nil, err
+	}
+	var media []relaycommon.TaskMedia
+	if err := common.Unmarshal(encoded, &media); err != nil {
+		return nil, fmt.Errorf("metadata.media is malformed: %s", err.Error())
+	}
+	return media, nil
 }
 
 // buildSingleFile 生成一项 files[]，并按上游规则决定 name 要不要填。
@@ -469,19 +517,15 @@ func suffixFromDataURI(raw, kind string) (string, error) {
 		return ".png", nil
 	case "image/jpeg", "image/jpg":
 		return ".jpg", nil
-	case "image/webp":
-		return ".webp", nil
 	case "video/mp4":
 		return ".mp4", nil
-	case "video/quicktime":
-		return ".mov", nil
 	case "audio/mpeg", "audio/mp3":
 		return ".mp3", nil
 	case "audio/wav", "audio/x-wav", "audio/wave":
 		return ".wav", nil
 	}
 	return "", fmt.Errorf(
-		"reference %s data URL must declare a supported mime type (png/jpeg/webp/mp4/mov/mp3/wav), got %q",
+		"reference %s data URL must declare a supported mime type (png/jpeg/mp4/mp3/wav), got %q",
 		kind, mime)
 }
 
@@ -503,9 +547,9 @@ func suffixAllowed(kind, suffix string) (string, bool) {
 func allowedSuffixes(kind string) []string {
 	switch kind {
 	case "image":
-		return []string{".png", ".jpg", ".jpeg", ".webp"}
+		return []string{".png", ".jpg", ".jpeg"}
 	case "video":
-		return []string{".mp4", ".mov"}
+		return []string{".mp4"}
 	case "audio":
 		return []string{".mp3", ".wav"}
 	}

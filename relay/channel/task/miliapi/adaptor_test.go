@@ -379,3 +379,50 @@ func TestParseTaskResultUnknownStatusStaysQueued(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(model.TaskStatusQueued), result.Status)
 }
+
+// metadata.media 兼容：解码层不会把 metadata.media 展开成 req.Media，
+// 适配器不读就是静默丢素材（客户付钱拿到一条没参考的片）。
+func TestBuildFilesReadsMetadataMedia(t *testing.T) {
+	caps, _ := capabilityFor(MiliSeedance25)
+	adaptor := newAdaptor()
+
+	req := relaycommon.TaskSubmitReq{
+		Metadata: map[string]any{
+			"media": []any{
+				map[string]any{"type": "reference_image", "url": "https://example.com/a.png"},
+				map[string]any{"type": "first_frame", "url": "https://example.com/b.jpg"},
+			},
+		},
+	}
+	files, counts, err := adaptor.buildFiles(req, caps)
+	require.NoError(t, err)
+	require.Len(t, files, 2, "metadata.media 里的素材必须进 files[]")
+	assert.Equal(t, 2, counts["image"])
+	assert.Equal(t, "https://example.com/b.jpg", files[1].URL, "顺序按客户端给的顺序")
+
+	// 顶层 media[] 非空时不再看 metadata，避免同一份素材被算两遍。
+	req.Media = []relaycommon.TaskMedia{{Type: "reference_image", URL: "https://example.com/c.png"}}
+	files, counts, err = adaptor.buildFiles(req, caps)
+	require.NoError(t, err)
+	require.Len(t, files, 1)
+	assert.Equal(t, 1, counts["image"])
+}
+
+// 上游文档只点名 PNG/JPEG 图片、MP4 视频、MP3/WAV 音频。
+// 常见但未列的 .webp / .mov 本地拒：未知规格明确失败，
+// 不赌「上游可能会认」——赌错就是建单扣费后再失败退款。
+func TestBuildSingleFileRejectsUndocumentedFormats(t *testing.T) {
+	for _, tc := range []struct{ url, kind string }{
+		{"https://example.com/a.webp", "image"},
+		{"https://example.com/a.mov", "video"},
+		{"https://example.com/a.m4a", "audio"},
+	} {
+		_, err := buildSingleFile(tc.url, tc.kind)
+		require.Error(t, err, "%s 不在上游文档格式表内，必须本地拒", tc.url)
+	}
+
+	_, err := buildSingleFile("data:image/webp;base64,AAAA", "image")
+	require.Error(t, err)
+	_, err = buildSingleFile("data:video/quicktime;base64,AAAA", "video")
+	require.Error(t, err)
+}

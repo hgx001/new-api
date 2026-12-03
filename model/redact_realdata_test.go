@@ -43,13 +43,13 @@ func TestRealProductionDataRedaction(t *testing.T) {
 			Data        json.RawMessage `json:"data"`
 		} `json:"tasks"`
 		Logs []struct {
-			Type             int             `json:"type"`
-			ModelName        string          `json:"model_name"`
-			Content          string          `json:"content"`
-			ChannelID        int             `json:"channel_id"`
-			ChannelName      string          `json:"channel_name"`
-			UpstreamRequestID string         `json:"upstream_request_id"`
-			Other            string          `json:"other"`
+			Type              int    `json:"type"`
+			ModelName         string `json:"model_name"`
+			Content           string `json:"content"`
+			ChannelID         int    `json:"channel_id"`
+			ChannelName       string `json:"channel_name"`
+			UpstreamRequestID string `json:"upstream_request_id"`
+			Other             string `json:"other"`
 		} `json:"logs"`
 	}
 	require.NoError(t, json.Unmarshal(raw, &payload))
@@ -66,7 +66,7 @@ func TestRealProductionDataRedaction(t *testing.T) {
 		"tencent", "腾讯", "volcengine", "火山",
 		"doubao", "豆包", "manwu", "漫屋", "arcreel", "巡狩", "三元",
 		"erchun", "二春", "aliyuncs.com", "r2.cloudflarestorage.com",
-		"hailuo-video", "cos-proxy://", "megaai", "megabyai",
+		"hailuo-video", "cos-proxy://", "megaai", "megabyai", "miliapi", "米粒",
 	}
 
 	// ---------- 出口 1：错误日志文案 ----------

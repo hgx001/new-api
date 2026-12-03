@@ -89,9 +89,13 @@ var ratios = map[string]bool{
 }
 
 // 素材后缀白名单：上游按 name 后缀（或 URL 路径后缀）识别素材类型，
-// 后缀不符**不会自动转换格式**，只会失败。所以本地只放行这几个后缀。
+// 后缀不符**不会自动转换格式**，只会失败。
+//
+// ⚠️ 只放「上游文档点名支持」的格式：图片 PNG/JPEG、视频 MP4、音频 MP3/WAV。
+// 常见但文档未列的 .webp / .mov 一律本地拒 —— 未知规格默认明确失败，
+// 不赌「上游可能会认」：赌错就是建单扣费后再失败退款。
 var (
-	imageSuffixes = map[string]string{".png": ".png", ".jpg": ".jpg", ".jpeg": ".jpeg", ".webp": ".webp"}
-	videoSuffixes = map[string]string{".mp4": ".mp4", ".mov": ".mov"}
+	imageSuffixes = map[string]string{".png": ".png", ".jpg": ".jpg", ".jpeg": ".jpeg"}
+	videoSuffixes = map[string]string{".mp4": ".mp4"}
 	audioSuffixes = map[string]string{".mp3": ".mp3", ".wav": ".wav"}
 )

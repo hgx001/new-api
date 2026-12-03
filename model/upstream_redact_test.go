@@ -429,3 +429,18 @@ func TestFormatUserLogs序列化后不含任何渠道痕迹(t *testing.T) {
 	assert.Contains(t, body, "seedance2.5-特惠", "模型名用用户请求的源模型")
 	assert.Contains(t, body, "status_code", "错误码要留，客户靠它判断原因")
 }
+
+// 米粒 API（type=72，2026-12-03 接入）：品牌词与中文名必须一律遮成「上游」。
+func TestRedactUpstreamVendorMili(t *testing.T) {
+	cases := []string{
+		"miliapi rejected the request",
+		"米粒 API 当前生成资源暂时不足",
+		"https://api.miliapi.com/v1/videos/task_1 failed",
+	}
+	for _, raw := range cases {
+		got := RedactUpstreamText(raw, "ak-seedance2.5")
+		lower := strings.ToLower(got)
+		assert.NotContains(t, lower, "miliapi")
+		assert.NotContains(t, got, "米粒")
+	}
+}
