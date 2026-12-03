@@ -48,10 +48,14 @@ BEGIN
 END $$;
 
 -- ---------- 0. Key 必填检查（防止用空 key 建出永远 401 的渠道）----------
--- psql 变量在发送前做字面替换，所以这里直接比较替换后的字面量。
+-- psql 变量在 `$$ ... $$` 内部**不会**被替换（dollar-quoted 字符串原样发送），
+-- 所以先把变量落进临时表，再由 DO 块读它做判空。
+CREATE TEMP TABLE mili_key_input ON COMMIT DROP AS
+  SELECT :'mili_api_key'::text AS api_key;
+
 DO $$
 BEGIN
-  IF :'mili_api_key' = '' THEN
+  IF (SELECT api_key FROM mili_key_input) = '' THEN
     RAISE EXCEPTION '缺少 psql 变量 mili_api_key（用 -v mili_api_key=... 传入）';
   END IF;
 END $$;
@@ -61,7 +65,7 @@ INSERT INTO channels ("type", key, status, name, created_time, test_time, respon
                       "group", used_quota, models, priority, weight, auto_ban, other,
                       balance_updated_time, balance, tag, setting, param_override)
 SELECT 72,
-       :'mili_api_key',
+       (SELECT api_key FROM mili_key_input),
        1,
        '米粒 API',
        (EXTRACT(EPOCH FROM now()))::bigint,
