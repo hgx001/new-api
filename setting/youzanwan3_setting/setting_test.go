@@ -51,6 +51,47 @@ func TestDefaultPolicyMatchesProductionPrices(t *testing.T) {
 	assert.Equal(t, 0.05, markup)
 }
 
+// hk-wan3 档位售价（2026-12-03 用户口径：480P ¥0.18 → **¥0.168**，其它两档不变）。
+//
+// 480P 是**基准档**（最低价档，ModelPrice 按它配），改它必须同步改
+// 720P / 1080P 的相对倍率 —— 只改一处，另外两档的绝对价会跟着错。
+// 这个用例把三档的**绝对价**钉死：基准 × 倍率 必须等于对外价。
+func TestHkWan3TierPricesAreSelfConsistent(t *testing.T) {
+	resetPolicy(t)
+	policy := Get()
+
+	fixed := policy.FixedPrices["hk-wan3"]
+	require.NotEmpty(t, fixed, "hk-wan3 必须是钉死价模型")
+	base, ok := fixed["480P"]
+	require.True(t, ok)
+	assert.InDelta(t, 0.168, base, 1e-9, "480P 对外价必须是 ¥0.168/秒")
+	assert.InDelta(t, 0.25, fixed["720P"], 1e-9, "720P 对外价不变")
+	assert.InDelta(t, 0.48, fixed["1080P"], 1e-9, "1080P 对外价不变")
+
+	ratios := policy.Ratios["hk-wan3"]
+	require.NotEmpty(t, ratios)
+	for resolution, wantPrice := range map[string]float64{
+		"480P":  0.168,
+		"720P":  0.25,
+		"1080P": 0.48,
+	} {
+		assert.InDelta(t, wantPrice, base*ratios[resolution], 1e-9,
+			"%s 档按倍率折算出来的价必须是 ¥%.3f/秒", resolution, wantPrice)
+	}
+
+	// 基准档是最低价档：拿错基准会让 ModelPrice 配成贵档（广场标贵价）。
+	assert.Less(t, base, fixed["720P"])
+	assert.Less(t, base, fixed["1080P"])
+
+	// 加价规则与钉死价自洽：上游成本 0.11 + 加价 = 对外价。
+	// （拿掉 FixedPrices 时也不会跳档 —— 这条不变式靠这个断言守住。）
+	markup, ok := policy.Markup["hk-wan3"]
+	require.True(t, ok)
+	assert.InDelta(t, 0.168-0.11, markup["480P"], 1e-9, "480P 加价必须与钉死价自洽")
+	assert.InDelta(t, 0.04, markup["720P"], 1e-9, "720P 加价不变")
+	assert.InDelta(t, 0.07, markup["1080P"], 1e-9, "1080P 加价不变")
+}
+
 func TestGetResolutionRatioUnknownModel(t *testing.T) {
 	resetPolicy(t)
 	_, ok := GetResolutionRatio("not-a-model", "720P")

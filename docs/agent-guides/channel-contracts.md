@@ -233,7 +233,12 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   只取生成秒数，**不并入** `refVideoSecondsContextKey`。参考视频仍在 validate
   阶段探测时长（上游能力约束：单条/合计 ≤15 秒、带参考视频时生成 ≤15 秒），
   只是不进售价。同渠道其它按秒模型（wan-3.0-yz 等）仍是「生成 + 参考视频」。
-- 售价：480P ¥0.18/秒（基准档，ModelPrice=0.0246575342）/ 720P ¥0.25 / 1080P ¥0.48。
+- 售价：**480P ¥0.168/秒**（基准档，ModelPrice=0.0230136986）/ 720P ¥0.25 / 1080P ¥0.48。
+  ⚠️ 2026-12-03 用户把 480P 由 ¥0.18 下调到 ¥0.168，**其它两档绝对价不变**。
+  480P 是基准档（最低价档）→ 改它必须同步改 720P/1080P 的相对倍率
+  （0.25÷0.168=1.488、0.48÷0.168=2.857），否则那两档会跟着涨/跌。
+  售价钉在 `youzanwan3_setting.FixedPrices`（同步任务只告警不改价），
+  ModelPrice 与 `Ratios` 每次同步按 FixedPrices 重算，三处必须同改。
 - 上架/描述台账：`scripts/prod-hk-wan3-square-20261120.sql`（双机各跑一次，
   幂等；含 `channels.models` / `abilities` / `ModelPrice` / `YouzanWan3Pricing`
   / `models` 卡片与描述）。广场展示还需 `model/pricing.go` 的

@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/setting/youzanwan3_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -164,8 +165,11 @@ func TestHkWan3RequestBodyShape(t *testing.T) {
 	require.NotNil(t, parsed["media"])
 }
 
-// TestHkWan3Billing 720P 对外 ¥0.25/s、480P ¥0.18/s、1080P ¥0.48/s：
+// TestHkWan3Billing 720P 对外 ¥0.25/s、480P ¥0.168/s、1080P ¥0.48/s：
 // ModelPrice 配基准档 480P，其余档用倍率表达。
+//
+// 480P 基准价 2026-12-03 由 ¥0.18 下调到 ¥0.168（用户口径），720P / 1080P
+// 绝对价不变 —— 所以相对倍率同步变成 0.25÷0.168、0.48÷0.168。
 func TestHkWan3Billing(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	adaptor := &TaskAdaptor{}
@@ -181,10 +185,10 @@ func TestHkWan3Billing(t *testing.T) {
 	assert.InDelta(t, 10, got["seconds"], 1e-9)
 
 	got = billing(relaycommon.TaskSubmitReq{Model: hkWan3Model, Duration: 10, Resolution: "720P"})
-	assert.InDelta(t, 0.25/0.18, got["size"], 1e-6, "720P 相对 480P 的倍率")
+	assert.InDelta(t, 0.25/0.168, got["size"], 1e-6, "720P 相对 480P 的倍率")
 
 	got = billing(relaycommon.TaskSubmitReq{Model: hkWan3Model, Duration: 10, Resolution: "1080P"})
-	assert.InDelta(t, 0.48/0.18, got["size"], 1e-6, "1080P 相对 480P 的倍率")
+	assert.InDelta(t, 0.48/0.168, got["size"], 1e-6, "1080P 相对 480P 的倍率")
 
 	// 参考视频**不额外收费**（2026-11-20 老板口径）：10 秒生成 + 12 秒参考视频
 	// 仍按 10 秒计费。参考视频照旧在 validate 阶段探测时长（上游能力约束），
@@ -266,9 +270,38 @@ func TestHkWan3AudioNotSentToOtherModels(t *testing.T) {
 
 // TestHkWan3ResolutionRatioTablePinsPrices 直接把「倍率 × 基准价」换算回人民币，
 // 防止有人只改 ModelPrice 或只改倍率表造成两档价错位。
+//
+// 基准价 2026-12-03 由 ¥0.18 下调到 ¥0.168（用户口径），720P / 1080P 绝对价不变。
 func TestHkWan3ResolutionRatioTablePinsPrices(t *testing.T) {
-	base := 0.18
-	assert.InDelta(t, 0.18, base*hkWan3ResolutionSizeRatio["480P"], 1e-9)
+	base := 0.168
+	assert.InDelta(t, 0.168, base*hkWan3ResolutionSizeRatio["480P"], 1e-9)
 	assert.InDelta(t, 0.25, base*hkWan3ResolutionSizeRatio["720P"], 1e-9)
 	assert.InDelta(t, 0.48, base*hkWan3ResolutionSizeRatio["1080P"], 1e-9)
+}
+
+// hk-wan3 的档位倍率必须**优先读动态值**（生产实际走 YouzanWan3Pricing.ratios，
+// 代码常量表只是兜底）。
+//
+// 2026-12-03 调价把 480P 基准价从 ¥0.18 降到 ¥0.168、720P / 1080P 绝对价不变 ——
+// 靠的就是「基准价 × 倍率 = 对外价」这条链路。倍率读错来源 = 价算错。
+func TestHkWan3BillingUsesDynamicRatio(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	previous := youzanwan3_setting.Get().Ratios
+	t.Cleanup(func() { youzanwan3_setting.SetRatios(previous, 0) })
+	youzanwan3_setting.SetRatios(map[string]map[string]float64{
+		"hk-wan3": {"480P": 1.0, "720P": 2.0, "1080P": 4.0},
+	}, 0)
+
+	adaptor := &TaskAdaptor{}
+	for resolution, want := range map[string]float64{
+		"480P":  1.0,
+		"720P":  2.0,
+		"1080P": 4.0,
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("task_request", relaycommon.TaskSubmitReq{Model: hkWan3Model, Duration: 10, Resolution: resolution})
+		got := adaptor.EstimateBilling(c, &relaycommon.RelayInfo{OriginModelName: hkWan3Model})
+		assert.InDelta(t, want, got["size"], 1e-9, "%s 档必须用动态倍率", resolution)
+		assert.InDelta(t, 10, got["seconds"], 1e-9, "%s 档时长照旧按秒计费", resolution)
+	}
 }

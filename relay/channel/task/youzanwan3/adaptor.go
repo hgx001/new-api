@@ -2508,7 +2508,8 @@ func resolutionRatioForModel(model, resolution string) float64 {
 		return 1
 	}
 	if isHkWan3Model(model) {
-		// hk-wan3：基准档 480P（¥0.18），720P ¥0.25（≈1.389×）、1080P ¥0.48（≈2.667×）。
+		// hk-wan3：基准档 480P（¥0.168，2026-12-03 由 0.18 下调），
+		// 720P ¥0.25（≈1.488×）、1080P ¥0.48（≈2.857×）。
 		// 与其它模型一样先读动态倍率，读不到再用常量表。
 		if ratio, ok := youzanwan3_setting.GetResolutionRatio(hkWan3Model, resolution); ok {
 			return ratio
