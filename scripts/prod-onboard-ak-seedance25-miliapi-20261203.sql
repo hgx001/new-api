@@ -17,8 +17,8 @@
 --    pricing 白名单也没放行 → 调用 503、广场看不到。
 -- ⚠️ 双机：老机 api.heibaidao.cn 与新机 api2.heibaidao.cn 各执行一次（幂等）。
 -- ⚠️ 生效时延：MEMORY_CACHE_ENABLED=true 下路由缓存 60s、pricing ~1min。
--- ⚠️ API Key 不进仓库：本脚本只读 psql 变量 :mili_api_key，调用方用
---    `psql -v mili_api_key="$KEY"` 传入（见 scripts/README 或本次部署记录）。
+-- ⚠️ API Key 不进仓库：本脚本只引用 psql 变量 :mili_api_key，
+--    调用方用 `psql -v mili_api_key="$KEY"` 传入（不写进任何文件、不进 shell 历史）。
 -- ⚠️ 本次不做真实生成测试（用户口径「不需要测试」）。
 -- =============================================================================
 
@@ -48,9 +48,10 @@ BEGIN
 END $$;
 
 -- ---------- 0. Key 必填检查（防止用空 key 建出永远 401 的渠道）----------
+-- psql 变量在发送前做字面替换，所以这里直接比较替换后的字面量。
 DO $$
 BEGIN
-  IF coalesce(current_setting('mili_api_key', true), '') = '' THEN
+  IF :'mili_api_key' = '' THEN
     RAISE EXCEPTION '缺少 psql 变量 mili_api_key（用 -v mili_api_key=... 传入）';
   END IF;
 END $$;
@@ -60,7 +61,7 @@ INSERT INTO channels ("type", key, status, name, created_time, test_time, respon
                       "group", used_quota, models, priority, weight, auto_ban, other,
                       balance_updated_time, balance, tag, setting, param_override)
 SELECT 72,
-       current_setting('mili_api_key'),
+       :'mili_api_key',
        1,
        '米粒 API',
        (EXTRACT(EPOCH FROM now()))::bigint,
