@@ -21,6 +21,35 @@ cd "$APP_DIR"
 die() { echo "ABORT: $*" >&2; exit 1; }
 
 # ---------------------------------------------------------------------------
+# 0.0 并发部署锁。
+#
+# 2026-12-04 事故：本地 ssh 链路抖动导致 deploy-backend.sh 误判失败并重试，
+# 而第一次的远端部署其实已经被 nohup 拉起来了 —— 两个 backend-remote.sh
+# 同时跑，各自把容器 rename 成 new-api-prev-*，第二个 docker run 就报
+# 「name /new-api is already in use」；两个脚本的回滚又互相踩，
+# 最后**没有名为 new-api 的容器**，api2 站点直接不可用。
+#
+# 锁用 flock（进程退出自动释放，不依赖清理）：
+#   - 已有部署在跑 → 本次直接退出，不碰容器；
+#   - 拿不到 flock（比如机器没装 util-linux）→ 退化成 pgrep 兜底。
+# ---------------------------------------------------------------------------
+LOCKFILE="/tmp/newapi-deploy.lock"
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$LOCKFILE"
+  if ! flock -n 9; then
+    echo "ABORT: 本机已有部署脚本在运行（并发保护），请等它结束后再重试" >&2
+    exit 1
+  fi
+else
+  for pid in $(pgrep -f 'backend-remote\.sh' 2>/dev/null || true); do
+    if [ "$pid" != "$$" ] && [ "$pid" != "$PPID" ]; then
+      echo "ABORT: 本机已有部署脚本在运行（pid=$pid，并发保护），请等它结束后再重试" >&2
+      exit 1
+    fi
+  done
+fi
+
+# ---------------------------------------------------------------------------
 # 0. 磁盘预检。
 #    2026-10-22 10:24 事故：磁盘 99% 时 `docker inspect > env 文件` 因 ENOSPC
 #    只写出 0 字节，脚本没校验就 `--env-file` 起容器 → 新容器没有 SQL_DSN →
