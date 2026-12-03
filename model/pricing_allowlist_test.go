@@ -252,3 +252,19 @@ func TestIsAllowedPricingModelSeedance25T5(t *testing.T) {
 			"相近名 %q 不得被 T5 的放行规则命中", near)
 	}
 }
+
+// ak-seedance2.5（米粒 API，type=72，2026-12-03 接入）：
+// 上游 720p 一口价 ¥3/条，对外 ¥5/条。必须在模型广场可见，且只能精确命中。
+func TestIsAllowedPricingModelMiliSeedance25(t *testing.T) {
+	require.True(t, isAllowedPricingModel("ak-seedance2.5"),
+		"ak-seedance2.5 必须出现在模型广场")
+	for _, near := range []string{
+		"ak-seedance-2.5",
+		"ak-seedance2.5-720",
+		"AK-seedance2.5",
+		"seedance2.5",
+	} {
+		assert.False(t, isAllowedPricingModel(near),
+			"相近名 %q 不得被 ak-seedance2.5 的放行规则命中", near)
+	}
+}

@@ -500,6 +500,16 @@ func isAllowedPricingModel(name string) bool {
 	if name == "T5-seedance-2.5" {
 		return true
 	}
+	// ak-seedance2.5（米粒 API，type=72，2026-12-03 接入）：
+	// 上游目录 720p 一口价 ¥3/条，对外 **¥5.00/条**（用户 2026-12-03 口径「定价 5 块一条」）。
+	// 能力：720p、4–30 秒（>9 张图或含音视频时 5–30）、30 图 / 10 视 / 10 音、
+	// 参考音视频合计 ≤30 秒、ratio 含 21:9 与 auto。
+	//
+	// ⚠️ 精确匹配：站内还有 T5-seedance-2.5 / T3-seedance-2.5 / seedance-2.5-kivo
+	// / seedance-2.5 / el-seedance-2.5 等相近名，前缀匹配会误伤。
+	if name == "ak-seedance2.5" {
+		return true
+	}
 	// seedance-2.5-kivo（有赞 Wan3，2026-11-30 上架）：
 	// 上游 SD2.5 按秒稳定线路，480p/720p/1080p 三档逐档定价（对外 ¥0.25 / ¥0.40 / ¥1.05 每秒）。
 	// 精确匹配 —— 站内还有 seedance-2.5 / seedance-2.5-flash / seedance2.5-特惠 等相近名。

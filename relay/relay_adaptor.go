@@ -43,6 +43,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/task/kling"
 	"github.com/QuantumNous/new-api/relay/channel/task/manwu"
 	taskmegabyai "github.com/QuantumNous/new-api/relay/channel/task/megabyai"
+	"github.com/QuantumNous/new-api/relay/channel/task/miliapi"
 	"github.com/QuantumNous/new-api/relay/channel/task/sanyuan"
 	"github.com/QuantumNous/new-api/relay/channel/task/seeta"
 	tasksora "github.com/QuantumNous/new-api/relay/channel/task/sora"
@@ -208,6 +209,11 @@ func GetTaskAdaptor(platform constant.TaskPlatform) channel.TaskAdaptor {
 			return &seeta.TaskAdaptor{}
 		case constant.ChannelTypeKemeitv:
 			return &kemeitv.TaskAdaptor{}
+		// 米粒 API（miliapi.com）2026-12-03 接入：OpenAI 兼容视频协议，
+		// 提交 POST /v1/videos（files[] 携带素材、必需 Idempotency-Key），
+		// 轮询 GET /v1/videos/{id}，取片 GET /v1/videos/{id}/content。
+		case constant.ChannelTypeMiliAPI:
+			return &miliapi.TaskAdaptor{}
 		// 2026-11-23 重新接入：MegaAI（newapi.megabyai.cc）2026-11-10 曾因
 		// 「广场零卡片」退役，现重新上架 T3-seedance-2.5，注册分支同步恢复。
 		// 协议：POST {base}/v1/videos 提交、GET /v1/videos/{id} 轮询。

@@ -86,7 +86,12 @@ const (
 	// 提交 POST /v1/video/generations，轮询 GET /v1/video/generations/{id}。
 	// 只接 wan3.0-video-tj 与 wan3.0-video-prime-tj 两个万相变体。
 	ChannelTypeKemeitv = 71
-	ChannelTypeDummy   = 72 // this one is only for count, do not add any channel after this
+	// ChannelTypeMiliAPI 米粒 API（miliapi.com）聚合网关：OpenAI 兼容视频协议，
+	// 提交 POST /v1/videos（body 用 files[] 携带参考素材，需 Idempotency-Key），
+	// 轮询 GET /v1/videos/{id}，取片 GET /v1/videos/{id}/content。
+	// 2026-12-03 接入的第一个模型：ak-seedance2.5（720p 一口价）。
+	ChannelTypeMiliAPI = 72
+	ChannelTypeDummy   = 73 // this one is only for count, do not add any channel after this
 
 )
 
@@ -163,6 +168,7 @@ var ChannelBaseURLs = []string{
 	"",                                          //69 (视频生成车站)
 	"https://u1133789-a936-c07acd4f.westd.seetacloud.com:8443", //70 (SeetaCloud)
 	"https://ai.kemeitv.cn", //71 (客美 Kemeitv)
+	"https://api.miliapi.com", //72 (米粒 API MiliAPI)
 }
 
 // GetChannelBaseURL returns the built-in base URL for a channel type.
@@ -242,6 +248,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeYuanmeng:       "视频生成车站",
 	ChannelTypeSeeta:          "SeetaCloud",
 	ChannelTypeKemeitv:        "客美 Kemeitv",
+	ChannelTypeMiliAPI:        "米粒 API",
 	// 2026-11-23 重新接入（T3-seedance-2.5）。退役期间这张表里没有 64，
 	// GetChannelTypeName(64) 会返回 "Unknown" —— 渠道测试日志与模型归属名都会显示成
 	// unknown。重新上架就把它放回来。

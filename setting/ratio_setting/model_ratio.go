@@ -451,6 +451,13 @@ var defaultModelPrice = map[string]float64{
 	// ⚠️ 没有档位差价，所以这里就是唯一价：adaptor 不配 SizeRatios、
 	// EstimateBilling 返回 nil（不乘 size/seconds），改价只改这一处。
 	"T5-seedance-2.5": 7.0 / USD2RMB,
+	// ak-seedance2.5（米粒 API，type=72）2026-12-03 接入：
+	// 上游目录 720p 一口价 ¥3/条（GET /v1/models 的 pricing.amount=3），
+	// 对外按次一口价 **¥5.00/条**（用户 2026-12-03 口径「定价 5 块一条」）。
+	//
+	// ⚠️ 没有档位差价：adaptor 不配 SizeRatios、EstimateBilling 返回 nil
+	// （不乘 size/seconds），改价只改这一处。
+	"ak-seedance2.5": 5.0 / USD2RMB,
 	// seedance-2.5-kivo（有赞 Wan3，type=63）2026-11-30 上架：
 	// 上游按秒 + 分辨率档 480p 0.20 / 720p 0.35 / 1080p 1.00（参考视频不额外收费），
 	// 对外每档 +¥0.05/秒 → 480P ¥0.25 / 720P ¥0.40 / 1080P ¥1.05（4K 不卖）。

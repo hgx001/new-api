@@ -525,3 +525,42 @@ tj = 上游「特价」供应商档，与阿里云直连的 `wan3.0-video` / `wa
    所以本站对外统一给 `/v1/videos/{id}/content` 代理地址，
    由 `controller/video_proxy.go` 带**渠道密钥**实时回查上游取当前有效地址，
    不把库里那份过期直链落库透传。
+
+## 米粒 API（type=72）/ `ak-seedance2.5`（2026-12-03 接入）
+
+上游 `https://api.miliapi.com`（文档 miliapi.com/docs，2026-12-03 实读），OpenAI 兼容视频协议。
+适配器 `relay/channel/task/miliapi`。
+
+- **提交** `POST {base}/v1/videos`，`Authorization: Bearer`，**必须带 `Idempotency-Key`**
+  （同键同参重放：不重复建单、不重复计费；出现 409 `idempotency_in_progress` 表示原单在跑）。
+  请求体：`model / prompt / seconds / resolution / ratio / files[]`。
+- **轮询** `GET {base}/v1/videos/{id}`：`queued` / `in_progress` / `completed` / `failed`。
+- **取片** `GET {base}/v1/videos/{id}/content`（带渠道密钥，302 到 HTTPS 签名地址；
+  Go 跨 host 重定向会自动剥掉 `Authorization`，密钥不会漏给 CDN）。
+  `controller/video_proxy.go` 与 OpenAI/Sora/MegaAI 共用同一分支。
+- **`files[]` 是唯一素材入口**（不是 images/videos/audios 三段）：
+  每项 `{url|data, name?, seconds?}`，`name` 的后缀决定素材类型。
+  URL 路径带 `.png/.jpg/.jpeg/.webp/.mp4/.mov/.mp3/.wav` 时可以不给 `name`；
+  无后缀或 Base64 必须补 `name` —— 上游**不会**读远端响应头猜格式。
+  本站策略：URL 无后缀直接本地 400（不把必然失败的单送去上游先扣钱），
+  data URI 从 MIME 推后缀自动补 `name`。
+- **`ratio`**：`16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9 / auto`；省略 = auto，
+  所以本站 `AllowEmptyRatio`（不把「没传」改写成 16:9）。
+  `size` 写法按同一候选表推断（含 21:9）。
+- **`seconds`**：省略时上游默认 **30 秒**，本站总是显式下发。
+  区间：纯文字或 ≤9 张图 **4–30**；>9 张图或含任意音视频 **5–30**。
+- **素材边界**：总计 ≤30，其中图 ≤30、视频 ≤10、音频 ≤10；
+  每段音视频 **2–30 秒**，且**所有音视频合计 ≤30 秒**。
+  时长在预扣费之前探测（失败即 400）——既用于本地限长，也用于填 `files[].seconds`。
+- **首尾帧**：上游文档写明「图片是普通参考，不提供独立首尾帧参数」，
+  本站按 megabyai 同口径把 `first_frame/last_frame` 当参考图提交。
+- **计费**：`ak-seedance2.5` 按次一口价，`EstimateBilling` 返回 nil
+  （不乘 size/seconds）；上游 720p ¥3/条 → 对外 **¥5.00/次**。
+  缺 `options.ModelPrice` 键 = 静默按 ¥0 计费，上架必须写价。
+- **成片地址不透传**：`ParseTaskResult` 刻意留空 `Url`，轮询落成站内 `/content` 代理，
+  避免暴露上游存储域名与签名有效期。
+- **失败语义**：`video_generation_failed` / `generation_capacity_unavailable` 是
+  **资源不足**，不是内容违规 —— 文案必须说「稍后重试」，否则客户会去改提示词。
+  未知状态按 `queued` 处理，不判失败（状态抖动不该白扣一单）。
+- `ak-seedance2.5` 与站内 `T5-seedance-2.5` / `T3-seedance-2.5` / `seedance-2.5-kivo` /
+  `el-seedance-2.5` 都是**不同商品**，价格与能力表各自独立，不互为别名。
