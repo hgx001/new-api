@@ -1,0 +1,240 @@
+package middleware
+
+// MegaAI T3/T5 → seedance-2-5 的手动改派测试（2026-12-04）。
+//
+// 本文件锁五件事：
+//  1. 开关关着时一个字都不改；
+//  2. 打开且目标有渠道：模型名换成 seedance-2-5，计费原点仍是客户请求的 T3/T5；
+//  3. 只命中 T3/T5，别的模型（T1、目标自身、促销族）一律不动；
+//  4. 带参考音视频 / 目标没渠道 / 已被前置规则改派 → 留在原链路；
+//  5. **不写任何计费倍率**：T3/T5 是按次商品，补 seconds/size 都会静默错价。
+
+import (
+	"bytes"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const t3t5Seedance25Body = `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5","ratio":"9:16"}`
+
+// setT3T5Seedance25 只改开关本字段（其余字段从当前策略继承），并在用例结束后恢复。
+func setT3T5Seedance25(t *testing.T, enabled bool) {
+	t.Helper()
+	previous := seedanceroute_setting.Get()
+	payload, err := common.Marshal(map[string]interface{}{
+		"t3t5_seedance25_enabled": enabled,
+	})
+	require.NoError(t, err)
+	require.NoError(t, seedanceroute_setting.UpdateFromJSONString(string(payload)))
+	t.Cleanup(func() {
+		restored, _ := common.Marshal(previous)
+		_ = seedanceroute_setting.UpdateFromJSONString(string(restored))
+	})
+}
+
+func runT3T5Seedance25(t *testing.T, path, contentType, body string, middlewares ...gin.HandlerFunc) *routeRecorder {
+	t.Helper()
+	rec := &routeRecorder{}
+	if len(middlewares) == 0 {
+		middlewares = []gin.HandlerFunc{T3T5Seedance25Route()}
+	}
+	engine := newRouteEngine(rec, middlewares...)
+	request := httptest.NewRequest("POST", path, bytes.NewBufferString(body))
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
+	}
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	require.Equal(t, 200, response.Code, response.Body.String())
+	return rec
+}
+
+func TestT3T5Seedance25OffKeepsRequest(t *testing.T) {
+	setT3T5Seedance25(t, false)
+	stubChannelAvailable(t, true)
+
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", t3t5Seedance25Body)
+
+	assert.Equal(t, t3t5Seedance25Body, rec.body, "开关关着时请求体必须逐字节不变")
+	assert.Empty(t, rec.originModel, "开关关着时不该记计费原点")
+}
+
+func TestT3T5Seedance25RewritesT3(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", t3t5Seedance25Body)
+
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, decoded["model"])
+	assert.Equal(t, "a cat", decoded["prompt"], "提示词不能被动")
+	assert.Equal(t, "5", decoded["seconds"], "时长原样保留，不吸附")
+	assert.Equal(t, "9:16", decoded["ratio"], "画幅原样保留")
+	assert.Equal(t, seedanceroute_setting.MegaAIT3Model, rec.originModel,
+		"计费原点必须是客户请求的 T3-seedance-2.5")
+}
+
+func TestT3T5Seedance25RewritesT5(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json",
+		`{"model":"T5-seedance-2.5","prompt":"a dog","seconds":"10"}`)
+
+	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, decodeBody(t, rec.body)["model"])
+	assert.Equal(t, seedanceroute_setting.MegaAIT5Model, rec.originModel)
+}
+
+// 只命中 T3/T5：其余模型（含目标自身与促销族）一个字都不改。
+func TestT3T5Seedance25IgnoresOtherModels(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	for _, modelName := range []string{"T1-seedance-2.5", "seedance-2-5", "seedance2.5-特惠"} {
+		body := `{"model":"` + modelName + `","prompt":"a cat","seconds":"5"}`
+		rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", body)
+		assert.Equal(t, body, rec.body, modelName+" 不该被改派")
+		assert.Empty(t, rec.originModel, modelName)
+	}
+}
+
+func TestT3T5Seedance25SkipsWhenTargetUnavailable(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, false)
+
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", t3t5Seedance25Body)
+
+	assert.Equal(t, t3t5Seedance25Body, rec.body, "目标没渠道时必须原样放行")
+	assert.Empty(t, rec.originModel)
+}
+
+// 带参考视频的请求不改派：目标链路不接音视频，静默改派只会变成静默 400 或丢素材。
+func TestT3T5Seedance25SkipsReferenceVideo(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+		`"media":[{"type":"reference_video","url":"https://example.com/a.mp4"}]}`
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, body, rec.body, "带参考视频必须留在 MegaAI 链路")
+	assert.Empty(t, rec.originModel)
+}
+
+// 参考音频同理：目标链路只接纯文本 / 参考图。
+func TestT3T5Seedance25SkipsReferenceAudio(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"T5-seedance-2.5","prompt":"a cat","seconds":"5",` +
+		`"media":[{"type":"reference_audio","url":"https://example.com/a.mp3"}]}`
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, body, rec.body, "带参考音频必须留在 MegaAI 链路")
+	assert.Empty(t, rec.originModel)
+}
+
+// 已被前置规则改派的请求不二次改写：计费原点只能有一个。
+func TestT3T5Seedance25SkipsAlreadyRerouted(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	previousRoute := func(c *gin.Context) {
+		c.Set(routeOriginModelKey, "seedance2.5-特惠")
+		c.Next()
+	}
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json",
+		t3t5Seedance25Body, previousRoute, T3T5Seedance25Route())
+
+	assert.Equal(t, t3t5Seedance25Body, rec.body, "已改派过的请求不能再被改写")
+	assert.Equal(t, "seedance2.5-特惠", rec.originModel, "计费原点必须是前置规则写的那一个")
+}
+
+func TestT3T5Seedance25SkipsNonJSON(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "text/plain", t3t5Seedance25Body)
+
+	assert.Equal(t, t3t5Seedance25Body, rec.body)
+	assert.Empty(t, rec.originModel)
+}
+
+// /remix 的模型由原任务决定，改名会破坏 remix 语义。
+func TestT3T5Seedance25SkipsRemix(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	rec := runT3T5Seedance25(t, "/v1/videos/video-1/remix", "application/json", t3t5Seedance25Body)
+
+	assert.Equal(t, t3t5Seedance25Body, rec.body)
+	assert.Empty(t, rec.originModel)
+}
+
+// 参考图必须从源链路的 metadata.media 抬到目标的顶层 input_reference。
+//
+// 只换 model 透传会把图留在 metadata 里，漫屋只读顶层白名单 →
+// 上游「没有参考图」并退款（2026-11-25 任务 4047 同型），
+// 客户付的是一口价，拿到的却是纯文生视频。
+func TestT3T5Seedance25LiftsReferenceImages(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+		`"metadata":{"media":[{"type":"reference_image","url":"https://example.com/a.png"},` +
+		`{"type":"reference_image","url":"https://example.com/b.png"}]}}`
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", body)
+
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, decoded["model"])
+	images, ok := decoded["input_reference"].([]interface{})
+	require.True(t, ok, "参考图必须抬到顶层 input_reference")
+	require.Len(t, images, 2, "图数必须与源请求一致，不能静默丢图")
+	assert.NotContains(t, decoded, "metadata", "metadata 必须整块剥掉，避免上游读到旧格式")
+}
+
+// 首尾帧不路由：目标会把 first_frame/last_frame 当参考图，等于静默错交付。
+func TestT3T5Seedance25SkipsFrameMedia(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+		`"media":[{"type":"first_frame","url":"https://example.com/a.png"}]}`
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, body, rec.body, "带首尾帧必须留在 MegaAI 链路")
+	assert.Empty(t, rec.originModel)
+}
+
+// 没带秒数不路由：目标链路按客户请求的秒数下发，缺了无法安全改写。
+func TestT3T5Seedance25SkipsWithoutSeconds(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"T3-seedance-2.5","prompt":"a cat"}`
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, body, rec.body, "缺秒数必须留在原链路")
+	assert.Empty(t, rec.originModel)
+}
+
+// T3/T5 是 ModelPrice 按次商品（quota_type=1）：改派**不得**写任何计费倍率。
+//
+// 补 seconds/size 会把一口价乘成「单价 × 秒数 / × 倍率」，
+// 账单金额看着正常、实际静默超收，且没有任何报错。
+func TestT3T5Seedance25WritesNoBillingRatios(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", t3t5Seedance25Body)
+
+	assert.False(t, rec.hasBillingSec, "按次商品不能补计费秒数")
+	assert.False(t, rec.hasBillingSize, "按次商品不能覆盖档位倍率")
+	assert.False(t, rec.suppressTaskRatios, "按次商品不需要屏蔽倍率标记")
+}

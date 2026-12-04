@@ -208,6 +208,21 @@ export type VideoRoutePolicy = {
   /** 换货开关的目标模型（实际执行的渠道上的那个名字）。 */
   wan3_hk_wan3_tj_target_model: string
   /**
+   * 「MegaAI T3/T5 → seedance-2-5」手动改派开关（2026-12-04，默认关闭）。
+   *
+   * 打开：`t3t5_seedance25_source_models`（T3-seedance-2.5 / T5-seedance-2.5，
+   * 渠道 33 MegaAI）的请求内部改名为 `t3t5_seedance25_target_model`
+   * （seedance-2-5，渠道 20 漫屋）执行，计费仍按客户请求的 T3/T5 按次价；
+   * 关闭（默认）：留在 MegaAI 渠道。
+   *
+   * 与其它换货开关**不互斥**：这是另一个商品，勾哪个都不影响别的按钮。
+   */
+  t3t5_seedance25_enabled?: boolean
+  /** 本开关覆盖的源模型（对外的两个名字）。 */
+  t3t5_seedance25_source_models?: string[]
+  /** 本开关的目标模型（实际执行的渠道上的那个名字）。 */
+  t3t5_seedance25_target_model?: string
+  /**
    * 「带参考视频的万相请求 → hk-wan3」开关（2026-11-20）。
    *
    * **缺省开启**（后端 nil = 开）：带 reference_video 的官网/tj/prime-tj
@@ -656,6 +671,28 @@ export async function setWan3GuanwangXindaluEnabled(
   enabled: boolean
 ): Promise<VideoRoutePolicy> {
   const res = await api.post('/api/video-route/policy/wan3-guanwang-xindalu', {
+    enabled,
+  })
+  return res.data.data
+}
+
+/**
+ * 切换「MegaAI T3/T5 → seedance-2-5」改派开关（2026-12-04，默认关闭）。
+ *
+ * 打开：`t3t5_seedance25_source_models`（T3-seedance-2.5 / T5-seedance-2.5，
+ * 渠道 33 MegaAI）的请求内部改名为 `t3t5_seedance25_target_model`
+ * （seedance-2-5，渠道 20 漫屋）执行，计费仍按客户请求的 T3/T5 按次价；
+ * 关闭：请求留在 MegaAI 渠道。
+ *
+ * ⚠️ 与其它换货开关**不互斥**：T3/T5 是另一个商品，打开它不会关掉别的开关。
+ *
+ * 中间件会放行两类请求（留在 MegaAI）：目标模型在当前分组没有可用渠道、
+ * 带参考视频或参考音频（目标链路不接音视频，静默改派会变成静默 400 / 改价）。
+ */
+export async function setT3T5Seedance25Enabled(
+  enabled: boolean
+): Promise<VideoRoutePolicy> {
+  const res = await api.post('/api/video-route/policy/t3t5-seedance25', {
     enabled,
   })
   return res.data.data

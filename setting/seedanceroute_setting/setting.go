@@ -550,6 +550,22 @@ type Policy struct {
 	// ⚠️ 与 Enabled（促销族规则总开关）无关：不同商品、不同源模型。
 	Wan3RefVideoHkEnabled *bool `json:"wan3_ref_video_hk_enabled,omitempty"`
 
+	// T3T5Seedance25Enabled 是「MegaAI T3/T5 → seedance-2-5」改派开关
+	// （2026-12-04 起，默认关闭）。
+	//
+	// 打开：客户请求 T3-seedance-2.5 / T5-seedance-2.5 时，内部改名为
+	// seedance-2-5（漫屋 ch20）执行；关闭：请求留在 MegaAI 渠道（ch33）。
+	//
+	// 计费按客户请求的源模型（T3/T5 都是 ModelPrice 按次计价，quota_type=1），
+	// 所以改派**不需要**任何倍率补偿 —— 只写 routeOriginModel 让计费口径不漂。
+	//
+	// 与其它开关**不互斥**：这是另一个商品，开关互不连坐；
+	// 也刻意不看 Enabled（促销族规则总开关）。
+	//
+	// 用 bool 而不是三态指针：这是**全新**开关，旧的生产 option JSON 里没有
+	// 这个字段，解析后零值 false = 不改派，升级当天线上流量逐字节不变。
+	T3T5Seedance25Enabled bool `json:"t3t5_seedance25_enabled,omitempty"`
+
 	// Wan3HkWan3TjEnabled 是「hk-wan3 → 客美 tj」改派开关（2026-11-22 起）。
 	//
 	// 打开：请求 hk-wan3 且**不带参考视频**时，内部改名为 wan3.0-video-tj

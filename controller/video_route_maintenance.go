@@ -596,6 +596,9 @@ func doubaoRouteAdminState() gin.H {
 	appendWan3RefVideoHkState(state)
 	// hk-wan3 → 客美 tj 的手动换货开关（2026-11-22，默认关闭）。
 	appendWan3HkWan3TjState(state)
+	// MegaAI T3/T5 → seedance-2-5 的手动改派开关（2026-12-04，默认关闭）。
+	// 与万相那两个换货开关不互斥：那是另一个商品。
+	appendT3T5Seedance25State(state)
 	// 促销族自营短档（≤15 秒 + 9:16 → sd-seedance-2.0fast，2026-11-23）。
 	appendPromoShortOwnState(state)
 	// 促销族满血档（≤15 秒 → seedance-2-0，2026-11-25）：与自营短档三选一互斥。

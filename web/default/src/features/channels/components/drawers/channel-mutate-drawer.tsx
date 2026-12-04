@@ -116,6 +116,7 @@ import { PromoShortOwnCard } from '@/features/video-route/components/promo-short
 import { ShortCapcutCard } from '@/features/video-route/components/short-capcut-card'
 import { ShortLinkCard } from '@/features/video-route/components/short-link-card'
 import { ShortYouzanCard } from '@/features/video-route/components/short-youzan-card'
+import { T3T5Seedance25Card } from '@/features/video-route/components/t3t5-seedance25-card'
 import { TotalFallbackCard } from '@/features/video-route/components/total-fallback-card'
 import { Wan3GuanwangTjCard } from '@/features/video-route/components/wan3-guanwang-tj-card'
 import { Wan3GuanwangXindaluCard } from '@/features/video-route/components/wan3-guanwang-xindalu-card'
@@ -3621,6 +3622,16 @@ export function ChannelMutateDrawer({
                               只在本渠道承载源模型（hk-wan3）或目标模型
                               （wan3.0-video-tj）时渲染。 */}
                           <Wan3HkWan3TjCard
+                            channelModels={currentModels ?? ''}
+                          />
+
+                          {/* MegaAI T3/T5 → seedance-2-5 的手动改派开关
+                              （2026-12-04，默认关）。与上面几张**不互斥**：
+                              T3/T5 是另一件商品，勾哪个都不影响万相那两颗按钮。
+                              只在承载源模型（T3/T5-seedance-2.5，ch33 MegaAI）
+                              时渲染 —— 目标 seedance-2-5 所在的 ch20 上还挂着
+                              别的模型，在那里显示会让人以为会动整条渠道。 */}
+                          <T3T5Seedance25Card
                             channelModels={currentModels ?? ''}
                           />
 
