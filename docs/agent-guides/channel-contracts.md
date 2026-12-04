@@ -270,6 +270,31 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   `youzanwan3_setting`（Markup `{"*": 0.05}` + FixedPrices 对外价 + Ratios）
   、`kivoResolutionSizeRatio`（动态倍率读不到时的兜底）。
 
+### 改派到豆包（ch20）与两个运营旋钮（2026-12-04 用户口径）
+
+后台「seedance-2.5-kivo → seedance-2-5 改派」卡（只在承载 kivo 的 ch17 抽屉渲染）：
+
+- **交付分辨率统一 720p**（用户：改派到豆包的都默认 720p，给他升级）：
+  480P / 未传 → 下发 720p；**1080P 不降档**。计费仍按**客户原始档位**
+  —— 480P 的请求交付 720p 仍收 ¥0.25/秒，这才是「免费升级」。
+- **计费锚在源模型**：目标链路（漫屋）的 adaptor 只按它自己的模型报倍率
+  （`seedance-2-5` 返回 nil、`seedance-2-0` 只给 seconds，都不含分辨率档），
+  所以改派结束后由中间件按源商品口径补齐 —— kivo 补 `秒数 + 分辨率倍率`，
+  T3/T5 打 `ContextKeyRouteSuppressTaskRatios`（按次一口价）。
+  判据是**源商品自己**，不是 `constant.IsTaskPerCallModel`（T3/T5 不在那份名单里）。
+  2026-12-04 台账实测：修前 15/23/30 秒的改派单一律 ¥0.25（应收 ¥3.75/5.75/7.50）。
+- **每日条数上限** `seedance25_kivo_max_per_day`（0 = 不限）：本周期送满即停，
+  后续请求留在有赞原链路。周期按**北京时间 02:00** 滚动（与豆包额度重置同刻）；
+  手动重新打开开关 = 新一批额度、计数归零。
+  计数打在**上游受理成功之后**（`controller/relay.go` → `service.ObserveKivoSeedance25Accepted`，
+  与豆包链路接单计数同口径）：本地校验失败（空 prompt 400）、目标无渠道、
+  被上游拒绝的单都不扣额度；路由层只打 `ContextKeyKivoSeedance25Rerouted` 标记。
+- **时长窗口** `seedance25_kivo_min_seconds` / `max_seconds`（0 = 该侧不限，闭区间）：
+  窗口外的 kivo 请求一律不改派。
+- ⚠️ 两台服务器各有一套 options：**配额计数按机器各算一份**，不是全站合计。
+  新机 `api2` 的 ch20 目前没有 `seedance-2-5` / `seedance-2-0-fast` 渠道，
+  开关在 api2 打开也不会真正改派（改派前会探到「目标无渠道」而放行原链路）。
+
 ## 有赞 magi-2：按分辨率按条计费、缺省 1080p（2026-11-25）
 
 上游 `magi-2`（公开名 == 上游 ID）。文档 2026-11-25 版要点：

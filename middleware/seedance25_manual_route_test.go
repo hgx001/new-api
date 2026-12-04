@@ -659,46 +659,35 @@ func TestKivoSeedance25SkipsWhenDailyQuotaExhausted(t *testing.T) {
 	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"], "配额满了必须留在原链路")
 }
 
-// 配额未满：改派成功并把计数推进到 2/3（落库钩子被替换，不碰数据库）。
-func TestKivoSeedance25IncrementsQuotaOnRoute(t *testing.T) {
+// 改派成功只打标记，**不**在这里计数：计数发生在任务落库之后
+// （controller/relay.go → service.ObserveKivoSeedance25Accepted），
+// 因为「送了」的定义是上游真接下了 —— 校验失败/被拒的单不该扣运营额度。
+func TestKivoSeedance25MarksRerouteForAcceptedCounting(t *testing.T) {
 	updateSeedance25Policy(t, map[string]interface{}{
-		"seedance25_kivo_enabled":      true,
-		"seedance25_kivo_max_per_day":  3,
-		"seedance25_kivo_routed_count": 1,
-		"seedance25_kivo_count_day":    seedanceroute_setting.KivoSeedance25QuotaDayKey(nowUnixForTest()),
+		"seedance25_kivo_enabled":     true,
+		"seedance25_kivo_max_per_day": 3,
 	})
 	stubChannelAvailable(t, true)
-
-	persisted := ""
-	previous := updateKivoRoutePolicyOption
-	updateKivoRoutePolicyOption = func(key, value string) error {
-		persisted = value
-		// 真实实现（model.UpdateOption）会把 JSON 回灌全局策略，
-		// 用例里也必须做同样的事，否则「到上限后不再改派」测不出来。
-		return seedanceroute_setting.UpdateFromJSONString(value)
-	}
-	t.Cleanup(func() { updateKivoRoutePolicyOption = previous })
 
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
 
 	assert.Equal(t, "seedance-2-5", decodeBody(t, rec.body)["model"], "配额未满，正常改派")
-	assert.NotEmpty(t, persisted, "配了上限就必须推进计数")
-	assert.Equal(t, 2, seedanceroute_setting.KivoSeedance25RoutedToday(nowUnixForTest()))
+	assert.True(t, rec.kivoRerouted, "改派成功后必须打标记，否则受理后不会计数")
+	assert.Equal(t, 0, seedanceroute_setting.KivoSeedance25RoutedToday(nowUnixForTest()),
+		"中间件不许自己扣额度：本机还没有任务落库")
 }
 
-// 没配上限（0 = 不限）时**不写库**：一天几千条 kivo 请求不该刷 options 表。
-func TestKivoSeedance25DoesNotPersistWhenQuotaUnlimited(t *testing.T) {
+// 不限条数时中间件也不许写库：一天几千条 kivo 请求不该刷 options 表。
+// （这里直接断言策略没有被改动过 —— JSON 逐字节相同即为「没写库」。）
+func TestKivoSeedance25DoesNotTouchPolicyWhenQuotaUnlimited(t *testing.T) {
 	updateSeedance25Policy(t, map[string]interface{}{"seedance25_kivo_enabled": true})
 	stubChannelAvailable(t, true)
 
-	persisted := false
-	previous := updateKivoRoutePolicyOption
-	updateKivoRoutePolicyOption = func(string, string) error { persisted = true; return nil }
-	t.Cleanup(func() { updateKivoRoutePolicyOption = previous })
-
+	before := seedanceroute_setting.MarshalJSONString()
 	runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
 
-	assert.False(t, persisted, "不限条数时不许写库")
+	assert.Equal(t, before, seedanceroute_setting.MarshalJSONString(),
+		"不限条数时不许改动路由策略")
 }
 
 // T3/T5 那颗开关不受 kivo 的配额与窗口约束：它有自己的经营口径。
@@ -720,3 +709,20 @@ func TestT3T5Seedance25IgnoresKivoQuotaAndWindow(t *testing.T) {
 
 // nowUnixForTest 让用例与生产走同一个「当前时间」来源。
 func nowUnixForTest() int64 { return time.Now().Unix() }
+
+// 配额满时不许打标记：这条请求会留在有赞，受理后也不该推进豆包额度。
+func TestKivoSeedance25FullQuotaMarksNothing(t *testing.T) {
+	dayKey := seedanceroute_setting.KivoSeedance25QuotaDayKey(nowUnixForTest())
+	updateSeedance25Policy(t, map[string]interface{}{
+		"seedance25_kivo_enabled":      true,
+		"seedance25_kivo_max_per_day":  2,
+		"seedance25_kivo_routed_count": 2,
+		"seedance25_kivo_count_day":    dayKey,
+	})
+	stubChannelAvailable(t, true)
+
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
+
+	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"], "配额满了必须留在原链路")
+	assert.False(t, rec.kivoRerouted, "没改派就不该打标记")
+}

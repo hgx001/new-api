@@ -72,6 +72,17 @@ const (
 	// BillingContext 快照看起来像「按秒计费」，排查时被带偏。
 	ContextKeyRouteSuppressTaskRatios ContextKey = "route_suppress_task_ratios"
 
+	// ContextKeyKivoSeedance25Rerouted 是「这条请求是 kivo 改派去豆包的」标记。
+	//
+	// 2026-12-04 用户需求：kivo → 豆包这条链路可以设「一天最多路由 N 条」。
+	// 计数必须打在**上游受理成功**之后（见 controller/relay.go 里
+	// ObserveKivoSeedance25Accepted 的调用点），否则校验失败 / 被上游拒绝的
+	// 请求也会白扣额度 —— 运营会看到「10 条用完了」而豆包实际只跑了 4 单。
+	//
+	// 路由层（middleware/seedance25_manual_route.go）只负责打标记，
+	// 计数与落库在 service 层：那里才知道任务是否真的受理成功。
+	ContextKeyKivoSeedance25Rerouted ContextKey = "kivo_seedance25_rerouted"
+
 	// ContextKeyPromptCompressFrom / To 是提示词压缩的「原长度 → 压缩后长度」。
 	//
 	// 为什么要记下来：压缩改写了客户的创作描述，而任务照样成功、账单照收 ——

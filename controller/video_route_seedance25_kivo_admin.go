@@ -90,22 +90,23 @@ func setSeedance25KivoAdmin(
 		// 手动重新打开 = 运营又给了一批额度：与豆包链路「重新打开计数归零」同口径，
 		// 不归零的话昨天接满 10 条的 kivo 今天点开也一单都送不出去。
 		if *req.Enabled {
-			policy = mergeKivoQuotaReset(policy)
+			policy = seedanceroute_setting.MergeKivoQuotaReset(policy, time.Now().Unix())
 		}
 	}
 	if req.MaxPerDay != nil {
-		policy = mergeKivoMaxPerDay(policy, *req.MaxPerDay)
+		policy = seedanceroute_setting.MergeKivoMaxPerDay(policy, *req.MaxPerDay)
 	}
 	if req.MinSeconds != nil || req.MaxSeconds != nil {
-		merged := mergeKivoSecondsWindow(policy, req.MinSeconds, req.MaxSeconds)
-		if merged == nil {
+		merged, ok := seedanceroute_setting.MergeKivoSecondsWindow(
+			policy, req.MinSeconds, req.MaxSeconds)
+		if !ok {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"success": false,
 				"message": "min_seconds must not be greater than max_seconds",
 			})
 			return
 		}
-		policy = *merged
+		policy = merged
 	}
 
 	if err := save(policy); err != nil {
@@ -153,30 +154,4 @@ func appendSeedance25KivoState(state gin.H) {
 	state["seedance25_kivo_max_seconds"] = seedanceroute_setting.KivoSeedance25MaxSeconds()
 	// 下一次配额恢复的时刻（卡片上写「明日 02:00 恢复」，与豆包额度同一口径）。
 	state["seedance25_kivo_quota_reset_at"] = seedanceroute_setting.NextBeijingQuotaReset(now)
-}
-
-// mergeKivoMaxPerDay 在已构造好的策略副本上改每日上限。
-//
-// 为什么要有 merge 系列：一次请求可能同时改开关与三个配置项，
-// 每个 With 构造函数都从**全局当前值**克隆，连续调用会互相覆盖 ——
-// 所以先在 base 上链式合并，最后一次性落库。
-func mergeKivoMaxPerDay(base seedanceroute_setting.Policy, maxPerDay int) seedanceroute_setting.Policy {
-	return seedanceroute_setting.MergeKivoMaxPerDay(base, maxPerDay)
-}
-
-// mergeKivoSecondsWindow 同上；非法组合（min > max）返回 nil 由调用方报 400。
-func mergeKivoSecondsWindow(
-	base seedanceroute_setting.Policy,
-	minSeconds, maxSeconds *int,
-) *seedanceroute_setting.Policy {
-	merged, ok := seedanceroute_setting.MergeKivoSecondsWindow(base, minSeconds, maxSeconds)
-	if !ok {
-		return nil
-	}
-	return &merged
-}
-
-// mergeKivoQuotaReset 手动打开开关时把本周期计数归零。
-func mergeKivoQuotaReset(base seedanceroute_setting.Policy) seedanceroute_setting.Policy {
-	return seedanceroute_setting.MergeKivoQuotaReset(base, time.Now().Unix())
 }

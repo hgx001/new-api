@@ -1,7 +1,6 @@
 package seedanceroute_setting
 
 import (
-	"strconv"
 	"testing"
 	"time"
 
@@ -131,7 +130,6 @@ func TestKivoQuotaDefaultsUnlimited(t *testing.T) {
 
 	assert.False(t, KivoSeedance25QuotaExhausted(now), "没配上限时必须永远不耗尽")
 	assert.Equal(t, 0, KivoSeedance25QuotaRemaining(now), "不限时 remaining 返回 0")
-	assert.True(t, KivoSeedance25RoutingAllowed(now))
 }
 
 func TestKivoQuotaCountsWithinCycle(t *testing.T) {
@@ -147,7 +145,6 @@ func TestKivoQuotaCountsWithinCycle(t *testing.T) {
 	assert.Equal(t, 2, KivoSeedance25RoutedToday(now))
 	assert.True(t, KivoSeedance25QuotaExhausted(now), "接满 2 条后必须判耗尽")
 	assert.Equal(t, 0, KivoSeedance25QuotaRemaining(now))
-	assert.False(t, KivoSeedance25RoutingAllowed(now), "配额用完后不许再改派")
 }
 
 // 计数不许越过上限：并发场景下两个请求可能同时读到「已送 1」（上限 2），
@@ -170,7 +167,6 @@ func TestKivoQuotaResetsAcrossCycleWithoutWriting(t *testing.T) {
 
 	assert.Equal(t, 0, KivoSeedance25RoutedToday(nextDay), "跨周期后计数按 0 算")
 	assert.False(t, KivoSeedance25QuotaExhausted(nextDay), "新周期重新有额度")
-	assert.True(t, KivoSeedance25RoutingAllowed(nextDay))
 
 	incremented := WithKivoSeedance25RoutedIncrement(nextDay)
 	assert.Equal(t, 1, incremented.Seedance25KivoRoutedCount)
@@ -220,29 +216,31 @@ func TestKivoSecondsWindow(t *testing.T) {
 	}
 }
 
-// With 构造时长窗口：非法组合不许落库（否则线上变成「一条都不改派」）。
-func TestWithKivoSecondsWindowRejectsInvalid(t *testing.T) {
+// Merge 构造时长窗口：非法组合不许落库（否则线上变成「一条都不改派」）。
+func TestMergeKivoSecondsWindowRejectsInvalid(t *testing.T) {
 	withKivoPolicy(t, `{"seedance25_kivo_min_seconds":5,"seedance25_kivo_max_seconds":30}`)
 
-	rejected := WithKivoSeedance25SecondsWindow(20, 10)
-	assert.Equal(t, 5, rejected.Seedance25KivoMinSeconds, "非法组合必须保持原值")
-	assert.Equal(t, 30, rejected.Seedance25KivoMaxSeconds, "非法组合必须保持原值")
+	base := Get()
+	rejected, ok := MergeKivoSecondsWindow(base, intPtr(20), intPtr(10))
+	assert.False(t, ok, "min > max 必须被拒绝")
+	assert.Equal(t, 5, rejected.Seedance25KivoMinSeconds, "拒绝时不得改动原值")
+	assert.Equal(t, 30, rejected.Seedance25KivoMaxSeconds, "拒绝时不得改动原值")
 
-	accepted := WithKivoSeedance25SecondsWindow(10, 20)
+	accepted, ok := MergeKivoSecondsWindow(base, intPtr(10), intPtr(20))
+	assert.True(t, ok)
 	assert.Equal(t, 10, accepted.Seedance25KivoMinSeconds)
 	assert.Equal(t, 20, accepted.Seedance25KivoMaxSeconds)
 
-	negative := WithKivoSeedance25SecondsWindow(-3, -1)
+	// nil = 这次不动它：只改下限时上限保持不变。
+	onlyMin, ok := MergeKivoSecondsWindow(base, intPtr(8), nil)
+	assert.True(t, ok)
+	assert.Equal(t, 8, onlyMin.Seedance25KivoMinSeconds)
+	assert.Equal(t, 30, onlyMin.Seedance25KivoMaxSeconds, "没传的一侧必须保持原值")
+
+	negative, ok := MergeKivoSecondsWindow(base, intPtr(-3), intPtr(-1))
+	assert.True(t, ok)
 	assert.Equal(t, 0, negative.Seedance25KivoMinSeconds, "负数归一成不限")
 	assert.Equal(t, 0, negative.Seedance25KivoMaxSeconds)
 }
 
-// 豆包链路被关时不许改派：配额与时长都满足也要让路（与改造前闸门一致）。
-func TestKivoRoutingAllowedRespectsDoubaoLinkOff(t *testing.T) {
-	withKivoPolicy(t, `{"seedance25_kivo_enabled":true,`+
-		`"doubao_link_off_until":`+
-		strconv.FormatInt(time.Date(2026, 12, 20, 0, 0, 0, 0, beijingZone).Unix(), 10)+`}`)
-	now := time.Date(2026, 12, 4, 15, 0, 0, 0, beijingZone).Unix()
-
-	assert.False(t, KivoSeedance25RoutingAllowed(now), "豆包链路关着时不许改派")
-}
+func intPtr(v int) *int { return &v }

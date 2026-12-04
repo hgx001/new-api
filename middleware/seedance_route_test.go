@@ -128,6 +128,11 @@ type routeRecorder struct {
 	// 规则五的 CapCut 备选链路需要它：客户买的是一口价，而 CapCut adaptor
 	// 按秒给倍率 —— 不屏蔽就会 ¥3.50×N（见 constant.ContextKeyRouteSuppressTaskRatios）。
 	suppressTaskRatios bool
+	// kivoRerouted 是中间件是否给这条请求打了「kivo 改派」标记。
+	//
+	// 那个标记决定 controller 在任务落库后要不要扣 kivo 的每日额度
+	// （见 service.ObserveKivoSeedance25Accepted），所以必须能被断言。
+	kivoRerouted bool
 }
 
 // newRouteEngine 建一个挂上条件路由中间件的引擎。
@@ -159,6 +164,7 @@ func newRouteEngine(rec *routeRecorder, middlewares ...gin.HandlerFunc) *gin.Eng
 		rec.billingSeconds, rec.hasBillingSec = common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSeconds)
 		rec.billingSizeRatio, rec.hasBillingSize = common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSizeRatio)
 		rec.suppressTaskRatios = common.GetContextKeyBool(c, constant.ContextKeyRouteSuppressTaskRatios)
+		rec.kivoRerouted = common.GetContextKeyBool(c, constant.ContextKeyKivoSeedance25Rerouted)
 		c.String(200, "ok")
 	}
 	engine.POST("/v1/video/generations", handler)

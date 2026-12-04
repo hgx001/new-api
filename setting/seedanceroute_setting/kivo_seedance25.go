@@ -151,22 +151,6 @@ func KivoSeedance25QuotaRemaining(now int64) int {
 	return remaining
 }
 
-// KivoSeedance25RoutingAllowed 判断「现在这条 kivo 请求该不该改派」。
-//
-// 三个条件：开关打开、配额没用完、豆包链路没被关。
-//
-// ⚠️ 时长窗口不在这里判：它需要请求的秒数，由中间件用
-// KivoSeedance25SecondsAllowed 单独判（本函数是「与请求无关」的那部分）。
-func KivoSeedance25RoutingAllowed(now int64) bool {
-	if !IsKivoSeedance25Enabled() {
-		return false
-	}
-	if kivoQuotaExhausted(Get(), now) {
-		return false
-	}
-	return !IsDoubaoLinkOff()
-}
-
 // KivoSeedance25SecondsAllowed 判断某个时长是否落在改派窗口内。
 //
 // 闭区间语义：min <= seconds <= max。0 表示该侧不限。
@@ -188,84 +172,6 @@ func KivoSeedance25SecondsAllowed(seconds int) bool {
 		return false
 	}
 	return true
-}
-
-// WithKivoSeedance25Quota 返回「把每日上限设成 maxPerDay」的策略副本（纯函数）。
-//
-// 不改计数：改上限是配置动作，当前周期的已用条数继续有效 ——
-// 把上限从 10 调到 3 时，已经送出去的 5 单不会凭空退回。
-func WithKivoSeedance25Quota(maxPerDay int) Policy {
-	mu.RLock()
-	out := clonePolicy(current)
-	mu.RUnlock()
-	if maxPerDay < 0 {
-		maxPerDay = 0
-	}
-	out.Seedance25KivoMaxPerDay = maxPerDay
-	out.UpdatedAt = nowUnix()
-	return out
-}
-
-// WithKivoSeedance25SecondsWindow 返回「把时长窗口设成 [min, max]」的策略副本。
-//
-// 负数归一成 0（不限）；min > max 时保持原值不动 —— 非法组合不许落库，
-// 否则线上会变成「一条都不改派」，而运营看到的是自己刚填的两个数字。
-func WithKivoSeedance25SecondsWindow(minSeconds, maxSeconds int) Policy {
-	mu.RLock()
-	out := clonePolicy(current)
-	mu.RUnlock()
-	if minSeconds < 0 {
-		minSeconds = 0
-	}
-	if maxSeconds < 0 {
-		maxSeconds = 0
-	}
-	if minSeconds > 0 && maxSeconds > 0 && minSeconds > maxSeconds {
-		return out
-	}
-	out.Seedance25KivoMinSeconds = minSeconds
-	out.Seedance25KivoMaxSeconds = maxSeconds
-	out.UpdatedAt = nowUnix()
-	return out
-}
-
-// WithKivoSeedance25RoutedIncrement 返回「把本周期计数 +1」的策略副本（纯函数）。
-//
-// 跨周期时从 1 重新开始（旧计数自动作废，不需要额外的清零任务）。
-// 计数**不许超过上限**：改派是并发发生的，两个请求可能同时读到「已送 9」
-// （上限 10），各写 10 —— 那就多送了一单，超出运营给的额度。
-func WithKivoSeedance25RoutedIncrement(now int64) Policy {
-	mu.RLock()
-	out := clonePolicy(current)
-	mu.RUnlock()
-
-	next := kivoRoutedInCycle(out, now) + 1
-	if out.Seedance25KivoMaxPerDay > 0 && next > out.Seedance25KivoMaxPerDay {
-		next = out.Seedance25KivoMaxPerDay
-	}
-	out.Seedance25KivoRoutedCount = next
-	out.Seedance25KivoCountDay = KivoSeedance25QuotaDayKey(now)
-	out.UpdatedAt = nowUnix()
-	return out
-}
-
-// KivoSeedance25MaxPerDay / MinSeconds / MaxSeconds 是三个配置项的读取器。
-func KivoSeedance25MaxPerDay() int {
-	mu.RLock()
-	defer mu.RUnlock()
-	return current.Seedance25KivoMaxPerDay
-}
-
-func KivoSeedance25MinSeconds() int {
-	mu.RLock()
-	defer mu.RUnlock()
-	return current.Seedance25KivoMinSeconds
-}
-
-func KivoSeedance25MaxSeconds() int {
-	mu.RLock()
-	defer mu.RUnlock()
-	return current.Seedance25KivoMaxSeconds
 }
 
 // ── Merge* 系列：在**已有副本**上改字段（纯函数）────────────────────────
@@ -290,26 +196,71 @@ func MergeKivoMaxPerDay(base Policy, maxPerDay int) Policy {
 // 只改传进来的那一侧：nil 表示「这次不动它」—— 卡片上两个输入框可以分开保存。
 // 合并后若 min > max（两侧都 > 0）返回 ok=false，由调用方拒绝落库。
 func MergeKivoSecondsWindow(base Policy, minSeconds, maxSeconds *int) (Policy, bool) {
+	// 在副本上改，拒绝时把**原始 base** 原样返回：
+	// 调用方拿到 ok=false 还会不会顺手落库是它的事，但本函数不能交回一份
+	// 「已经写坏、只是被标了 false」的策略 —— 那是最容易被误存的形态。
+	out := base
 	if minSeconds != nil {
 		value := *minSeconds
 		if value < 0 {
 			value = 0
 		}
-		base.Seedance25KivoMinSeconds = value
+		out.Seedance25KivoMinSeconds = value
 	}
 	if maxSeconds != nil {
 		value := *maxSeconds
 		if value < 0 {
 			value = 0
 		}
-		base.Seedance25KivoMaxSeconds = value
+		out.Seedance25KivoMaxSeconds = value
 	}
-	if base.Seedance25KivoMinSeconds > 0 && base.Seedance25KivoMaxSeconds > 0 &&
-		base.Seedance25KivoMinSeconds > base.Seedance25KivoMaxSeconds {
+	if out.Seedance25KivoMinSeconds > 0 && out.Seedance25KivoMaxSeconds > 0 &&
+		out.Seedance25KivoMinSeconds > out.Seedance25KivoMaxSeconds {
 		return base, false
 	}
-	base.UpdatedAt = nowUnix()
-	return base, true
+	out.UpdatedAt = nowUnix()
+	return out, true
+}
+
+// KivoSeedance25MaxPerDay / MinSeconds / MaxSeconds 是三个配置项的读取器。
+func KivoSeedance25MaxPerDay() int {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current.Seedance25KivoMaxPerDay
+}
+
+func KivoSeedance25MinSeconds() int {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current.Seedance25KivoMinSeconds
+}
+
+func KivoSeedance25MaxSeconds() int {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current.Seedance25KivoMaxSeconds
+}
+
+// WithKivoSeedance25RoutedIncrement 返回「把本周期计数 +1」的策略副本（纯函数）。
+//
+// 跨周期时从 1 重新开始（旧计数自动作废，不需要额外的清零任务）。
+//
+// ⚠️ 封顶（next 不超过上限）只是让**计数器**不出现 11/10 这种脏值，
+// 它**挡不住**并发多送的那一单 —— 真正防超发的是 middleware 里的
+// 「改派前原子占位」（reserveKivoSeedance25Quota：加锁后重新判耗尽再 +1）。
+func WithKivoSeedance25RoutedIncrement(now int64) Policy {
+	mu.RLock()
+	out := clonePolicy(current)
+	mu.RUnlock()
+
+	next := kivoRoutedInCycle(out, now) + 1
+	if out.Seedance25KivoMaxPerDay > 0 && next > out.Seedance25KivoMaxPerDay {
+		next = out.Seedance25KivoMaxPerDay
+	}
+	out.Seedance25KivoRoutedCount = next
+	out.Seedance25KivoCountDay = KivoSeedance25QuotaDayKey(now)
+	out.UpdatedAt = nowUnix()
+	return out
 }
 
 // MergeKivoQuotaReset 在 base 上把本周期计数归零（纯函数）。
@@ -318,17 +269,4 @@ func MergeKivoQuotaReset(base Policy, now int64) Policy {
 	base.Seedance25KivoCountDay = KivoSeedance25QuotaDayKey(now)
 	base.UpdatedAt = nowUnix()
 	return base
-}
-
-// WithKivoSeedance25RoutedReset 返回「把本周期计数归零」的策略副本（纯函数）。
-//
-// 运营手动重新打开开关时调用 —— 与豆包链路「重新打开 = 新的一批额度」同一口径。
-func WithKivoSeedance25RoutedReset(now int64) Policy {
-	mu.RLock()
-	out := clonePolicy(current)
-	mu.RUnlock()
-	out.Seedance25KivoRoutedCount = 0
-	out.Seedance25KivoCountDay = KivoSeedance25QuotaDayKey(now)
-	out.UpdatedAt = nowUnix()
-	return out
 }

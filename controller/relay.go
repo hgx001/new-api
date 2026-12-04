@@ -640,6 +640,18 @@ func RelayTask(c *gin.Context) {
 		//
 		// ⚠️ 未配上限时这一步是零开销（不计数、不写库），见 service 层的早退。
 		service.ObserveDoubaoLinkAccepted(relayInfo.OriginModelName)
+
+		// kivo 改派的每日条数计数（2026-12-04 用户需求）。
+		//
+		// 同样打在任务落库之后：这条配额管的是「今天往豆包送了多少条 kivo」，
+		// 送的定义是「上游真接下了」—— 本地校验失败（如空 prompt 400）、
+		// 目标无渠道、被上游拒绝的单都不该扣运营的额度。
+		//
+		// 标记由 middleware/seedance25_manual_route.go 在改写成功后写入：
+		// 那里才知道这条请求是不是 kivo 改派（促销族的改派不占这个额度）。
+		if isKivoSeedance25Rerouted(c) {
+			service.ObserveKivoSeedance25Accepted()
+		}
 	}
 
 	if taskErr != nil {
@@ -754,4 +766,17 @@ func shouldRetryTaskRelay(c *gin.Context, channelId int, taskErr *dto.TaskError,
 		return false
 	}
 	return true
+}
+
+// isKivoSeedance25Rerouted 判断「这条请求是 kivo 改派去豆包的」。
+//
+// 标记由 middleware/seedance25_manual_route.go 在请求体改写成功后写入；
+// 只有打上标记的请求才计入 kivo 的每日条数上限（促销族改派不占这个额度）。
+func isKivoSeedance25Rerouted(c *gin.Context) bool {
+	value, ok := common.GetContextKey(c, constant.ContextKeyKivoSeedance25Rerouted)
+	if !ok {
+		return false
+	}
+	rerouted, _ := value.(bool)
+	return rerouted
 }
