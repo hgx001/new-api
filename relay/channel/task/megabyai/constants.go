@@ -30,6 +30,21 @@ const ChannelName = "MegaAI"
 // EstimateBilling 返回 nil，按 ModelPrice 的一口价扣费。
 const T3Seedance25Model = "T3-seedance-2.5"
 
+// T3Seedance25FlashModel 是 T3-seedance-2.5 的 flash 档（2026-12-04 接入，同一上游 MegaAI）。
+//
+// 上游目录（/api/pricing）原文：「720p，时长 4–30 秒（默认 5 秒）；比例 16:9 / 9:16 /
+// 1:1 / 4:3 / 3:4 / 21:9；分辨率 720p；参考素材：最多 10 张图、5 个视频、5 个音频。」
+// 按次计费：上游 ¥3.8/次；本站对外 **¥4.8/次**（用户 2026-12-04 口径「价格和
+// T3-seedance-2.5 一致」）。
+//
+// ⚠️ 与 T3-seedance-2.5 **同价但不是别名**：上游是两个并存的商品名，母本 12-03 起
+// 返回 409「模型维护中」，flash 是同期上架的新档。
+// ⚠️ 能力与母本**不同**：母本收 30 图 / 10 视频 / 10 音频，flash 只收 10/5/5 ——
+// 不能共用能力表，也不能照抄母本的上限，否则多放的素材会被上游拒单。
+// 只有 720p 一档、没有档位差价 → 不进分辨率档集合、EstimateBilling 返回 nil，
+// 按 ModelPrice 一口价扣费。
+const T3Seedance25FlashModel = "T3-seedance-2.5-flash"
+
 // T1Seedance25Model 是同上游（MegaAI，type=64）的另一档 Seedance 2.5 商品（2026-12-02 接入）。
 //
 // 上游目录（/api/pricing）原文：「参考素材按条计费，不额外累加参考视频秒数；文生、图生和混合
@@ -86,6 +101,7 @@ var ModelList = []string{
 	wan30Model,
 	Seedance25TeHuiModel,
 	T3Seedance25Model,
+	T3Seedance25FlashModel,
 	T1Seedance25Model,
 	T5Seedance25Model,
 	Seedance20FastM5Model,
@@ -124,13 +140,14 @@ const Seedance25TeHuiModel = "seedance2.5-特惠"
 // ⚠️ 必须用**精确集合**判断，不能用前缀：站内还有 seedance-2-5 / seedance-2.5 /
 // seedance2.5特惠版 等一堆相近的 seedance 模型名，前缀匹配会误命中别家渠道的枚举表。
 var megabyaiUnifiedContractModels = map[string]bool{
-	wan30Model:            true,
-	Seedance25TeHuiModel:  true,
-	T3Seedance25Model:     true,
-	T1Seedance25Model:     true,
-	T5Seedance25Model:     true,
-	Seedance20FastM5Model: true,
-	Seedance20M5Model:     true,
+	wan30Model:             true,
+	Seedance25TeHuiModel:   true,
+	T3Seedance25Model:      true,
+	T3Seedance25FlashModel: true,
+	T1Seedance25Model:      true,
+	T5Seedance25Model:      true,
+	Seedance20FastM5Model:  true,
+	Seedance20M5Model:      true,
 }
 
 // megabyaiResolutionTierModels 是**按分辨率档计价**的模型（其余统一契约模型是固定按次价）。
@@ -161,13 +178,14 @@ var megabyaiPerSecondModels = map[string]bool{
 // 渠道的 model_mapping 是权威配置，但这里再兜一层：别名模型的语义是固定的
 // （seedance2.5-特惠 永远是 wan-3.0），不能因为渠道漏配 mapping 就把别名原样发给上游。
 var megabyaiUpstreamModels = map[string]string{
-	wan30Model:            wan30Model,
-	Seedance25TeHuiModel:  wan30Model,
-	T3Seedance25Model:     T3Seedance25Model,
-	T1Seedance25Model:     T1Seedance25Model,
-	T5Seedance25Model:     T5Seedance25Model,
-	Seedance20FastM5Model: Seedance20FastM5Model,
-	Seedance20M5Model:     Seedance20M5Model,
+	wan30Model:             wan30Model,
+	Seedance25TeHuiModel:   wan30Model,
+	T3Seedance25Model:      T3Seedance25Model,
+	T3Seedance25FlashModel: T3Seedance25FlashModel,
+	T1Seedance25Model:      T1Seedance25Model,
+	T5Seedance25Model:      T5Seedance25Model,
+	Seedance20FastM5Model:  Seedance20FastM5Model,
+	Seedance20M5Model:      Seedance20M5Model,
 }
 
 // wan30LockedTier 是「固定分辨率 + 固定时长」的档位。
@@ -262,6 +280,12 @@ var t3Resolutions = []string{"720p"}
 // 只有一个档，仍然显式下发：保证「收的价」与「上游按哪档生成」是同一个档。
 const t3DefaultResolution = "720p"
 
+// t3FlashResolutions / t3FlashDefaultResolution 是 T3-seedance-2.5-flash 的档位。
+// 与母本一样只有 720p，但单独一份：两者是独立商品，改一个不能带偏另一个。
+var t3FlashResolutions = []string{"720p"}
+
+const t3FlashDefaultResolution = "720p"
+
 // t1Resolutions 是上游 T1-seedance-2.5-720 的分辨率档：**只有 720p**（上游目录写明「仅支持 720p」）。
 //
 // 与 T3 相同的单档口径，但两者是**独立商品**（价格不同），所以各自一份能力表，
@@ -317,6 +341,19 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MaxImages:         30,
 		MaxVideos:         10,
 		MaxAudios:         10,
+		MinSeconds:        4,
+		MaxSeconds:        30,
+	},
+	// T3-seedance-2.5-flash：只出 720p、4–30 秒，但**素材上限是 10/5/5**，
+	// 比母本 T3 的 30/10/10 少一半以上（上游目录原文）。照抄母本会让
+	// 客户传 11 张图时我们放行、上游拒单。
+	// 没有档位差价（固定按次 ¥4.8），所以不配 SizeRatios。
+	T3Seedance25FlashModel: {
+		Resolutions:       t3FlashResolutions,
+		DefaultResolution: t3FlashDefaultResolution,
+		MaxImages:         10,
+		MaxVideos:         5,
+		MaxAudios:         5,
 		MinSeconds:        4,
 		MaxSeconds:        30,
 	},
