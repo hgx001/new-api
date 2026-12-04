@@ -269,23 +269,24 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 			return
 		}
 
-		// ── 第二跳：seedance-2-5 → 豆包 Fast（规则十）──
+		// ── 第二跳：seedance-2-5 → 豆包标准版 seedance-2-0（≤15 秒）──
 		//
 		// 为什么必须在本函数里补判一次（2026-12-04 实测）：
 		//
-		//	规则十住在 Seedance25TeHuiRoute 里，而它在链路里排在**本函数之前**。
+		//	短时分流住在 Seedance25TeHuiRoute 里，而它在链路里排在**本函数之前**。
 		//	那时 body 的 model 还是源模型（seedance-2.5-kivo / T3 / T5），
-		//	规则十只认精确的 seedance-2-5，直接跳过；等本函数把 model 改成
-		//	seedance-2-5，规则十早已跑完，不会再判第二次。
-		//	结果：≤15 秒的 kivo/T3/T5 请求老老实实跑 2.5（按秒更贵、出片更慢），
-		//	而这正是规则十要优化的场景。
+		//	那些规则只认促销族的源模型 / 精确的 seedance-2-5，直接跳过；
+		//	等本函数把 model 改成 seedance-2-5，它们早已跑完，不会再判第二次。
+		//	结果：≤15 秒的 kivo/T3/T5 请求停在 2.5 上，没拿到短档。
 		//
-		// 计费原点仍传 sourceModel：客户买的是源商品，它的按次价不能因为
-		// 多跳一次变成目标链路的按秒价（tryDoubaoFastShortRoute 会同时打
-		// ContextKeyRouteSuppressTaskRatios，屏蔽 Fast 的 seconds 倍率）。
-		// 规则十自己的挡板（首尾帧 / 音视频 / 目标无渠道 / 4–15 秒）仍然生效，
-		// 不满足就原样保留这一跳的结果。
-		if tryDoubaoFastShortRoute(c, rewritten, sourceModel) {
+		// 目标取**标准版 seedance-2-0**（不是 seedance-2-0-fast）：
+		// 用户 2026-12-04 口径「≤15 秒走 2.0，不要走 fast」——
+		// 与促销族满血档同一条链路、同一个开关（promo_short_full），
+		// 运营只勾一个按钮就能同时控制促销族与手动改派两边的短时长去向。
+		//
+		// 计费原点仍传 sourceModel：客户买的是源商品的按次价，多跳一次不能
+		// 变成目标链路的按秒价（标准版 adaptor 会按秒计价，必须屏蔽倍率）。
+		if tryShortFullAfterManualRoute(c, rewritten, sourceModel) {
 			c.Next()
 			return
 		}

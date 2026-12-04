@@ -413,3 +413,82 @@ func tryPromoShortFullRoute(
 		seconds, sourceModel, target, billingOriginModel))
 	return true
 }
+
+// tryShortFullAfterManualRoute 把手动改派后的 ≤15 秒请求再跳一跳豆包**标准版**
+// （seedance-2-0）—— 与促销族的满血档同一条链路、同一个开关。
+//
+// 为什么需要它（2026-12-04 用户口径「≤15 秒走 2.0，不要走 fast」）：
+//
+//	短时分流规则都住在 Seedance25TeHuiRoute 里，它们在链路里排在
+//	Seedance25ManualRoute **之前**。kivo / T3 / T5 的请求在那一刻还是源模型，
+//	既不属于促销族、也不等于精确的 seedance-2-5，全都被跳过；等手动改派
+//	把 model 改成 seedance-2-5，那些规则早已跑完 —— 于是 ≤15 秒的请求
+//	一直停在 2.5，满血档开关勾着也不生效。
+//
+// 与 tryPromoShortFullRoute 的差异（三处，都是刻意分开的）：
+//
+//  1. 闸门用**全局**开关 IsPromoShortFullEnabled，不走 PromoShortFullEnabledFor
+//     —— 后者还会查「源模型 belong 于促销族」，而这里的源是 kivo / T3 / T5。
+//  2. 计费用 ContextKeyRouteSuppressTaskRatios 屏蔽目标链路倍率：源商品都是
+//     **按次**定价，而标准版 adaptor 会按秒计价 —— 不屏蔽就会把一口价乘成
+//     「单价 × 秒数」（与规则十一/规则五备选同一口径）。
+//  3. 不做 9:16 → 自营短档那一档：那条是促销族的自营货源，手动改派的源商品
+//     没有那一路，硬塞过去等于换了另一家供应商。
+func tryShortFullAfterManualRoute(
+	c *gin.Context,
+	body map[string]interface{},
+	billingOriginModel string,
+) bool {
+	if !seedanceroute_setting.IsPromoShortFullEnabled() {
+		return false
+	}
+	seconds, ok := extractRequestSeconds(body)
+	if !ok {
+		// 与规则十/满血档同口径：没传时长不在路由层替客户做「这算短任务」的决定。
+		return false
+	}
+	if seconds < seedanceroute_setting.PromoShortFullMinSeconds ||
+		seconds > seedanceroute_setting.PromoShortFullMaxSeconds {
+		// 越界（<4 或 >15）不路由，也不做就近吸附。
+		return false
+	}
+	// 标准版只认参考图：带音视频/首尾帧改派过去是静默丢素材。
+	if requestHasReferenceAudioVideo(body) || hasFrameMedia(body) {
+		logger.LogInfo(c, "条件路由跳过 ≤15 秒满血档：请求带参考音视频或首尾帧")
+		return false
+	}
+	// 标准版**固定 720p**：显式 480P/1080P 改派过去会被本地 400，
+	// 而 2.5 本就支持这两档 —— 留在 2.5，不静默钉成 720p。
+	if tier := sourceResolutionTier(body); tier == "480P" || tier == "1080P" {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 ≤15 秒满血档：请求指定 %s，豆包标准版固定 720p（留在 seedance-2-5）", tier))
+		return false
+	}
+
+	target := seedanceroute_setting.DefaultPromoShortFullModel
+	if !channelAvailabilityProbe(c, target) {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 ≤15 秒满血档：目标 %s 在当前分组下没有可用渠道", target))
+		return false
+	}
+
+	rewritten, routed := rewriteBodyForDoubaoWithDuration(
+		c, body, seedanceroute_setting.Policy{}, target, seconds)
+	if !routed {
+		logger.LogInfo(c, "条件路由跳过 ≤15 秒满血档：请求体无法安全转成目标契约")
+		return false
+	}
+	if !applyRewrittenBody(c, rewritten, billingOriginModel) {
+		return false
+	}
+	// 按次商品：屏蔽目标 adaptor 的 seconds/size 倍率（否则 ¥4.8 会被乘成 ¥4.8×10）。
+	common.SetContextKey(c, constant.ContextKeyRouteSuppressTaskRatios, true)
+
+	logger.LogInfo(c, fmt.Sprintf(
+		"条件路由：手动改派后 ≤15 秒（%d 秒），再改派 %s → %s（豆包标准版，计费仍按 %s 一口价）",
+		seconds, DefaultDoubaoFastSourceModelForLog, target, billingOriginModel))
+	return true
+}
+
+// DefaultDoubaoFastSourceModelForLog 只用于日志里标出「上一跳的目标」。
+const DefaultDoubaoFastSourceModelForLog = "seedance-2-5"

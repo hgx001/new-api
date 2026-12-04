@@ -480,19 +480,20 @@ func TestKivoSeedance25SkipsReferenceVideo(t *testing.T) {
 	assert.Empty(t, rec.originModel)
 }
 
-// ── 第二跳：seedance-2-5 → 豆包 Fast（规则十）────────────────────────────
+// ── 第二跳：seedance-2-5 → 豆包标准版 seedance-2-0（≤15 秒）──────────────
 
-// 手动改派把 model 改成 seedance-2-5 之后，≤15 秒的请求必须再走一跳豆包 Fast。
+// 手动改派把 model 改成 seedance-2-5 之后，≤15 秒的请求必须再跳一跳
+// **标准版 seedance-2-0**（不是 fast）。
 //
-// 为什么这条用例必须有（2026-12-04 线上问题）：规则十住在
-// Seedance25TeHuiRoute 里，排在种子 25 手动改派**之前** —— 它看到的是源模型
-// （kivo），只认精确的 seedance-2-5，直接跳过；等手动改派把名字改成
-// seedance-2-5，规则十已经跑完。结果 ≤15 秒的 kivo 请求停在 2.5 上，
-// 既没拿到 Fast 的便宜，也没拿到 Fast 的速度。
-func TestKivoSeedance25ChainsToDoubaoFastWhenShort(t *testing.T) {
+// 为什么这条用例必须有（2026-12-04 线上问题）：短时分流住在
+// Seedance25TeHuiRoute 里，排在手动改派**之前** —— 它看到的是源模型
+// （kivo），直接跳过；等手动改派把名字改成 seedance-2-5，它已经跑完。
+// 结果 ≤15 秒的 kivo 请求停在 2.5 上，满血档开关勾着也不生效。
+func TestKivoSeedance25ChainsToShortFullWhenShort(t *testing.T) {
 	updateSeedance25Policy(t, map[string]interface{}{
 		"enabled":                   true,
 		"seedance25_kivo_enabled":   true,
+		"promo_short_full_enabled":  true,
 		"doubao_fast_short_enabled": true,
 	})
 	stubChannelAvailable(t, true)
@@ -501,21 +502,22 @@ func TestKivoSeedance25ChainsToDoubaoFastWhenShort(t *testing.T) {
 		`{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"8","ratio":"9:16"}`)
 
 	body := decodeBody(t, rec.body)
-	assert.Equal(t, "seedance-2-0-fast", body["model"], "≤15 秒必须再跳一跳豆包 Fast")
+	assert.Equal(t, "seedance-2-0", body["model"],
+		"≤15 秒必须走豆包标准版 seedance-2-0，不允许落到 fast")
 	assert.Equal(t, "8", body["seconds"], "时长原样保留")
 	assert.Equal(t, "9:16", body["ratio"], "画幅原样保留")
 	assert.Equal(t, seedanceroute_setting.KivoSeedance25Model, rec.originModel,
 		"计费原点必须还是客户请求的 kivo，不能被两跳改写")
 	assert.True(t, rec.suppressTaskRatios,
-		"kivo 是按次商品：必须屏蔽 Fast 的按秒倍率，否则一口价会被乘成单价×秒数")
+		"kivo 是按次商品：必须屏蔽标准版的按秒倍率，否则一口价会被乘成单价×秒数")
 }
 
-// >15 秒留在 seedance-2-5：Manual 那一跳的结果原样保留。
+// >15 秒留在 seedance-2-5：手动改派那一跳的结果原样保留。
 func TestKivoSeedance25KeepsTargetWhenLong(t *testing.T) {
 	updateSeedance25Policy(t, map[string]interface{}{
-		"enabled":                   true,
-		"seedance25_kivo_enabled":   true,
-		"doubao_fast_short_enabled": true,
+		"enabled":                  true,
+		"seedance25_kivo_enabled":  true,
+		"promo_short_full_enabled": true,
 	})
 	stubChannelAvailable(t, true)
 
@@ -527,12 +529,12 @@ func TestKivoSeedance25KeepsTargetWhenLong(t *testing.T) {
 	assert.Equal(t, seedanceroute_setting.KivoSeedance25Model, rec.originModel)
 }
 
-// 规则十关着时，第二跳必须不存在（手动改派的结果逐字保留）。
-func TestKivoSeedance25KeepsTargetWhenFastRuleOff(t *testing.T) {
+// 满血档开关关着时，第二跳必须不存在（手动改派的结果逐字保留）。
+func TestKivoSeedance25KeepsTargetWhenShortFullOff(t *testing.T) {
 	updateSeedance25Policy(t, map[string]interface{}{
-		"enabled":                   true,
-		"seedance25_kivo_enabled":   true,
-		"doubao_fast_short_enabled": false,
+		"enabled":                  true,
+		"seedance25_kivo_enabled":  true,
+		"promo_short_full_enabled": false,
 	})
 	stubChannelAvailable(t, true)
 
@@ -540,5 +542,22 @@ func TestKivoSeedance25KeepsTargetWhenFastRuleOff(t *testing.T) {
 		`{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"8"}`)
 
 	body := decodeBody(t, rec.body)
-	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, body["model"], "规则十关着就不跳第二跳")
+	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, body["model"], "满血档关着就不跳第二跳")
+}
+
+// 显式 1080P 留在 seedance-2-5：标准版固定 720p，改派过去等于静默降档。
+func TestKivoSeedance25KeepsTargetFor1080p(t *testing.T) {
+	updateSeedance25Policy(t, map[string]interface{}{
+		"enabled":                  true,
+		"seedance25_kivo_enabled":  true,
+		"promo_short_full_enabled": true,
+	})
+	stubChannelAvailable(t, true)
+
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json",
+		`{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"8","resolution":"1080P"}`)
+
+	body := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, body["model"], "1080P 不能被静默降成 720p")
+	assert.Equal(t, "1080p", body["resolution"], "分辨率原样保留")
 }
