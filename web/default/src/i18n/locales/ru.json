@@ -5749,5 +5749,10 @@
   "Voided entries no longer count toward any total.": "Отменённые записи не учитываются в итогах.",
   "Unused prepayments, granted quota, discounts and refunds create this gap.": "Разница из-за неиспользованных предоплат, бонусов, скидок, возвратов и доходов VPN / подписок / серверов (отдельные книги).",
   "Cash revenue is paid top-ups. Channel figures use billed consumption. They are two separate measures.": "Доход — оплаченные пополнения. Каналы — расход по начислениям. Это разные показатели.",
-  "Record an upstream payment. The full amount counts on the selected day.": "Запишите платёж поставщику. Вся сумма учитывается в выбранный день."
+  "Record an upstream payment. The full amount counts on the selected day.": "Запишите платёж поставщику. Вся сумма учитывается в выбранный день.",
+  "seedance-2.5-kivo → seedance-2-5 reroute": "Перенаправление seedance-2.5-kivo → seedance-2-5",
+  "Requests to {{source}} stay on the Youzan channel; turn on to run them on {{target}}": "Запросы к {{source}} остаются на канале Youzan; включите, чтобы выполнять их на {{target}}",
+  "Staying on the Youzan channel": "Остаётся на канале Youzan",
+  "Independent of other reroute switches: it applies only to seedance-2.5-kivo.": "Не зависит от других переключателей перенаправления: применяется только к seedance-2.5-kivo.",
+  "Requests carrying a reference video or audio, more than 10 reference images, or when the target has no available channel, stay on the Youzan channel.": "Запросы с эталонным видео или аудио, более чем 10 эталонными изображениями либо при отсутствии доступного канала у целевой модели остаются на канале Youzan."
 }

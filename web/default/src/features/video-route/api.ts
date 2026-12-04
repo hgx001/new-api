@@ -223,6 +223,20 @@ export type VideoRoutePolicy = {
   /** 本开关的目标模型（实际执行的渠道上的那个名字）。 */
   t3t5_seedance25_target_model?: string
   /**
+   * 「seedance-2.5-kivo → seedance-2-5」手动改派开关（2026-12-04，默认关闭）。
+   *
+   * 打开：`seedance25_kivo_source_models`（seedance-2.5-kivo，渠道 17 有赞 Wan3）
+   * 的请求内部改名为 `seedance25_kivo_target_model`（seedance-2-5，渠道 20 漫屋）
+   * 执行，计费仍按客户请求的 kivo 按次价；关闭（默认）：留在有赞渠道。
+   *
+   * ⚠️ 与 T3/T5 那个开关**不互斥**：只是目标模型相同，源商品/源渠道不同。
+   */
+  seedance25_kivo_enabled?: boolean
+  /** 本开关覆盖的源模型（对外的那个名字）。 */
+  seedance25_kivo_source_models?: string[]
+  /** 本开关的目标模型（与 T3/T5 同一个货源）。 */
+  seedance25_kivo_target_model?: string
+  /**
    * 「带参考视频的万相请求 → hk-wan3」开关（2026-11-20）。
    *
    * **缺省开启**（后端 nil = 开）：带 reference_video 的官网/tj/prime-tj
@@ -693,6 +707,28 @@ export async function setT3T5Seedance25Enabled(
   enabled: boolean
 ): Promise<VideoRoutePolicy> {
   const res = await api.post('/api/video-route/policy/t3t5-seedance25', {
+    enabled,
+  })
+  return res.data.data
+}
+
+/**
+ * 切换「seedance-2.5-kivo → seedance-2-5」改派开关（2026-12-04，默认关闭）。
+ *
+ * 打开：`seedance25_kivo_source_models`（seedance-2.5-kivo，渠道 17 有赞 Wan3）
+ * 的请求内部改名为 `seedance25_kivo_target_model`（seedance-2-5，渠道 20 漫屋）
+ * 执行，计费仍按客户请求的 kivo 按次价；关闭：请求留在有赞渠道。
+ *
+ * ⚠️ 与 T3/T5 那个开关**不互斥**：只是目标模型相同，源商品/源渠道不同，
+ * 勾哪个都不影响别的按钮。
+ *
+ * 中间件会放行三类请求（留在有赞）：目标模型在当前分组没有可用渠道、
+ * 带参考视频或参考音频、参考图超过 10 张（目标只收 10 张，改派过去必 400）。
+ */
+export async function setSeedance25KivoEnabled(
+  enabled: boolean
+): Promise<VideoRoutePolicy> {
+  const res = await api.post('/api/video-route/policy/seedance25-kivo', {
     enabled,
   })
   return res.data.data

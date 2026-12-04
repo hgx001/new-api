@@ -216,6 +216,12 @@ func SetApiRouter(router *gin.Engine) {
 			// 关闭 = 留在 MegaAI。与其它换货开关不互斥（不同商品）。
 			videoRouteAdmin.POST("/policy/t3t5-seedance25", controller.SetT3T5Seedance25Admin)
 
+			// seedance-2.5-kivo → seedance-2-5 的手动改派开关（2026-12-04，默认关闭）：
+			// 打开 = seedance-2.5-kivo（渠道 17 有赞 Wan3）的请求改派 seedance-2-5
+			// （渠道 20 漫屋），计费仍按客户请求的 kivo 按次价；关闭 = 留在有赞。
+			// 与 T3/T5 开关不互斥：只共用目标模型，源商品不同。
+			videoRouteAdmin.POST("/policy/seedance25-kivo", controller.SetSeedance25KivoAdmin)
+
 			// 规则五（故障转移）：源链路额度用完 / 渠道被关 → 改派到备胎。
 			//
 			// 与上面四个接口分开：规则五的触发源是**渠道状态**而不是请求特征，

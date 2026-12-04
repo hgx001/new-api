@@ -566,6 +566,22 @@ type Policy struct {
 	// 这个字段，解析后零值 false = 不改派，升级当天线上流量逐字节不变。
 	T3T5Seedance25Enabled bool `json:"t3t5_seedance25_enabled,omitempty"`
 
+	// Seedance25KivoEnabled 是「seedance-2.5-kivo → seedance-2-5」改派开关
+	// （2026-12-04 起，默认关闭）。
+	//
+	// 打开：客户请求 seedance-2.5-kivo（有赞渠道 17）时，内部改名为
+	// seedance-2-5（漫屋 ch20）执行；关闭：请求留在有赞渠道。
+	//
+	// 计费按客户请求的源模型（kivo 与促销族母本同渠道同契约，按次 quota_type=1），
+	// 所以改派不写任何倍率，只写 routeOriginModel 让计费口径不漂。
+	//
+	// 与 T3T5Seedance25Enabled **不互斥**：只是目标模型相同，源商品/源渠道/
+	// 经营判断都不同，两个按钮互不连坐；也刻意不看 Enabled。
+	//
+	// 用 bool 而不是三态指针：全新开关，旧的生产 option JSON 里没有这个字段，
+	// 解析后零值 false = 不改派，升级当天线上流量逐字节不变。
+	Seedance25KivoEnabled bool `json:"seedance25_kivo_enabled,omitempty"`
+
 	// Wan3HkWan3TjEnabled 是「hk-wan3 → 客美 tj」改派开关（2026-11-22 起）。
 	//
 	// 打开：请求 hk-wan3 且**不带参考视频**时，内部改名为 wan3.0-video-tj

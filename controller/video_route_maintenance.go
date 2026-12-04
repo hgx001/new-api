@@ -599,6 +599,9 @@ func doubaoRouteAdminState() gin.H {
 	// MegaAI T3/T5 → seedance-2-5 的手动改派开关（2026-12-04，默认关闭）。
 	// 与万相那两个换货开关不互斥：那是另一个商品。
 	appendT3T5Seedance25State(state)
+	// seedance-2.5-kivo → seedance-2-5 的手动改派开关（2026-12-04，默认关闭）。
+	// 与 T3/T5 开关只共用目标模型，源商品/源渠道不同，两个按钮互不连坐。
+	appendSeedance25KivoState(state)
 	// 促销族自营短档（≤15 秒 + 9:16 → sd-seedance-2.0fast，2026-11-23）。
 	appendPromoShortOwnState(state)
 	// 促销族满血档（≤15 秒 → seedance-2-0，2026-11-25）：与自营短档三选一互斥。

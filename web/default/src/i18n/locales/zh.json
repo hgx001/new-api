@@ -5749,5 +5749,10 @@
   "Voided entries no longer count toward any total.": "作废后不再计入任何汇总。",
   "Unused prepayments, granted quota, discounts and refunds create this gap.": "差额来自预充值未消费、赠送额度、折扣、退款，以及 VPN / 订阅 / 服务器订单收入（独立账，未并入实收）。",
   "Cash revenue is paid top-ups. Channel figures use billed consumption. They are two separate measures.": "实收取成功充值实付，渠道数据取计费消耗额，两者是不同口径。",
-  "Record an upstream payment. The full amount counts on the selected day.": "录入一笔上游付款，金额按所选日期全额计入。"
+  "Record an upstream payment. The full amount counts on the selected day.": "录入一笔上游付款，金额按所选日期全额计入。",
+  "seedance-2.5-kivo → seedance-2-5 reroute": "seedance-2.5-kivo → seedance-2-5 改派",
+  "Requests to {{source}} stay on the Youzan channel; turn on to run them on {{target}}": "发往 {{source}} 的请求留在有赞渠道；打开后改由 {{target}} 执行",
+  "Staying on the Youzan channel": "留在有赞渠道",
+  "Independent of other reroute switches: it applies only to seedance-2.5-kivo.": "与其它改派开关互不影响：只作用于 seedance-2.5-kivo。",
+  "Requests carrying a reference video or audio, more than 10 reference images, or when the target has no available channel, stay on the Youzan channel.": "带参考视频或参考音频、参考图超过 10 张，或目标模型没有可用渠道的请求，留在有赞渠道。"
 }

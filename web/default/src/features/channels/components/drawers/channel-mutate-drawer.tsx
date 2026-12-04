@@ -113,6 +113,7 @@ import { EcommerceRouteCard } from '@/features/video-route/components/ecommerce-
 import { FailoverAltCard } from '@/features/video-route/components/failover-alt-card'
 import { PromoShortFullCard } from '@/features/video-route/components/promo-short-full-card'
 import { PromoShortOwnCard } from '@/features/video-route/components/promo-short-own-card'
+import { Seedance25KivoCard } from '@/features/video-route/components/seedance25-kivo-card'
 import { ShortCapcutCard } from '@/features/video-route/components/short-capcut-card'
 import { ShortLinkCard } from '@/features/video-route/components/short-link-card'
 import { ShortYouzanCard } from '@/features/video-route/components/short-youzan-card'
@@ -3632,6 +3633,16 @@ export function ChannelMutateDrawer({
                               时渲染 —— 目标 seedance-2-5 所在的 ch20 上还挂着
                               别的模型，在那里显示会让人以为会动整条渠道。 */}
                           <T3T5Seedance25Card
+                            channelModels={currentModels ?? ''}
+                          />
+
+                          {/* seedance-2.5-kivo → seedance-2-5 的手动改派开关
+                              （2026-12-04，默认关）。与上一张**不互斥**：
+                              只是目标模型相同，kivo 是另一件商品（有赞 ch17）。
+                              只在承载源模型（seedance-2.5-kivo）时渲染 ——
+                              目标 ch20 上还挂着别的模型，在那里显示会让人
+                              以为会动整条渠道。 */}
+                          <Seedance25KivoCard
                             channelModels={currentModels ?? ''}
                           />
 

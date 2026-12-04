@@ -5749,5 +5749,10 @@
   "Voided entries no longer count toward any total.": "Các khoản đã hủy không còn tính vào tổng.",
   "Unused prepayments, granted quota, discounts and refunds create this gap.": "Chênh lệch do trả trước chưa dùng, quota tặng, giảm giá, hoàn tiền và doanh thu VPN / gói đăng ký / máy chủ (sổ riêng).",
   "Cash revenue is paid top-ups. Channel figures use billed consumption. They are two separate measures.": "Doanh thu là các lần nạp đã thanh toán; kênh dùng tiêu thụ đã tính phí. Hai chỉ số riêng biệt.",
-  "Record an upstream payment. The full amount counts on the selected day.": "Ghi một khoản thanh toán cho nhà cung cấp. Toàn bộ số tiền tính vào ngày đã chọn."
+  "Record an upstream payment. The full amount counts on the selected day.": "Ghi một khoản thanh toán cho nhà cung cấp. Toàn bộ số tiền tính vào ngày đã chọn.",
+  "seedance-2.5-kivo → seedance-2-5 reroute": "Chuyển seedance-2.5-kivo → seedance-2-5",
+  "Requests to {{source}} stay on the Youzan channel; turn on to run them on {{target}}": "Yêu cầu tới {{source}} được giữ lại trên kênh Youzan; bật để chạy chúng trên {{target}}",
+  "Staying on the Youzan channel": "Giữ lại trên kênh Youzan",
+  "Independent of other reroute switches: it applies only to seedance-2.5-kivo.": "Độc lập với các công tắc chuyển hướng khác: chỉ áp dụng cho seedance-2.5-kivo.",
+  "Requests carrying a reference video or audio, more than 10 reference images, or when the target has no available channel, stay on the Youzan channel.": "Yêu cầu có video hoặc âm thanh tham chiếu, hơn 10 ảnh tham chiếu, hoặc khi mô hình đích không có kênh khả dụng sẽ được giữ lại trên kênh Youzan."
 }

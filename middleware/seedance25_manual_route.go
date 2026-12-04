@@ -1,18 +1,23 @@
 package middleware
 
-// MegaAI T3/T5 → seedance-2-5 的手动改派（2026-12-04 用户需求）。
+// seedance-2-5 的手动改派（2026-12-04 用户需求）。
 //
-//	客户请求  T3-seedance-2.5 / T5-seedance-2.5   渠道 33 MegaAI
-//	内部改名为 seedance-2-5                       渠道 20 漫屋 ArcReel
+// 一个中间件服务两个独立的开关，两者**只有目标模型相同**：
+//
+//	开关 A  T3-seedance-2.5 / T5-seedance-2.5   渠道 33 MegaAI      → seedance-2-5（漫屋 ch20）
+//	开关 B  seedance-2.5-kivo                   渠道 17 有赞 Wan3   → seedance-2-5（漫屋 ch20）
+//
+// 判定：源模型落在哪个开关的源模型集合里，就看**那个**开关；其它模型直接放行。
+// 两个开关互不影响 —— 只开 A 时 kivo 留在有赞，只开 B 时 T3/T5 留在 MegaAI。
 //
 // 与 wan3_guanwang_xindalu_route.go 同构（Content-Type 检查、/remix 跳过、
 // readJSONRequestBody / applyRewrittenBody、RouteOriginModel 防二次改派、
 // channelAvailabilityProbe 目标无渠道则不路由），差异只有两条：
 //
-//   - 计费按**客户请求的源模型**算。T3/T5 在 ModelPrice 里是 quota_type=1
-//     的按次商品，而目标 seedance-2-5 的 adaptor（漫屋）对 2.5 这一档
-//     EstimateBilling 返回 nil，不会塞任何倍率进来 —— 所以这里**不需要**
-//     像 xindalu 那样覆盖 ContextKeyRouteBillingSizeRatio，只需写
+//   - 计费按**客户请求的源模型**算。T3/T5 与 kivo 在 ModelPrice 里都是
+//     quota_type=1 的按次商品，而目标 seedance-2-5 的 adaptor（漫屋）对 2.5
+//     这一档 EstimateBilling 返回 nil，不会塞任何倍率进来 —— 所以这里
+//     **不需要**像 xindalu 那样覆盖 ContextKeyRouteBillingSizeRatio，只需写
 //     routeOriginModel（applyRewrittenBody 负责），计费口径才不会漂到目标模型。
 //     反过来补 ContextKeyRouteBillingSeconds 才是错的：那会把一口价乘成
 //     「单价 × 秒数」。
@@ -26,7 +31,8 @@ package middleware
 //
 // 跳过条件（照 xindalu 范式，全部放行原请求、不改写）：
 //
-//	非 application/json、/remix 路径、已被前置规则改派（计费原点已被写）、
+//	两个开关都关、源模型不属于任何开关的集合、非 application/json、
+//	/remix 路径、已被前置规则改派（计费原点已被写）、豆包链路闸门关闭、
 //	请求没带秒数（目标链路按秒下发，源链路必填，缺了无法安全改派）、
 //	带首尾帧（目标会把 first_frame/last_frame 当参考图，等于静默错交付）、
 //	带参考视频 / 参考音频（目标链路只有纯文本 / 参考图）、
@@ -43,18 +49,19 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// t3t5TargetMaxReferenceImages 是目标链路（漫屋 seedance-2-5 / kindDoubaoVideo）
+// seedance25TargetMaxReferenceImages 是目标链路（漫屋 seedance-2-5 / kindDoubaoVideo）
 // 的参考图上限，与 relay/channel/task/manwu/adaptor.go 的 maxReferenceImages 一致。
 //
-// 为什么必须在这里挡：T3/T5 源链路允许 30 张（megabyai 能力表），目标只收 10 张；
-// 11–30 张的请求在 MegaAI 本来能成功，改派后必被上游 invalid_input_reference 400，
-// 属于「路由把能跑的请求改坏」。不确定就放行原链路是本文件的原则。
-const t3t5TargetMaxReferenceImages = 10
+// 为什么必须在这里挡：两个源链路都允许超过 10 张（MegaAI 能力表 30 张，
+// 有赞契约同样更宽），目标只收 10 张；超限请求在源链路本来能成功，改派后必被
+// 上游 invalid_input_reference 400，属于「路由把能跑的请求改坏」。
+// 不确定就放行原链路是本文件的原则。
+const seedance25TargetMaxReferenceImages = 10
 
-// normalizeMediaTypeAliases 把 MegaAI 源契约的 media.type 别名归一成规范名。
+// normalizeMediaTypeAliases 把源契约的 media.type 别名归一成规范名。
 //
-// 源链路（relay/channel/task/megabyai）接受 image/video/audio 别名
-// （wan30.go 的 switch），而本链路的判定（hasUnsupportedMedia / hasFrameMedia）
+// 源链路（relay/channel/task/megabyai 的 wan30.go、有赞同族）接受
+// image/video/audio 别名，而本链路的判定（hasUnsupportedMedia / hasFrameMedia）
 // 与改写（collectReferenceImages）只认 reference_image / reference_video /
 // reference_audio。不归一：type:"image" 会被当成没有参考图 → 按纯文生视频扣费，
 // type:"video"/"audio" 连挡板都不触发 → 素材静默丢失。
@@ -97,22 +104,48 @@ func normalizeMediaTypeAliases(body map[string]interface{}) {
 	}
 }
 
-// T3T5Seedance25Route 把 T3/T5-seedance-2.5 的请求改派到 seedance-2-5。
+// seedance25ManualSwitch 描述「某个源模型归哪个开关管」，给日志用。
+type seedance25ManualSwitch struct {
+	// label 是日志里的开关名（"T3/T5→seedance-2-5" / "kivo→seedance-2-5"）。
+	//
+	// 两个开关的目标模型相同、跳过原因高度重叠，日志不带开关名就没法判断
+	// 是哪颗按钮在起作用。
+	label string
+	// enabled 是**该源模型对应开关**当前是否打开。
+	enabled bool
+}
+
+// seedance25ManualSwitchFor 返回源模型对应的开关（不认识的模型返回 false）。
+//
+// 刻意用精确匹配而非前缀："seedance-2.5-" 前缀下有多个商品
+// （kivo / 促销族 / trinity 档），一刀切会把没打算改派的商品一起换掉。
+func seedance25ManualSwitchFor(sourceModel string) (seedance25ManualSwitch, bool) {
+	switch {
+	case seedanceroute_setting.IsT3T5SourceModel(sourceModel):
+		return seedance25ManualSwitch{
+			label:   "T3/T5→seedance-2-5",
+			enabled: seedanceroute_setting.IsT3T5Seedance25Enabled(),
+		}, true
+	case seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel):
+		return seedance25ManualSwitch{
+			label:   "seedance-2.5-kivo→seedance-2-5",
+			enabled: seedanceroute_setting.IsKivoSeedance25Enabled(),
+		}, true
+	default:
+		return seedance25ManualSwitch{}, false
+	}
+}
+
+// Seedance25ManualRoute 把 T3/T5 与 kivo 的请求（各自开关打开时）改派到 seedance-2-5。
 //
 // 必须挂在 Distribute() 之前、CaptureTaskRequestParams() 之后：
 //   - Distribute 按 body 的 model 字段选渠道，改名必须发生在它之前；
 //   - CaptureTaskRequestParams 要捕获**客户原始**请求参数，改名之后捕获就丢了。
-func T3T5Seedance25Route() gin.HandlerFunc {
+func Seedance25ManualRoute() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !seedanceroute_setting.IsT3T5Seedance25Enabled() {
-			c.Next()
-			return
-		}
-		// 豆包链路被人工关闭或接单额度已满时不再送单：规则一同样受这个闸门约束
-		// （setting.IsAnyRouteEnabled / secondsRuleActiveFor 都看 doubaoLinkOff），
-		// 绕过它会把流量继续压进已宣布关闭的链路，还会被计入接单额度。
-		if seedanceroute_setting.IsDoubaoLinkOff() {
-			logger.LogInfo(c, "条件路由跳过 T3/T5→seedance-2-5 改派：豆包链路已关闭（人工关闭或接单额度已满）")
+		// 两个开关都关时连请求体都不读：线上绝大多数流量走这里。
+		if !seedanceroute_setting.IsT3T5Seedance25Enabled() &&
+			!seedanceroute_setting.IsKivoSeedance25Enabled() {
 			c.Next()
 			return
 		}
@@ -133,34 +166,46 @@ func T3T5Seedance25Route() gin.HandlerFunc {
 		}
 		modelName, _ := body["model"].(string)
 		sourceModel := strings.TrimSpace(modelName)
-		if !seedanceroute_setting.IsT3T5SourceModel(sourceModel) {
+		manual, hit := seedance25ManualSwitchFor(sourceModel)
+		if !hit || !manual.enabled {
+			// 不归这两个开关管，或归它管但开关关着 —— 都完全不介入。
 			c.Next()
 			return
 		}
 
 		// 先归一 media.type 别名，后面的首尾帧/音视频判定和参考图搬迁才认得出
-		// MegaAI 的 image/video/audio 写法（不归一 = 静默丢素材后照常扣费）。
+		// 源链路的 image/video/audio 写法（不归一 = 静默丢素材后照常扣费）。
 		normalizeMediaTypeAliases(body)
 
 		// 已被前置规则改派过的请求不二次改派：计费原点只能有一个。
 		if origin := RouteOriginModel(c); origin != "" {
 			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由跳过 T3/T5→seedance-2-5 改派：请求已由前置规则改派（计费原点 %s），不二次改派", origin))
+				"条件路由跳过 %s 改派：请求已由前置规则改派（计费原点 %s），不二次改派", manual.label, origin))
 			c.Next()
 			return
 		}
 
-		// 秒数必填：T3/T5 与目标都按客户请求的秒数生成，缺了就无从改写。
+		// 豆包链路被人工关闭或接单额度已满时不再送单：规则一同样受这个闸门约束
+		// （setting.IsAnyRouteEnabled / secondsRuleActiveFor 都看 doubaoLinkOff），
+		// 绕过它会把流量继续压进已宣布关闭的链路，还会被计入接单额度。
+		if seedanceroute_setting.IsDoubaoLinkOff() {
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由跳过 %s 改派：豆包链路已关闭（人工关闭或接单额度已满）", manual.label))
+			c.Next()
+			return
+		}
+
+		// 秒数必填：源与目标都按客户请求的秒数生成，缺了就无从改写。
 		seconds, hasSeconds := extractRequestSeconds(body)
 		if !hasSeconds {
 			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由跳过 T3/T5→seedance-2-5 改派：请求未带秒数（无法安全下发），保持 %s 原链路", sourceModel))
+				"条件路由跳过 %s 改派：请求未带秒数（无法安全下发），保持 %s 原链路", manual.label, sourceModel))
 			c.Next()
 			return
 		}
 		if _, ok := doubaoSecondsFor(seconds); !ok {
 			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由跳过 T3/T5→seedance-2-5 改派：%d 秒非法，保持 %s 原链路", seconds, sourceModel))
+				"条件路由跳过 %s 改派：%d 秒非法，保持 %s 原链路", manual.label, seconds, sourceModel))
 			c.Next()
 			return
 		}
@@ -169,7 +214,7 @@ func T3T5Seedance25Route() gin.HandlerFunc {
 		// 语义从「首尾帧」变成「参考图」，属于静默错交付。
 		if hasFrameMedia(body) {
 			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由跳过 T3/T5→seedance-2-5 改派：请求带首尾帧，保持 %s 原链路", sourceModel))
+				"条件路由跳过 %s 改派：请求带首尾帧，保持 %s 原链路", manual.label, sourceModel))
 			c.Next()
 			return
 		}
@@ -179,32 +224,35 @@ func T3T5Seedance25Route() gin.HandlerFunc {
 		if raw, err := common.Marshal(body); err == nil && common.Unmarshal(raw, &mediaReq) == nil {
 			if hasReferenceVideoRequest(mediaReq) {
 				logger.LogInfo(c, fmt.Sprintf(
-					"条件路由跳过 T3/T5→seedance-2-5 改派：请求带参考视频（目标链路不接音视频），保持 %s 原链路", sourceModel))
+					"条件路由跳过 %s 改派：请求带参考视频（目标链路不接音视频），保持 %s 原链路",
+					manual.label, sourceModel))
 				c.Next()
 				return
 			}
 		}
 
+		// 两个开关的目标是同一条货源，常量在设置包里已共用（KivoSeedance25TargetModel）。
 		targetModel := seedanceroute_setting.T3T5TargetModel
 
 		// doubaoTargetUsable：参考音视频挡板 + 目标模型在当前分组是否有渠道。
 		// 没有可用渠道时必须放行原请求 —— 改写后 Distribute 只会用目标模型重选，
-		// 不会退回 MegaAI，客户会直接撞 503。
+		// 不会退回源渠道，客户会直接撞 503。
 		if !doubaoTargetUsable(c, body, targetModel) {
 			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由跳过 T3/T5→seedance-2-5 改派：目标 %s 不可用（无渠道或带参考音视频）", targetModel))
+				"条件路由跳过 %s 改派：目标 %s 不可用（无渠道或带参考音视频），保持 %s 原链路",
+				manual.label, targetModel, sourceModel))
 			c.Next()
 			return
 		}
 
-		// 参考图数量挡板：T3/T5 源链路允许 30 张，目标只收 10 张。
-		// 超限时改派必被上游 400，而原链路本来能成功 —— 放行原请求。
+		// 参考图数量挡板：源链路比目标宽，超限时改派必被上游 400，
+		// 而原链路本来能成功 —— 放行原请求。
 		// allowDataURL=true 只用于计数：data URI 的拒绝交给改写函数统一处理。
 		images, hasUnsupported := collectReferenceImages(body, true)
-		if !hasUnsupported && len(images) > t3t5TargetMaxReferenceImages {
+		if !hasUnsupported && len(images) > seedance25TargetMaxReferenceImages {
 			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由跳过 T3/T5→seedance-2-5 改派：参考图 %d 张超过目标上限 %d 张，保持 %s 原链路",
-				len(images), t3t5TargetMaxReferenceImages, sourceModel))
+				"条件路由跳过 %s 改派：参考图 %d 张超过目标上限 %d 张，保持 %s 原链路",
+				manual.label, len(images), seedance25TargetMaxReferenceImages, sourceModel))
 			c.Next()
 			return
 		}
@@ -212,7 +260,7 @@ func T3T5Seedance25Route() gin.HandlerFunc {
 		rewritten, ok := rewriteBodyForDoubaoWithDuration(c, body, seedanceroute_setting.Policy{}, targetModel, seconds)
 		if !ok {
 			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由跳过 T3/T5→seedance-2-5 改派：请求体无法安全转成目标契约，保持 %s 原链路", sourceModel))
+				"条件路由跳过 %s 改派：请求体无法安全转成目标契约，保持 %s 原链路", manual.label, sourceModel))
 			c.Next()
 			return
 		}

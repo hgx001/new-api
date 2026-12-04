@@ -79,15 +79,18 @@ func SetVideoRouter(router *gin.Engine) {
 		// 源模型没有交集，带参考视频的请求由下一条规则（tj → hk-wan3）主导，
 		// 本开关只接「不带参考视频」的请求。
 		middleware.HkWan3TjRoute(),
-		// MegaAI T3/T5 → seedance-2-5 的手动改派开关（2026-12-04，默认关闭）。
+		// seedance-2-5 的手动改派开关（2026-12-04，两个开关默认都关）。
 		//
-		// 与上面所有规则**源模型无交集**：它只认 T3-seedance-2.5 / T5-seedance-2.5
-		// （渠道 33 MegaAI），促销族只认 seedance2.5-*，万相族只认 wan3*。
-		// 排在这里的理由同「最终出口选择」：它也是运营手动换货，
-		// 必须最后说话；但同样必须早于 Distribute（渠道按 body.model 选）。
+		//	T3/T5-seedance-2.5（渠道 33 MegaAI）   → seedance-2-5
+		//	seedance-2.5-kivo（渠道 17 有赞 Wan3） → seedance-2-5
+		//
+		// 两个开关只共用目标模型、互不影响：源模型落在哪个开关的清单里就看那个开关。
+		// 与上面所有规则**源模型无交集**：促销族只认 seedance2.5-*，万相族只认 wan3*。
+		// 排在这里的理由同「最终出口选择」：它是运营手动换货，必须最后说话；
+		// 但同样必须早于 Distribute（渠道按 body.model 选）。
 		// 目标 seedance-2-5 恰是规则一的目标模型，所以前置规则改派过的请求
 		// 会被 RouteOriginModel 挡住，不会被二次改写。
-		middleware.T3T5Seedance25Route(),
+		middleware.Seedance25ManualRoute(),
 		middleware.Distribute(),
 	)
 	{

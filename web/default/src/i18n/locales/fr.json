@@ -5749,5 +5749,10 @@
   "Voided entries no longer count toward any total.": "Les écritures annulées ne comptent plus dans les totaux.",
   "Unused prepayments, granted quota, discounts and refunds create this gap.": "Prépaiements non consommés, quotas offerts, remises, remboursements et revenus VPN / abonnements / serveurs (comptes séparés) expliquent cet écart.",
   "Cash revenue is paid top-ups. Channel figures use billed consumption. They are two separate measures.": "Les revenus correspondent aux rechargements payés. Les canaux utilisent la consommation facturée. Ce sont deux mesures distinctes.",
-  "Record an upstream payment. The full amount counts on the selected day.": "Enregistrez un paiement fournisseur. Le montant complet compte le jour choisi."
+  "Record an upstream payment. The full amount counts on the selected day.": "Enregistrez un paiement fournisseur. Le montant complet compte le jour choisi.",
+  "seedance-2.5-kivo → seedance-2-5 reroute": "Redirection seedance-2.5-kivo → seedance-2-5",
+  "Requests to {{source}} stay on the Youzan channel; turn on to run them on {{target}}": "Les requêtes vers {{source}} restent sur le canal Youzan ; activez pour les exécuter sur {{target}}",
+  "Staying on the Youzan channel": "Reste sur le canal Youzan",
+  "Independent of other reroute switches: it applies only to seedance-2.5-kivo.": "Indépendant des autres interrupteurs de redirection : il ne s'applique qu'à seedance-2.5-kivo.",
+  "Requests carrying a reference video or audio, more than 10 reference images, or when the target has no available channel, stay on the Youzan channel.": "Les requêtes contenant une vidéo ou un audio de référence, plus de 10 images de référence, ou lorsque la cible n'a aucun canal disponible, restent sur le canal Youzan."
 }
