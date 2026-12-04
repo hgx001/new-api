@@ -67,8 +67,9 @@ func TestHkWan3TjRouteRewritesModelAndKeepsFields(t *testing.T) {
 	assert.Equal(t, hkWan3TestModel, rec.originModel, "计费原点必须是客户请求的 hk-wan3")
 
 	require.True(t, rec.hasBillingSize, "改派后必须写源模型口径的档位倍率")
-	// hk-wan3：480P 0.18 / 720P 0.25 / 1080P 0.48（元/秒），1080P 倍率 = 0.48/0.18。
-	assert.InDelta(t, 0.48/0.18, rec.billingSizeRatio, 1e-9,
+	// hk-wan3：480P 0.168（2026-12-03 由 0.18 下调）/ 720P 0.25 / 1080P 0.48（元/秒），
+	// 基准档是 480P，所以 1080P 倍率 = 0.48/0.168。
+	assert.InDelta(t, 0.48/0.168, rec.billingSizeRatio, 1e-9,
 		"1080P 必须按 hk-wan3 的 0.48 倍率口径，而不是客美的 4 倍")
 }
 
@@ -80,8 +81,8 @@ func TestHkWan3TjRouteBillingRatioByResolution(t *testing.T) {
 		wantOrigin string
 	}{
 		{"480P", `{"model":"hk-wan3","resolution":"480P"}`, 1.0, hkWan3TestModel},
-		{"720P", `{"model":"hk-wan3","resolution":"720P"}`, 0.25 / 0.18, hkWan3TestModel},
-		{"缺省 720P", `{"model":"hk-wan3"}`, 0.25 / 0.18, hkWan3TestModel},
+		{"720P", `{"model":"hk-wan3","resolution":"720P"}`, 0.25 / 0.168, hkWan3TestModel},
+		{"缺省 720P", `{"model":"hk-wan3"}`, 0.25 / 0.168, hkWan3TestModel},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
