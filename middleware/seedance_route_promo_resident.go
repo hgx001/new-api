@@ -485,7 +485,7 @@ func tryShortFullAfterManualRoute(
 	// 需要屏蔽倍率）也可能是按秒（kivo，需要补 seconds + 分辨率倍率）——
 	// 在这里一刀切屏蔽会把 kivo 的按秒价压成固定价（少收 15~30 倍）。
 	logger.LogInfo(c, fmt.Sprintf(
-		"条件路由：手动改派后 ≤15 秒（%d 秒），再改派 %s → %s（豆包标准版，计费仍按 %s 一口价）",
+		"条件路由：手动改派后 ≤15 秒（%d 秒），再改派 %s → %s（豆包标准版，计费仍按 %s 的计价口径）",
 		seconds, DefaultDoubaoFastSourceModelForLog, target, billingOriginModel))
 	return true
 }
