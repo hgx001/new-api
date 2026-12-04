@@ -325,3 +325,50 @@ func TestSetSeedance25KivoAdminFlashWindow(t *testing.T) {
 		func(*gin.Context, string, map[string]interface{}) {})
 	assert.Equal(t, http.StatusBadRequest, inverted.Code)
 }
+
+// 一次请求同时关两路：结果必须两路都关（曾因 With* 从全局克隆而把对方还原成开）。
+func TestSetSeedance25KivoAdminDisablesBothTargets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	withAdminRoutePolicy(t, `{"seedance25_kivo_enabled":true,"seedance25_kivo_flash_enabled":false}`)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost,
+		"/api/video-route/policy/seedance25-kivo",
+		strings.NewReader(`{"enabled":false,"flash_enabled":false}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	var saved seedanceroute_setting.Policy
+	setSeedance25KivoAdmin(c,
+		func(policy seedanceroute_setting.Policy) error { saved = policy; return nil },
+		func(*gin.Context, string, map[string]interface{}) {})
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.False(t, saved.Seedance25KivoEnabled, "豆包那一路必须被关掉")
+	assert.False(t, saved.Seedance25KivoFlashEnabled, "flash 那一路必须保持关着")
+}
+
+// 同一请求里两个开关都传 true：结果必须是**确定**的一侧，不能两个都开。
+//
+// 规则：flash 优先（写入口按 flash 最后应用，中间件读侧也先判 flash）——
+// 两处顺序一致，运营才会看到「界面显示 flash 开」与「实际走 flash」是同一件事。
+func TestSetSeedance25KivoAdminBothTruePicksFlash(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	withAdminRoutePolicy(t, `{"seedance25_kivo_enabled":false,"seedance25_kivo_flash_enabled":false}`)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost,
+		"/api/video-route/policy/seedance25-kivo",
+		strings.NewReader(`{"flash_enabled":true,"enabled":true}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	var saved seedanceroute_setting.Policy
+	setSeedance25KivoAdmin(c,
+		func(policy seedanceroute_setting.Policy) error { saved = policy; return nil },
+		func(*gin.Context, string, map[string]interface{}) {})
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.True(t, saved.Seedance25KivoFlashEnabled, "两个都开时必须落 flash（与读侧同序）")
+	assert.False(t, saved.Seedance25KivoEnabled, "豆包那一路必须被关掉")
+}

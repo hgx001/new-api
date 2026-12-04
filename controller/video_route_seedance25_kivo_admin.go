@@ -113,7 +113,10 @@ func setSeedance25KivoAdmin(
 
 	policy := seedanceroute_setting.Get()
 	if req.Enabled != nil {
-		policy = seedanceroute_setting.WithKivoSeedance25Enabled(*req.Enabled)
+		// ⚠️ 必须用 Merge 版本（在 policy 副本上改），不能用 WithKivoSeedance25Enabled：
+		// 后者从**全局当前值**克隆，会和本请求里的其它字段互相覆盖 ——
+		// 例如 {enabled:false, flash_enabled:false} 会把另一路刚关掉的开关还原成开。
+		policy = seedanceroute_setting.MergeKivoDoubaoEnabled(policy, *req.Enabled)
 		// 手动重新打开 = 运营又给了一批额度：与豆包链路「重新打开计数归零」同口径，
 		// 不归零的话昨天接满 10 条的 kivo 今天点开也一单都送不出去。
 		if *req.Enabled {
@@ -124,7 +127,7 @@ func setSeedance25KivoAdmin(
 		policy = seedanceroute_setting.MergeKivoMaxPerDay(policy, *req.MaxPerDay)
 	}
 	if req.FlashEnabled != nil {
-		policy = seedanceroute_setting.WithKivoSeedance25FlashEnabled(*req.FlashEnabled)
+		policy = seedanceroute_setting.MergeKivoFlashEnabled(policy, *req.FlashEnabled)
 	}
 	if req.MinSeconds != nil || req.MaxSeconds != nil {
 		merged, ok := seedanceroute_setting.MergeKivoSecondsWindow(

@@ -349,6 +349,34 @@ func WithKivoSeedance25FlashEnabled(enabled bool) Policy {
 	return out
 }
 
+// MergeKivoDoubaoEnabled 在 base 上设置「豆包那一路」开关（纯函数）。
+//
+// 与 WithKivoSeedance25Enabled 的区别：那个从**全局当前值**克隆，调用方连续
+// 改两个开关时会互相覆盖（先隐含地还原了对方刚改的字段）。写入口一次请求
+// 可能同时改两路，必须用 Merge 在同一个 base 上链式合并。
+//
+// 互斥：打开豆包那一路时关闭 flash 那一路。
+func MergeKivoDoubaoEnabled(base Policy, enabled bool) Policy {
+	base.Seedance25KivoEnabled = enabled
+	if enabled {
+		base.Seedance25KivoFlashEnabled = false
+	}
+	base.UpdatedAt = nowUnix()
+	return base
+}
+
+// MergeKivoFlashEnabled 在 base 上设置「flash 那一路」开关（纯函数）。
+//
+// 互斥的另一半：打开 flash 时关闭豆包那一路。
+func MergeKivoFlashEnabled(base Policy, enabled bool) Policy {
+	base.Seedance25KivoFlashEnabled = enabled
+	if enabled {
+		base.Seedance25KivoEnabled = false
+	}
+	base.UpdatedAt = nowUnix()
+	return base
+}
+
 // MergeKivoFlashWindow 在 base 上设置 flash 那一路的时长窗口（纯函数）。
 //
 // 只改传进来的那一侧（nil = 这次不动它）；非法组合返回 ok=false 且原样返回 base。
