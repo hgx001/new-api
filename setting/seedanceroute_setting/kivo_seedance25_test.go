@@ -1,8 +1,11 @@
 package seedanceroute_setting
 
 import (
+	"strconv"
 	"testing"
+	"time"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,6 +28,18 @@ func withKivoPolicy(t *testing.T, payload string) {
 	t.Cleanup(func() {
 		_ = UpdateFromJSONString(previous)
 	})
+}
+
+// applyKivoPolicy 把一份完整策略落进全局（用例内的落库替身）。
+//
+// 不能用 setting_test.go 的 MarshalJSONStringOf：那是给另一组用例手搓的
+// 最小 JSON，只含 enabled/source_model 等几个字段，本文件新增的配额字段
+// 会被它整个丢掉（表现是「刚 +1 完读回来还是 0」）。
+func applyKivoPolicy(t *testing.T, p Policy) {
+	t.Helper()
+	raw, err := common.Marshal(p)
+	require.NoError(t, err)
+	require.NoError(t, UpdateFromJSONString(string(raw)))
 }
 
 func TestKivoSeedance25DefaultsOff(t *testing.T) {
@@ -99,4 +114,135 @@ func TestIsKivoSeedance25SourceModel(t *testing.T) {
 	assert.Equal(t, []string{"seedance-2.5-kivo"}, KivoSeedance25SourceModels())
 	// 目标与 T3/T5 是同一条货源：刻意共用同一个常量，不让两份字面量各写一遍。
 	assert.Equal(t, T3T5TargetModel, KivoSeedance25TargetModel)
+}
+
+// ── 每日配额（2026-12-04 用户需求：「一天只能路由 10 条」）──────────────
+//
+// 计数周期按北京时间**凌晨 2 点**滚动（与豆包额度重置点同口径）。
+// 这里锁死四件事：
+//  1. 没配上限 = 不限，永远不判耗尽（默认状态不许改变线上行为）；
+//  2. 配了上限就按本周期计数判耗尽，跨周期自动归零且**不写库**；
+//  3. 递增不超上限（并发时多写只会顶到上限，不会超出运营给的额度）;
+//  4. 2 点分界线两侧属于不同周期。
+
+func TestKivoQuotaDefaultsUnlimited(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_enabled":true}`)
+	now := time.Date(2026, 12, 4, 15, 0, 0, 0, beijingZone).Unix()
+
+	assert.False(t, KivoSeedance25QuotaExhausted(now), "没配上限时必须永远不耗尽")
+	assert.Equal(t, 0, KivoSeedance25QuotaRemaining(now), "不限时 remaining 返回 0")
+	assert.True(t, KivoSeedance25RoutingAllowed(now))
+}
+
+func TestKivoQuotaCountsWithinCycle(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_enabled":true,"seedance25_kivo_max_per_day":2}`)
+	now := time.Date(2026, 12, 4, 15, 0, 0, 0, beijingZone).Unix()
+
+	applyKivoPolicy(t, WithKivoSeedance25RoutedIncrement(now))
+	assert.Equal(t, 1, KivoSeedance25RoutedToday(now))
+	assert.False(t, KivoSeedance25QuotaExhausted(now))
+	assert.Equal(t, 1, KivoSeedance25QuotaRemaining(now))
+
+	applyKivoPolicy(t, WithKivoSeedance25RoutedIncrement(now))
+	assert.Equal(t, 2, KivoSeedance25RoutedToday(now))
+	assert.True(t, KivoSeedance25QuotaExhausted(now), "接满 2 条后必须判耗尽")
+	assert.Equal(t, 0, KivoSeedance25QuotaRemaining(now))
+	assert.False(t, KivoSeedance25RoutingAllowed(now), "配额用完后不许再改派")
+}
+
+// 计数不许越过上限：并发场景下两个请求可能同时读到「已送 1」（上限 2），
+// 各写 2 —— 实际送了 3 单。这里锁死「写回值永远 <= 上限」。
+func TestKivoQuotaIncrementNeverExceedsMax(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_enabled":true,"seedance25_kivo_max_per_day":2,`+
+		`"seedance25_kivo_routed_count":2,"seedance25_kivo_count_day":"`+
+		KivoSeedance25QuotaDayKey(time.Date(2026, 12, 4, 15, 0, 0, 0, beijingZone).Unix())+`"}`)
+	now := time.Date(2026, 12, 4, 16, 0, 0, 0, beijingZone).Unix()
+
+	incremented := WithKivoSeedance25RoutedIncrement(now)
+	assert.Equal(t, 2, incremented.Seedance25KivoRoutedCount, "已满时递增必须顶在上限，不许 3")
+}
+
+// 跨周期：计数按 0 算，且必须**不改配置**（读路径不许有副作用）。
+func TestKivoQuotaResetsAcrossCycleWithoutWriting(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_enabled":true,"seedance25_kivo_max_per_day":1,`+
+		`"seedance25_kivo_routed_count":5,"seedance25_kivo_count_day":"2026-12-03"}`)
+	nextDay := time.Date(2026, 12, 4, 12, 0, 0, 0, beijingZone).Unix()
+
+	assert.Equal(t, 0, KivoSeedance25RoutedToday(nextDay), "跨周期后计数按 0 算")
+	assert.False(t, KivoSeedance25QuotaExhausted(nextDay), "新周期重新有额度")
+	assert.True(t, KivoSeedance25RoutingAllowed(nextDay))
+
+	incremented := WithKivoSeedance25RoutedIncrement(nextDay)
+	assert.Equal(t, 1, incremented.Seedance25KivoRoutedCount)
+	assert.Equal(t, "2026-12-04", incremented.Seedance25KivoCountDay)
+}
+
+// 2 点分界线：01:59 属于前一天，02:00 属于当天。
+func TestKivoQuotaDayKeyUsesBeijing2AM(t *testing.T) {
+	before := time.Date(2026, 12, 5, 1, 59, 0, 0, beijingZone).Unix()
+	after := time.Date(2026, 12, 5, 2, 0, 0, 0, beijingZone).Unix()
+
+	assert.Equal(t, "2026-12-04", KivoSeedance25QuotaDayKey(before),
+		"凌晨 2 点前仍是上一周期")
+	assert.Equal(t, "2026-12-05", KivoSeedance25QuotaDayKey(after),
+		"2 点整进入新周期")
+}
+
+// ── 时长窗口（2026-12-04 用户需求：「选择大于 20 秒的路由」）────────────
+
+func TestKivoSecondsWindow(t *testing.T) {
+	cases := []struct {
+		name       string
+		payload    string
+		seconds    int
+		want       bool
+		wantReason string
+	}{
+		{"都没配 = 不限", `{}`, 5, true, "0/0 表示两侧都不限"},
+		{"只配下限 20：19 秒不改派", `{"seedance25_kivo_min_seconds":20}`, 19, false, ""},
+		{"只配下限 20：20 秒改派（闭区间）", `{"seedance25_kivo_min_seconds":20}`, 20, true, ""},
+		{"只配下限 20：30 秒改派", `{"seedance25_kivo_min_seconds":20}`, 30, true, ""},
+		{"只配上限 10：11 秒不改派", `{"seedance25_kivo_max_seconds":10}`, 11, false, ""},
+		{"只配上限 10：10 秒改派", `{"seedance25_kivo_max_seconds":10}`, 10, true, ""},
+		{"窗口 8-20：7 秒不改派", `{"seedance25_kivo_min_seconds":8,"seedance25_kivo_max_seconds":20}`, 7, false, ""},
+		{"窗口 8-20：8 秒改派", `{"seedance25_kivo_min_seconds":8,"seedance25_kivo_max_seconds":20}`, 8, true, ""},
+		{"窗口 8-20：20 秒改派", `{"seedance25_kivo_min_seconds":8,"seedance25_kivo_max_seconds":20}`, 20, true, ""},
+		{"窗口 8-20：21 秒不改派", `{"seedance25_kivo_min_seconds":8,"seedance25_kivo_max_seconds":20}`, 21, false, ""},
+		// 配置被 SQL 手改成非法组合时必须全挡：宁可走原链路，也不按说不清的窗口乱送。
+		{"下限大于上限 = 全挡", `{"seedance25_kivo_min_seconds":20,"seedance25_kivo_max_seconds":10}`, 15, false,
+			"非法组合返回 false"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withKivoPolicy(t, tc.payload)
+			assert.Equal(t, tc.want, KivoSeedance25SecondsAllowed(tc.seconds), tc.wantReason)
+		})
+	}
+}
+
+// With 构造时长窗口：非法组合不许落库（否则线上变成「一条都不改派」）。
+func TestWithKivoSecondsWindowRejectsInvalid(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_min_seconds":5,"seedance25_kivo_max_seconds":30}`)
+
+	rejected := WithKivoSeedance25SecondsWindow(20, 10)
+	assert.Equal(t, 5, rejected.Seedance25KivoMinSeconds, "非法组合必须保持原值")
+	assert.Equal(t, 30, rejected.Seedance25KivoMaxSeconds, "非法组合必须保持原值")
+
+	accepted := WithKivoSeedance25SecondsWindow(10, 20)
+	assert.Equal(t, 10, accepted.Seedance25KivoMinSeconds)
+	assert.Equal(t, 20, accepted.Seedance25KivoMaxSeconds)
+
+	negative := WithKivoSeedance25SecondsWindow(-3, -1)
+	assert.Equal(t, 0, negative.Seedance25KivoMinSeconds, "负数归一成不限")
+	assert.Equal(t, 0, negative.Seedance25KivoMaxSeconds)
+}
+
+// 豆包链路被关时不许改派：配额与时长都满足也要让路（与改造前闸门一致）。
+func TestKivoRoutingAllowedRespectsDoubaoLinkOff(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_enabled":true,`+
+		`"doubao_link_off_until":`+
+		strconv.FormatInt(time.Date(2026, 12, 20, 0, 0, 0, 0, beijingZone).Unix(), 10)+`}`)
+	now := time.Date(2026, 12, 4, 15, 0, 0, 0, beijingZone).Unix()
+
+	assert.False(t, KivoSeedance25RoutingAllowed(now), "豆包链路关着时不许改派")
 }

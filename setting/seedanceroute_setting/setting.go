@@ -582,6 +582,36 @@ type Policy struct {
 	// 解析后零值 false = 不改派，升级当天线上流量逐字节不变。
 	Seedance25KivoEnabled bool `json:"seedance25_kivo_enabled,omitempty"`
 
+	// Seedance25KivoMaxPerDay 是 kivo 改派的**每日条数上限**（2026-12-04 用户需求）。
+	// 0 = 不限（旧 option JSON 里没有这个字段，解析后零值 = 不限，
+	// 升级当天线上行为逐字节不变）。
+	//
+	// 计数周期按**豆包额度重置点**（北京时间凌晨 2 点）滚动，不是午夜：
+	// 这条配额管的就是「往豆包送多少单」，与豆包自己换额度是同一个周期。
+	// 按午夜滚动会出现「凌晨 0-2 点用掉新配额、2 点上游才重置」的错位 ——
+	// 运营看到「今天还没满」而实际豆包额度已经用光。
+	Seedance25KivoMaxPerDay int `json:"seedance25_kivo_max_per_day,omitempty"`
+
+	// Seedance25KivoRoutedCount 是**本周期**已改派的条数。
+	//
+	// 与 Seedance25KivoCountDay 成对使用：读取时若 CountDay 不是当前周期，
+	// 计数按 0 算（过期计数不需要写库清零，下次改派时自然被覆盖）。
+	Seedance25KivoRoutedCount int `json:"seedance25_kivo_routed_count,omitempty"`
+
+	// Seedance25KivoCountDay 是 RoutedCount 所属周期的日期键（"2006-01-02"，
+	// 按北京时间 2 点分界）。空串 = 从未计数。
+	Seedance25KivoCountDay string `json:"seedance25_kivo_count_day,omitempty"`
+
+	// Seedance25KivoMinSeconds / MaxSeconds 是改派的**时长窗口**（秒，2026-12-04）。
+	//
+	// 0 = 该侧不限。两者都 > 0 时必须 min <= max（写入口校验）。
+	// 语义是闭区间：只改派 min <= 秒数 <= max 的请求，其余留在有赞原链路。
+	//
+	// 为什么需要：运营想控制「只把长单（贵单）送去豆包」或「只把短单送去」——
+	// 豆包的额度与自己渠道的成本结构不同，这个窗口是按批次调节的唯一旋钮。
+	Seedance25KivoMinSeconds int `json:"seedance25_kivo_min_seconds,omitempty"`
+	Seedance25KivoMaxSeconds int `json:"seedance25_kivo_max_seconds,omitempty"`
+
 	// Wan3HkWan3TjEnabled 是「hk-wan3 → 客美 tj」改派开关（2026-11-22 起）。
 	//
 	// 打开：请求 hk-wan3 且**不带参考视频**时，内部改名为 wan3.0-video-tj

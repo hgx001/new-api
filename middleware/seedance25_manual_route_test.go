@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
@@ -606,3 +607,116 @@ func TestManualRoutePins720pUnless1080p(t *testing.T) {
 		})
 	}
 }
+
+// ── kivo 的时长窗口与每日配额（2026-12-04 用户需求）──────────────────────
+//
+// 用户原话：「限制一天只能路由 10 条到豆包，超过就走原路线；再加一个时长
+// 配置，比如选择大于 20 秒的这样。」
+
+// 时长窗口：窗口外的请求一个字节都不许改（留在有赞原链路）。
+func TestKivoSeedance25KeepsSourceOutsideSecondsWindow(t *testing.T) {
+	updateSeedance25Policy(t, map[string]interface{}{
+		"seedance25_kivo_enabled":     true,
+		"seedance25_kivo_min_seconds": 20,
+		"seedance25_kivo_max_seconds": 0,
+	})
+	stubChannelAvailable(t, true)
+
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
+
+	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"],
+		"5 秒不在 ≥20 秒的窗口里，必须留在原链路")
+	assert.Empty(t, rec.originModel, "没改派就不该写计费原点")
+}
+
+// 窗口内照常改派（闭区间：20 秒请求命中 ≥20 的窗口）。
+func TestKivoSeedance25RoutesInsideSecondsWindow(t *testing.T) {
+	updateSeedance25Policy(t, map[string]interface{}{
+		"seedance25_kivo_enabled":     true,
+		"seedance25_kivo_min_seconds": 20,
+	})
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"20","ratio":"9:16"}`
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, "seedance-2-5", decodeBody(t, rec.body)["model"], "20 秒落在闭区间内，必须改派")
+	assert.Equal(t, "seedance-2.5-kivo", rec.originModel)
+}
+
+// 配额用尽：即使窗口合适也不改派，请求留在原链路（不会 503，也不会扣豆包额度）。
+func TestKivoSeedance25SkipsWhenDailyQuotaExhausted(t *testing.T) {
+	updateSeedance25Policy(t, map[string]interface{}{
+		"seedance25_kivo_enabled":      true,
+		"seedance25_kivo_max_per_day":  1,
+		"seedance25_kivo_routed_count": 1,
+		"seedance25_kivo_count_day":    seedanceroute_setting.KivoSeedance25QuotaDayKey(nowUnixForTest()),
+	})
+	stubChannelAvailable(t, true)
+
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
+
+	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"], "配额满了必须留在原链路")
+}
+
+// 配额未满：改派成功并把计数推进到 2/3（落库钩子被替换，不碰数据库）。
+func TestKivoSeedance25IncrementsQuotaOnRoute(t *testing.T) {
+	updateSeedance25Policy(t, map[string]interface{}{
+		"seedance25_kivo_enabled":      true,
+		"seedance25_kivo_max_per_day":  3,
+		"seedance25_kivo_routed_count": 1,
+		"seedance25_kivo_count_day":    seedanceroute_setting.KivoSeedance25QuotaDayKey(nowUnixForTest()),
+	})
+	stubChannelAvailable(t, true)
+
+	persisted := ""
+	previous := updateKivoRoutePolicyOption
+	updateKivoRoutePolicyOption = func(key, value string) error {
+		persisted = value
+		// 真实实现（model.UpdateOption）会把 JSON 回灌全局策略，
+		// 用例里也必须做同样的事，否则「到上限后不再改派」测不出来。
+		return seedanceroute_setting.UpdateFromJSONString(value)
+	}
+	t.Cleanup(func() { updateKivoRoutePolicyOption = previous })
+
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
+
+	assert.Equal(t, "seedance-2-5", decodeBody(t, rec.body)["model"], "配额未满，正常改派")
+	assert.NotEmpty(t, persisted, "配了上限就必须推进计数")
+	assert.Equal(t, 2, seedanceroute_setting.KivoSeedance25RoutedToday(nowUnixForTest()))
+}
+
+// 没配上限（0 = 不限）时**不写库**：一天几千条 kivo 请求不该刷 options 表。
+func TestKivoSeedance25DoesNotPersistWhenQuotaUnlimited(t *testing.T) {
+	updateSeedance25Policy(t, map[string]interface{}{"seedance25_kivo_enabled": true})
+	stubChannelAvailable(t, true)
+
+	persisted := false
+	previous := updateKivoRoutePolicyOption
+	updateKivoRoutePolicyOption = func(string, string) error { persisted = true; return nil }
+	t.Cleanup(func() { updateKivoRoutePolicyOption = previous })
+
+	runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
+
+	assert.False(t, persisted, "不限条数时不许写库")
+}
+
+// T3/T5 那颗开关不受 kivo 的配额与窗口约束：它有自己的经营口径。
+func TestT3T5Seedance25IgnoresKivoQuotaAndWindow(t *testing.T) {
+	updateSeedance25Policy(t, map[string]interface{}{
+		"t3t5_seedance25_enabled":      true,
+		"seedance25_kivo_max_per_day":  1,
+		"seedance25_kivo_routed_count": 5,
+		"seedance25_kivo_count_day":    seedanceroute_setting.KivoSeedance25QuotaDayKey(nowUnixForTest()),
+		"seedance25_kivo_min_seconds":  20,
+	})
+	stubChannelAvailable(t, true)
+
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", t3t5Seedance25Body)
+
+	assert.Equal(t, "seedance-2-5", decodeBody(t, rec.body)["model"],
+		"kivo 的配额/窗口不许连坐 T3/T5")
+}
+
+// nowUnixForTest 让用例与生产走同一个「当前时间」来源。
+func nowUnixForTest() int64 { return time.Now().Unix() }

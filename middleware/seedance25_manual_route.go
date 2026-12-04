@@ -41,10 +41,13 @@ package middleware
 import (
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel/task/youzanwan3"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
@@ -212,6 +215,34 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 			return
 		}
 
+		// ── kivo 专属闸门：时长窗口 + 每日配额（2026-12-04 用户需求）──
+		//
+		// 用户原话：「限制一天只能路由 10 条到豆包，超过就走原路线，可以手动
+		// 设置要路由多少条；再加一个时长配置，比如选择大于 20 秒的这样。」
+		//
+		// 只管 kivo（T3/T5 那颗开关没有这两个约束）：它们是有赞 Wan3 上的
+		// 按秒商品，运营按「条数/时长」调节的是往豆包送单的节奏；
+		// T3/T5 是 MegaAI 的一口价按次商品，配额口径不同，硬套会互相偷额度。
+		if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+			if !seedanceroute_setting.KivoSeedance25SecondsAllowed(seconds) {
+				logger.LogInfo(c, fmt.Sprintf(
+					"条件路由跳过 %s 改派：%d 秒不在改派窗口（%s），保持 %s 原链路",
+					manual.label, seconds,
+					kivoSecondsWindowLabel(), sourceModel))
+				c.Next()
+				return
+			}
+			if seedanceroute_setting.KivoSeedance25QuotaExhausted(time.Now().Unix()) {
+				logger.LogInfo(c, fmt.Sprintf(
+					"条件路由跳过 %s 改派：今日配额已满（%d/%d 条），保持 %s 原链路",
+					manual.label,
+					seedanceroute_setting.KivoSeedance25RoutedToday(time.Now().Unix()),
+					seedanceroute_setting.KivoSeedance25MaxPerDay(), sourceModel))
+				c.Next()
+				return
+			}
+		}
+
 		// 首尾帧不路由：目标链路会把 first_frame/last_frame 当参考图收下，
 		// 语义从「首尾帧」变成「参考图」，属于静默错交付。
 		if hasFrameMedia(body) {
@@ -281,6 +312,17 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 		if !applyRewrittenBody(c, rewritten, sourceModel) {
 			c.Next()
 			return
+		}
+
+		// 改派已经成立（body 已改写、请求即将分发）→ 推进 kivo 当日配额。
+		//
+		// 计数点选「改派成立」而不是「任务受理成功」：这条配额管的是
+		// 「今天一共把多少条 kivo 送去了豆包」，每次送单都是一次真实的
+		// 额度押注；上游拒绝的单同样占用了运营给的批次。
+		// （豆包链路那条 ObserveDoubaoLinkAccepted 计的是**受理成功**，
+		// 因为它的额度是上游按成功单结算的 —— 两者口径不同是刻意的。）
+		if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+			observeKivoSeedance25Routed(c)
 		}
 
 		// ── 第二跳：seedance-2-5 → 豆包标准版 seedance-2-0（≤15 秒）──
@@ -378,4 +420,70 @@ func billingModeLabel(model string) string {
 // 三个源商品是这一条规则的**全部**输入，显式分支比间接推断更安全。
 func isManualRoutePerSecondSource(model string) bool {
 	return seedanceroute_setting.IsKivoSeedance25SourceModel(model)
+}
+
+// kivoSecondsWindowLabel 把时长窗口渲染成日志/报错里的一句话。
+func kivoSecondsWindowLabel() string {
+	minSeconds := seedanceroute_setting.KivoSeedance25MinSeconds()
+	maxSeconds := seedanceroute_setting.KivoSeedance25MaxSeconds()
+	switch {
+	case minSeconds > 0 && maxSeconds > 0:
+		return fmt.Sprintf("%d-%d 秒", minSeconds, maxSeconds)
+	case minSeconds > 0:
+		return fmt.Sprintf("≥%d 秒", minSeconds)
+	case maxSeconds > 0:
+		return fmt.Sprintf("≤%d 秒", maxSeconds)
+	default:
+		return "不限时长"
+	}
+}
+
+// kivoQuotaMu 串行化「读计数 → +1 → 写库」。
+//
+// 必须串行：两个请求可能同时读到「已送 9」（上限 10），各写 10 ——
+// 那就多送了一单，超出运营给的额度。宁可少送不可多发。
+var kivoQuotaMu sync.Mutex
+
+// updateKivoRoutePolicyOption 是 kivo 配额计数的落库钩子。
+//
+// 单独抽成变量只为一个目的：让用例能在没有数据库的情况下验证「计数 +1、
+// 到上限后不再改派」—— 直接用 model.UpdateOption 时 DB 是 nil，
+// 用例只能绕开计数路径，那段逻辑就永远测不到。
+// 与 service.persistRoutePolicy 的 updateRoutePolicyOption 同一写法。
+var updateKivoRoutePolicyOption = model.UpdateOption
+
+// observeKivoSeedance25Routed 在一条 kivo 请求**确实被改派**之后推进当日计数。
+//
+// 没配上限（0 = 不限）时直接返回：不读策略、不加锁、不写库 ——
+// 否则每条 kivo 请求都要写一次 options 表（一天几千次无意义的写）。
+//
+// 写库失败不让请求崩掉：任务已经走上目标链路，计数只是运营的额度台账，
+// 下一条请求还会再试一次。
+func observeKivoSeedance25Routed(c *gin.Context) {
+	if seedanceroute_setting.KivoSeedance25MaxPerDay() <= 0 {
+		return
+	}
+
+	kivoQuotaMu.Lock()
+	defer kivoQuotaMu.Unlock()
+
+	now := time.Now().Unix()
+	// 加锁后重新克隆（With... 内部读**当前**全局值）：
+	// 进临界区前那次读可能已经过期。
+	policy := seedanceroute_setting.WithKivoSeedance25RoutedIncrement(now)
+	raw, err := common.Marshal(policy)
+	if err != nil {
+		logger.LogWarn(c, "kivo 改派计数序列化失败："+err.Error())
+		return
+	}
+	if err := updateKivoRoutePolicyOption(seedanceroute_setting.OptionKey, string(raw)); err != nil {
+		logger.LogWarn(c, fmt.Sprintf(
+			"kivo 改派计数写入失败（下一条请求会再试）：%d/%d err=%v",
+			policy.Seedance25KivoRoutedCount, policy.Seedance25KivoMaxPerDay, err))
+		return
+	}
+
+	logger.LogInfo(c, fmt.Sprintf(
+		"kivo 改派计数：今日已送 %d/%d 条",
+		policy.Seedance25KivoRoutedCount, policy.Seedance25KivoMaxPerDay))
 }

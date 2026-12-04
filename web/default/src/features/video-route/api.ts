@@ -237,6 +237,30 @@ export type VideoRoutePolicy = {
   /** 本开关的目标模型（与 T3/T5 同一个货源）。 */
   seedance25_kivo_target_model?: string
   /**
+   * 每日最多改派多少条（2026-12-04）。0 / 未配 = 不限。
+   *
+   * 计数周期按北京时间**凌晨 2 点**滚动（与豆包额度重置点同口径）。
+   * 用完即停：后续 kivo 请求留在有赞原链路，不会报错、不会扣豆包额度。
+   */
+  seedance25_kivo_max_per_day?: number
+  /** 本周期已改派条数（跨周期自动归零）。 */
+  seedance25_kivo_routed_today?: number
+  /** 本周期还能改派几条（不限时返回 0）。 */
+  seedance25_kivo_quota_remaining?: number
+  /** 本周期配额是否已用完。 */
+  seedance25_kivo_quota_exhausted?: boolean
+  /** 计数所属周期的日期键（YYYY-MM-DD，北京时间 2 点分界）。 */
+  seedance25_kivo_count_day?: string
+  /** 配额恢复时刻（Unix 秒，下一个北京时间 02:00）。 */
+  seedance25_kivo_quota_reset_at?: number
+  /**
+   * 改派时长窗口（秒，闭区间，2026-12-04）。0 / 未配表示该侧不限。
+   *
+   * 例：`min_seconds=20` = 只把 ≥20 秒的 kivo 请求送去豆包，短单留在有赞。
+   */
+  seedance25_kivo_min_seconds?: number
+  seedance25_kivo_max_seconds?: number
+  /**
    * 「带参考视频的万相请求 → hk-wan3」开关（2026-11-20）。
    *
    * **缺省开启**（后端 nil = 开）：带 reference_video 的官网/tj/prime-tj
@@ -731,6 +755,28 @@ export async function setSeedance25KivoEnabled(
   const res = await api.post('/api/video-route/policy/seedance25-kivo', {
     enabled,
   })
+  return res.data.data
+}
+
+/**
+ * 保存 kivo 改派的每日条数与时长窗口（2026-12-04）。
+ *
+ * 只传要改的字段：后端把「没传」当成「这次不动它」——
+ * 保存配置不应该顺带把开关重发一遍（那会把别人刚改的状态覆盖掉）。
+ */
+export async function setSeedance25KivoLimits(payload: {
+  maxPerDay?: number
+  minSeconds?: number
+  maxSeconds?: number
+}): Promise<VideoRoutePolicy> {
+  const body: Record<string, number> = {}
+  if (payload.maxPerDay !== undefined) body.max_per_day = payload.maxPerDay
+  if (payload.minSeconds !== undefined) body.min_seconds = payload.minSeconds
+  if (payload.maxSeconds !== undefined) body.max_seconds = payload.maxSeconds
+  const res = await api.post(
+    '/api/video-route/policy/seedance25-kivo',
+    body
+  )
   return res.data.data
 }
 

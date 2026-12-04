@@ -21,12 +21,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 import {
   getVideoRoutePolicy,
   setSeedance25KivoEnabled,
+  setSeedance25KivoLimits,
   type VideoRoutePolicy,
 } from '../api'
 
@@ -50,6 +54,12 @@ type Seedance25KivoCardProps = {
  *	       （渠道 20 漫屋 ArcReel）执行；
  *	关闭（默认）：留在有赞渠道（ch17）。
  *
+ * 2026-12-04 追加两个旋钮（用户需求：「限制一天只能路由 10 条，超过就走
+ * 原路线；再加一个时长配置，比如只送大于 20 秒的」）：
+ *
+ *	每日条数：本周期送满就自动停（不再改派，请求落回有赞原链路）；
+ *	时长窗口：只送 min ≤ 秒数 ≤ max 的请求，其余留在原链路。
+ *
  * 三点必须写在卡片上，否则运营会误判：
  *  1. 计费不变 —— 客户买的还是 kivo 那个名字，就按那个按次价收；
  *  2. 与 T3/T5 那个开关**不互斥**（另一个商品，只是目标相同）；
@@ -61,17 +71,42 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
   const [policy, setPolicy] = useState<VideoRoutePolicy | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  // 三个输入框的草稿值：与「已保存值」分开存 ——
+  // 改到一半还没点保存时，卡片不能显示成「已改」。
+  const [maxPerDayInput, setMaxPerDayInput] = useState('')
+  const [minSecondsInput, setMinSecondsInput] = useState('')
+  const [maxSecondsInput, setMaxSecondsInput] = useState('')
+
+  const applyLimits = useCallback((next: VideoRoutePolicy) => {
+    setMaxPerDayInput(
+      (next.seedance25_kivo_max_per_day ?? 0) > 0
+        ? String(next.seedance25_kivo_max_per_day)
+        : ''
+    )
+    setMinSecondsInput(
+      (next.seedance25_kivo_min_seconds ?? 0) > 0
+        ? String(next.seedance25_kivo_min_seconds)
+        : ''
+    )
+    setMaxSecondsInput(
+      (next.seedance25_kivo_max_seconds ?? 0) > 0
+        ? String(next.seedance25_kivo_max_seconds)
+        : ''
+    )
+  }, [])
 
   const load = useCallback(async () => {
     try {
-      setPolicy(await getVideoRoutePolicy())
+      const next = await getVideoRoutePolicy()
+      setPolicy(next)
+      applyLimits(next)
     } catch {
       // 拉不到就不显示这张卡：与其显示一个不知道状态的开关，不如不显示。
       setPolicy(null)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [applyLimits])
 
   useEffect(() => {
     void load()
@@ -98,7 +133,9 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
     async (nextOn: boolean) => {
       setBusy(true)
       try {
-        setPolicy(await setSeedance25KivoEnabled(nextOn))
+        const next = await setSeedance25KivoEnabled(nextOn)
+        setPolicy(next)
+        applyLimits(next)
         toast.success(
           t(
             nextOn
@@ -115,14 +152,68 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
         setBusy(false)
       }
     },
-    [t]
+    [applyLimits, t]
   )
+
+  /**
+   * 保存每日条数与时长窗口（2026-12-04）。
+   *
+   * 与开关分开提交：这个按钮表达「这天送多少条 / 哪几档时长」，
+   * 开关表达「这条路通不通」。合成一个请求会让「改额度」顺带拨开关。
+   *
+   * 空值 = 不限（0）。清空输入框再保存即取消该侧限制。
+   */
+  const handleLimitsSave = useCallback(async () => {
+    const parse = (raw: string): number | null => {
+      const trimmed = raw.trim()
+      if (trimmed === '') return 0
+      const value = Number(trimmed)
+      if (!Number.isInteger(value) || value < 0) return null
+      return value
+    }
+    const maxPerDay = parse(maxPerDayInput)
+    const minSeconds = parse(minSecondsInput)
+    const maxSeconds = parse(maxSecondsInput)
+    if (maxPerDay === null || minSeconds === null || maxSeconds === null) {
+      toast.error(
+        t('Enter a non-negative integer, or leave it empty for no limit')
+      )
+      return
+    }
+    if (minSeconds > 0 && maxSeconds > 0 && minSeconds > maxSeconds) {
+      toast.error(t('Minimum seconds must not exceed maximum seconds'))
+      return
+    }
+
+    setBusy(true)
+    try {
+      const next = await setSeedance25KivoLimits({
+        maxPerDay,
+        minSeconds,
+        maxSeconds,
+      })
+      setPolicy(next)
+      applyLimits(next)
+      toast.success(t('Reroute limits saved'))
+    } catch (error) {
+      toast.error(
+        (error as { response?: { data?: { message?: string } } })?.response
+          ?.data?.message ?? t('Failed to update routing policy')
+      )
+    } finally {
+      setBusy(false)
+    }
+  }, [applyLimits, maxPerDayInput, maxSecondsInput, minSecondsInput, t])
 
   if (loading || !policy || !isRelevant) {
     return null
   }
 
   const on = Boolean(policy.seedance25_kivo_enabled)
+  const maxPerDayValue = policy.seedance25_kivo_max_per_day ?? 0
+  const routedToday = policy.seedance25_kivo_routed_today ?? 0
+  const quotaRemaining = policy.seedance25_kivo_quota_remaining ?? 0
+  const quotaExhausted = Boolean(policy.seedance25_kivo_quota_exhausted)
   const sourceLabel = sourceModels.join(' / ')
   const toneClasses = on
     ? 'border-emerald-500/40 bg-emerald-500/[0.05]'
@@ -181,6 +272,133 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
       <p className='text-muted-foreground mt-2 text-[11px]'>
         {t('Takes effect immediately. No need to save.')}
       </p>
+
+      {/* 每日条数与时长窗口（2026-12-04 用户需求）：
+          「限制一天只能路由 10 条到豆包，超过就走原路线；再加一个时长配置，
+           比如只送大于 20 秒的。」
+
+          为什么单独一块：开关表达「这条路通不通」，这块表达「这天送多少条、
+          哪几档时长」。两者混在一起，运营会以为关掉开关等于额度作废。 */}
+      <div className='border-border/50 mt-3 border-t pt-3'>
+        <div className='flex flex-wrap items-end gap-3'>
+          <div>
+            <Label
+              htmlFor='seedance25-kivo-max-per-day'
+              className='text-foreground text-xs font-semibold'
+            >
+              {t('Max reroutes per day')}
+            </Label>
+            <p className='text-muted-foreground mt-0.5 text-[11px]'>
+              {t('Leave empty for no limit')}
+            </p>
+            <Input
+              id='seedance25-kivo-max-per-day'
+              type='number'
+              min={0}
+              step={1}
+              inputMode='numeric'
+              value={maxPerDayInput}
+              disabled={busy}
+              onChange={(event) => setMaxPerDayInput(event.target.value)}
+              placeholder={t('No limit')}
+              className='mt-1 h-8 w-24'
+            />
+          </div>
+
+          <div>
+            <Label
+              htmlFor='seedance25-kivo-min-seconds'
+              className='text-foreground text-xs font-semibold'
+            >
+              {t('Only reroute videos of at least (seconds)')}
+            </Label>
+            <p className='text-muted-foreground mt-0.5 text-[11px]'>
+              {t('Empty means no lower bound')}
+            </p>
+            <Input
+              id='seedance25-kivo-min-seconds'
+              type='number'
+              min={0}
+              step={1}
+              inputMode='numeric'
+              value={minSecondsInput}
+              disabled={busy}
+              onChange={(event) => setMinSecondsInput(event.target.value)}
+              placeholder={t('No limit')}
+              className='mt-1 h-8 w-24'
+            />
+          </div>
+
+          <div>
+            <Label
+              htmlFor='seedance25-kivo-max-seconds'
+              className='text-foreground text-xs font-semibold'
+            >
+              {t('Only reroute videos of at most (seconds)')}
+            </Label>
+            <p className='text-muted-foreground mt-0.5 text-[11px]'>
+              {t('Empty means no upper bound')}
+            </p>
+            <Input
+              id='seedance25-kivo-max-seconds'
+              type='number'
+              min={0}
+              step={1}
+              inputMode='numeric'
+              value={maxSecondsInput}
+              disabled={busy}
+              onChange={(event) => setMaxSecondsInput(event.target.value)}
+              placeholder={t('No limit')}
+              className='mt-1 h-8 w-24'
+            />
+          </div>
+
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            disabled={busy}
+            onClick={() => void handleLimitsSave()}
+          >
+            {busy ? <Loader2 className='h-3.5 w-3.5 animate-spin' /> : null}
+            {t('Save')}
+          </Button>
+        </div>
+
+        {/* 已送/剩余：运营判断「今天还能不能再送」的唯一依据。
+            计数周期是北京时间凌晨 2 点（与豆包额度重置同点），
+            不写清楚会让运营在 0-2 点之间误判。 */}
+        {maxPerDayValue > 0 ? (
+          <p
+            className={cn(
+              'mt-2 text-[11px]',
+              quotaExhausted ? 'text-amber-600' : 'text-muted-foreground'
+            )}
+          >
+            {quotaExhausted
+              ? t(
+                  'Daily quota used up ({{routed}}/{{max}}); requests stay on the Youzan channel until 02:00 Beijing time',
+                  { routed: routedToday, max: maxPerDayValue }
+                )
+              : t('Rerouted {{routed}}/{{max}} today, {{remaining}} left', {
+                  routed: routedToday,
+                  max: maxPerDayValue,
+                  remaining: quotaRemaining,
+                })}
+          </p>
+        ) : null}
+        <p className='text-muted-foreground mt-1 text-[11px]'>
+          {t(
+            'The daily counter resets at 02:00 Beijing time, the same moment Doubao restores its own quota.'
+          )}
+        </p>
+        <p className='text-muted-foreground mt-1 text-[11px]'>
+          {t(
+            'Requests outside the duration window, or after the daily quota is used up, stay on the Youzan channel.'
+          )}
+        </p>
+      </div>
+
       <p className='text-muted-foreground mt-1 text-[11px]'>
         {t(
           'Pricing is unchanged: customers are still billed for the model they requested.'
