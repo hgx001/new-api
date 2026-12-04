@@ -30,7 +30,7 @@ begin;
 insert into models (model_name, description, icon, tags, vendor_id, endpoints,
                     status, sync_official, created_time, updated_time, name_rule, sort_weight)
 select 'T3-seedance-2.5-flash',
-       'Seedance 2.5 Flash 视频生成。时长 4–30 秒（整数秒），分辨率 720p，画面比例支持 16:9 / 9:16 / 1:1，按次计费 ¥4.80/次。',
+       'Seedance 2.5 Flash 视频生成。时长 4–30 秒（整数秒，默认 5 秒），分辨率 720p，画面比例支持 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16，最多 10 张参考图 / 5 个参考视频 / 5 段参考音频（素材须公网 http(s) 可访问），按次计费 ¥4.80/次。',
        icon, tags, vendor_id, endpoints, 1, sync_official,
        extract(epoch from now())::bigint, extract(epoch from now())::bigint, name_rule, sort_weight
 from models
@@ -74,3 +74,12 @@ select (value::jsonb ->> 'T3-seedance-2.5') as t3_price,
        (value::jsonb ->> 'T3-seedance-2.5-flash') as flash_price
 from options where key = 'ModelPrice';
 select src, length(payload) as bytes from bak_20261204_t3flash order by src;
+
+-- ── 审查补充（2026-12-04 19:5x，生产已执行）─────────────────────────────
+-- 初版描述是照母本口径简写的，漏了 flash 自己的上游能力：素材上限 10/5/5、
+-- 画幅 6 种（母本 T3 只有 3 种，但 flash 上游写明支持 21:9 等全比例）。
+-- 客户按母本的「30 张图」传素材会被拒单，按描述以为只有 3 种画幅也用不到
+-- 上游其实支持的档位，所以把客户可见文案改准。
+update models
+   set description = 'Seedance 2.5 Flash 视频生成。时长 4–30 秒（整数秒，默认 5 秒），分辨率 720p，画面比例支持 21:9 / 16:9 / 4:3 / 1:1 / 3:4 / 9:16，最多 10 张参考图 / 5 个参考视频 / 5 段参考音频（素材须公网 http(s) 可访问），按次计费 ¥4.80/次。'
+ where model_name = 'T3-seedance-2.5-flash';
