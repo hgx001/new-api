@@ -635,10 +635,13 @@ func TestBuildRequestHeaderUsesRawToken(t *testing.T) {
 	require.Equal(t, "raw-token", req.Header.Get("Authorization"))
 }
 
-// TestBuildRequestHeaderForwardsArcReelClient 任务通道走 DoTaskApiRequest，
+// TestBuildRequestHeaderForwardsArcReelIdentity 任务通道走 DoTaskApiRequest，
 // 不经过 processHeaderOverride，所以渠道配置里的「头透传」对视频提交无效，
-// 只能在这里显式转发 X-ArcReel-Client。
-func TestBuildRequestHeaderForwardsArcReelClient(t *testing.T) {
+// 只能在这里显式转发 H3 身份头（租约 / license / 明文 client）。
+//
+// 2026-12-04 生产事故：只转发 X-ArcReel-Client → 网关 REQUIRE_LICENSE=1 时
+// 把站端请求归成 “plain:“ 直接拒，H3 全挂。三个头必须一起转发。
+func TestBuildRequestHeaderForwardsArcReelIdentity(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3-文生")
 	adaptor.apiKey = "raw-token"
 
@@ -649,13 +652,17 @@ func TestBuildRequestHeaderForwardsArcReelClient(t *testing.T) {
 	c.Request, err = http.NewRequest(http.MethodPost, "/v1/videos", nil)
 	require.NoError(t, err)
 	c.Request.Header.Set("X-ArcReel-Client", "site-client-abc")
+	c.Request.Header.Set("X-ArcReel-Gpu-Lease", "lease.jwt.value")
+	c.Request.Header.Set("X-ArcReel-License", "license.jwt.value")
 
 	require.NoError(t, adaptor.BuildRequestHeader(c, req, seetaRelayInfo("minimax_h3-文生")))
 	require.Equal(t, "site-client-abc", req.Header.Get("X-ArcReel-Client"))
+	require.Equal(t, "lease.jwt.value", req.Header.Get("X-ArcReel-Gpu-Lease"))
+	require.Equal(t, "license.jwt.value", req.Header.Get("X-ArcReel-License"))
 }
 
-// TestBuildRequestHeaderDoesNotForwardCredentials 只转发 X-ArcReel-Client 一个头，
-// 不能把客户自带的凭证头（Authorization / X-Api-Key）一并带到上游。
+// TestBuildRequestHeaderDoesNotForwardCredentials 只转发 H3 身份三件套，
+// 不能把客户自带的凭证头（Authorization / X-Api-Key）或其他头一并带到上游。
 func TestBuildRequestHeaderDoesNotForwardCredentials(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3-文生")
 	adaptor.apiKey = "raw-token"
@@ -667,6 +674,7 @@ func TestBuildRequestHeaderDoesNotForwardCredentials(t *testing.T) {
 	c.Request, err = http.NewRequest(http.MethodPost, "/v1/videos", nil)
 	require.NoError(t, err)
 	c.Request.Header.Set("X-ArcReel-Client", "site-client-abc")
+	c.Request.Header.Set("X-ArcReel-Gpu-Lease-Forge", "evil")
 	c.Request.Header.Set("X-Api-Key", "client-secret")
 	c.Request.Header.Set("Authorization", "Bearer client-token")
 
@@ -674,6 +682,9 @@ func TestBuildRequestHeaderDoesNotForwardCredentials(t *testing.T) {
 	// Authorization 必须仍是上游 token，不能被客户的覆盖
 	require.Equal(t, "raw-token", req.Header.Get("Authorization"))
 	require.Empty(t, req.Header.Get("X-Api-Key"))
+	// 不做 X-ArcReel-* 通配：只认固定三个名字
+	require.Empty(t, req.Header.Get("X-ArcReel-Gpu-Lease-Forge"))
+	require.Empty(t, req.Header.Get("X-ArcReel-Gpu-Lease"))
 }
 
 // TestBuildRequestHeaderToleratesNilContext 没有 gin context 时不能 panic。
@@ -687,6 +698,7 @@ func TestBuildRequestHeaderToleratesNilContext(t *testing.T) {
 		require.NoError(t, adaptor.BuildRequestHeader(nil, req, seetaRelayInfo("minimax_h3-文生")))
 	})
 	require.Empty(t, req.Header.Get("X-ArcReel-Client"))
+	require.Empty(t, req.Header.Get("X-ArcReel-Gpu-Lease"))
 }
 
 // TestBuildRequestHeaderUsesRelayInfoRequestHeaders 优先用 RelayInfo 里克隆的
@@ -699,10 +711,14 @@ func TestBuildRequestHeaderUsesRelayInfoRequestHeaders(t *testing.T) {
 	require.NoError(t, err)
 
 	info := seetaRelayInfo("minimax_h3-文生")
-	info.RequestHeaders = map[string]string{"X-Arcreel-Client": "snapshot-client"}
+	info.RequestHeaders = map[string]string{
+		"X-Arcreel-Client":    "snapshot-client",
+		"X-ArcReel-Gpu-Lease": "snapshot-lease",
+	}
 
 	require.NoError(t, adaptor.BuildRequestHeader(nil, req, info))
 	require.Equal(t, "snapshot-client", req.Header.Get("X-ArcReel-Client"))
+	require.Equal(t, "snapshot-lease", req.Header.Get("X-ArcReel-Gpu-Lease"))
 }
 
 // TestGetModelList 2026-11-08：V2 退役，对外只留 Omni；旧中文名与 V2 都不再暴露。

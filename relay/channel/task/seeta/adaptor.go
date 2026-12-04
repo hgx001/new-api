@@ -312,25 +312,47 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 	return fmt.Sprintf("%s/api/v1/comfyui/comfyui_workflow/%s", a.baseURL, a.wf.WorkflowID), nil
 }
 
+// H3 网关身份头（2026-12-04）。
+//
+// 三个头可以同时出现，网关按「GPU 租约 > license > 明文 client」归身份：
+//   - X-ArcReel-Gpu-Lease：RS256 租约，唯一可验签的身份来源；
+//   - X-ArcReel-License：桌面端原始 license JWT（站端一般没有）；
+//   - X-ArcReel-Client：站端哈希身份，兼容与并发计数用。
+const (
+	h3LeaseHeader   = "X-ArcReel-Gpu-Lease"
+	h3LicenseHeader = "X-ArcReel-License"
+	h3ClientHeader  = "X-ArcReel-Client"
+)
+
 func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
 	// 上游 ComfyUI 协议用原始 token 鉴权（Authorization: <token>）。
 	// 实测带 "Bearer " 前缀也能通过，但裸 token 是该协议的原生写法。
 	req.Header.Set("Authorization", a.apiKey)
 	req.Header.Set("Content-Type", "application/json")
-	// H3 网关按授权码算并发配额（每码 1 视频 + 1 图片，超出排队）。站端把身份放在
-	// X-ArcReel-Client 头里，但**任务通道走 DoTaskApiRequest，不经过
-	// processHeaderOverride**（relay/channel/api_request.go:535，2026-11-10 读代码确认），
-	// 所以渠道配置里的「头透传 / 头覆盖」对视频提交完全无效，只能在这里显式转发。
+	// H3 网关的身份准入只认验签凭据（2026-12-04 起 REQUIRE_LICENSE=1）：站端把
+	// 身份放在 X-ArcReel-Gpu-Lease（租约）/ X-ArcReel-Client（哈希）里，但**任务
+	// 通道走 DoTaskApiRequest，不经过 processHeaderOverride**（relay/channel/
+	// api_request.go:535，2026-11-10 读代码确认），渠道配置里的「头透传」对视频
+	// 提交完全无效，只能在这里显式转发。
 	//
-	// 只转发这一个头、不做通配：任务通道是计费链路，把客户自带的头一股脑塞给上游
-	// 会把 Authorization / X-Api-Key 这类凭证也带过去。
-	if v := arcReelClientHeader(c, info); v != "" {
-		req.Header.Set("X-ArcReel-Client", v)
+	// 租约必须跟着转发：网关只认验签过的租约，明文 client 会被归成 ``plain:``
+	// 直接拒绝。少转一个头 = 站端全部 H3 请求被判匿名（2026-12-04 生产事故：
+	// 网关只看到 X-ArcReel-Client，19:42 起报「缺少授权码身份」）。
+	//
+	// 只转发这三个固定头、不做通配：任务通道是计费链路，把客户自带的头一股脑
+	// 塞给上游会把 Authorization / X-Api-Key 这类凭证也带过去。
+	for _, name := range [...]string{h3LeaseHeader, h3LicenseHeader, h3ClientHeader} {
+		if v := arcReelIdentityHeader(c, info, name); v != "" {
+			req.Header.Set(name, v)
+		}
 	}
 	return nil
 }
 
-// arcReelClientHeader 取站端身份头 X-ArcReel-Client。
+// arcReelIdentityHeader 取站端透传的 H3 身份头（大小写无关）。
+//
+// 只做透传：不解析、不校验、不缓存。验签在网关侧完成（RS256 + aud + purpose
+// + exp），这里提前丢掉任何一个头，都会把「有身份」的请求降级成匿名。
 //
 // 优先读 info.RequestHeaders —— 那是 genBaseRelayInfo 在请求入口克隆的
 // 客户端请求头快照，任务链路的正规来源，也不依赖 gin context 是否还活着。
@@ -338,11 +360,11 @@ func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info
 //
 // c 可能为 nil（单测直接传 nil、内部调用不建 context），必须全程 nil 安全，
 // 否则这里一 panic 会把整个渠道打掉。
-func arcReelClientHeader(c *gin.Context, info *relaycommon.RelayInfo) string {
+func arcReelIdentityHeader(c *gin.Context, info *relaycommon.RelayInfo, name string) string {
 	if info != nil {
 		for key, value := range info.RequestHeaders {
 			// http.Header 的键大小写不敏感，这里按大小写无关匹配。
-			if strings.EqualFold(key, "X-ArcReel-Client") {
+			if strings.EqualFold(key, name) {
 				if v := strings.TrimSpace(value); v != "" {
 					return v
 				}
@@ -352,7 +374,7 @@ func arcReelClientHeader(c *gin.Context, info *relaycommon.RelayInfo) string {
 	if c == nil || c.Request == nil {
 		return ""
 	}
-	return strings.TrimSpace(c.Request.Header.Get("X-ArcReel-Client"))
+	return strings.TrimSpace(c.Request.Header.Get(name))
 }
 
 // BuildRequestBody 构造上游请求体。
