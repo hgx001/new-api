@@ -12,6 +12,7 @@ package middleware
 import (
 	"bytes"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -228,6 +229,84 @@ func TestT3T5Seedance25SkipsWithoutSeconds(t *testing.T) {
 //
 // 补 seconds/size 会把一口价乘成「单价 × 秒数 / × 倍率」，
 // 账单金额看着正常、实际静默超收，且没有任何报错。
+// setT3T5Policy 在打开本开关的基础上覆盖其它策略字段（如豆包链路闸门），用例结束恢复。
+func setT3T5Policy(t *testing.T, extra map[string]interface{}) {
+	t.Helper()
+	previous := seedanceroute_setting.Get()
+	extra["t3t5_seedance25_enabled"] = true
+	raw, err := common.Marshal(extra)
+	require.NoError(t, err)
+	require.NoError(t, seedanceroute_setting.UpdateFromJSONString(string(raw)))
+	t.Cleanup(func() {
+		restored, _ := common.Marshal(previous)
+		_ = seedanceroute_setting.UpdateFromJSONString(string(restored))
+	})
+}
+
+// 豆包链路被人工关闭或接单额度接满时，不得再往 seedance-2-5 送单：
+// 规则一受同一闸门约束，绕过它会继续占用已宣布关闭的链路额度。
+func TestT3T5Seedance25SkipsWhenDoubaoLinkClosed(t *testing.T) {
+	setT3T5Policy(t, map[string]interface{}{
+		"doubao_link_max_tasks":      1,
+		"doubao_link_accepted_tasks": 1,
+	})
+	stubChannelAvailable(t, true)
+
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", t3t5Seedance25Body)
+
+	assert.Equal(t, t3t5Seedance25Body, rec.body, "豆包链路关闭时必须留在 MegaAI")
+	assert.Empty(t, rec.originModel)
+}
+
+// 参考图数量挡板：T3/T5 允许 30 张，目标只收 10 张；超限改派必 400。
+func TestT3T5Seedance25SkipsTooManyReferenceImages(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	buildBody := func(count int) string {
+		media := make([]string, 0, count)
+		for i := 0; i < count; i++ {
+			media = append(media, `{"type":"reference_image","url":"https://example.com/`+string(rune('a'+i))+`.png"}`)
+		}
+		return `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5","media":[` + strings.Join(media, ",") + `]}`
+	}
+
+	over := buildBody(t3t5TargetMaxReferenceImages + 1)
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", over)
+	assert.Equal(t, over, rec.body, "超限必须留在 MegaAI")
+	assert.Empty(t, rec.originModel)
+
+	exact := buildBody(t3t5TargetMaxReferenceImages)
+	rec = runT3T5Seedance25(t, "/v1/video/generations", "application/json", exact)
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, decoded["model"])
+	images, ok := decoded["input_reference"].([]interface{})
+	require.True(t, ok)
+	assert.Len(t, images, t3t5TargetMaxReferenceImages, "上限内必须全部抬到 input_reference")
+}
+
+// MegaAI 的 media.type 别名要归一：image 当参考图搬走，video/audio 走跳过分支，
+// 否则会被当成「没有素材」静默按文生视频扣费。
+func TestT3T5Seedance25NormalizesMediaTypeAliases(t *testing.T) {
+	setT3T5Seedance25(t, true)
+	stubChannelAvailable(t, true)
+
+	imageBody := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+		`"media":[{"type":"image","url":"https://example.com/a.png"}]}`
+	rec := runT3T5Seedance25(t, "/v1/video/generations", "application/json", imageBody)
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, decoded["model"])
+	images, ok := decoded["input_reference"].([]interface{})
+	require.True(t, ok, "type=image 必须被归一成参考图搬走")
+	assert.Len(t, images, 1)
+
+	videoBody := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+		`"media":[{"type":"video","url":"https://example.com/a.mp4"}]}`
+	rec = runT3T5Seedance25(t, "/v1/video/generations", "application/json", videoBody)
+	assert.Equal(t, videoBody, rec.body, "type=video 必须留在 MegaAI，不能静默丢素材")
+	assert.Empty(t, rec.originModel)
+}
+
 func TestT3T5Seedance25WritesNoBillingRatios(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)

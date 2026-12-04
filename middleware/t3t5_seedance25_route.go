@@ -43,6 +43,60 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// t3t5TargetMaxReferenceImages 是目标链路（漫屋 seedance-2-5 / kindDoubaoVideo）
+// 的参考图上限，与 relay/channel/task/manwu/adaptor.go 的 maxReferenceImages 一致。
+//
+// 为什么必须在这里挡：T3/T5 源链路允许 30 张（megabyai 能力表），目标只收 10 张；
+// 11–30 张的请求在 MegaAI 本来能成功，改派后必被上游 invalid_input_reference 400，
+// 属于「路由把能跑的请求改坏」。不确定就放行原链路是本文件的原则。
+const t3t5TargetMaxReferenceImages = 10
+
+// normalizeMediaTypeAliases 把 MegaAI 源契约的 media.type 别名归一成规范名。
+//
+// 源链路（relay/channel/task/megabyai）接受 image/video/audio 别名
+// （wan30.go 的 switch），而本链路的判定（hasUnsupportedMedia / hasFrameMedia）
+// 与改写（collectReferenceImages）只认 reference_image / reference_video /
+// reference_audio。不归一：type:"image" 会被当成没有参考图 → 按纯文生视频扣费，
+// type:"video"/"audio" 连挡板都不触发 → 素材静默丢失。
+//
+// 只改内存里的 map；后续若放弃改派，请求体不会被写回，原请求逐字节不变。
+func normalizeMediaTypeAliases(body map[string]interface{}) {
+	aliases := map[string]string{
+		"image": "reference_image",
+		"video": "reference_video",
+		"audio": "reference_audio",
+	}
+	normalizeEntries := func(value interface{}) {
+		items, ok := value.([]interface{})
+		if !ok {
+			return
+		}
+		for _, item := range items {
+			entry, ok := item.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			mediaType, ok := entry["type"].(string)
+			if !ok {
+				continue
+			}
+			if canonical, hit := aliases[strings.TrimSpace(mediaType)]; hit {
+				entry["type"] = canonical
+			}
+		}
+	}
+
+	normalizeEntries(body["media"])
+	metadata, _ := body["metadata"].(map[string]interface{})
+	if metadata == nil {
+		return
+	}
+	normalizeEntries(metadata["media"])
+	if input, ok := metadata["input"].(map[string]interface{}); ok {
+		normalizeEntries(input["media"])
+	}
+}
+
 // T3T5Seedance25Route 把 T3/T5-seedance-2.5 的请求改派到 seedance-2-5。
 //
 // 必须挂在 Distribute() 之前、CaptureTaskRequestParams() 之后：
@@ -51,6 +105,14 @@ import (
 func T3T5Seedance25Route() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !seedanceroute_setting.IsT3T5Seedance25Enabled() {
+			c.Next()
+			return
+		}
+		// 豆包链路被人工关闭或接单额度已满时不再送单：规则一同样受这个闸门约束
+		// （setting.IsAnyRouteEnabled / secondsRuleActiveFor 都看 doubaoLinkOff），
+		// 绕过它会把流量继续压进已宣布关闭的链路，还会被计入接单额度。
+		if seedanceroute_setting.IsDoubaoLinkOff() {
+			logger.LogInfo(c, "条件路由跳过 T3/T5→seedance-2-5 改派：豆包链路已关闭（人工关闭或接单额度已满）")
 			c.Next()
 			return
 		}
@@ -75,6 +137,10 @@ func T3T5Seedance25Route() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+
+		// 先归一 media.type 别名，后面的首尾帧/音视频判定和参考图搬迁才认得出
+		// MegaAI 的 image/video/audio 写法（不归一 = 静默丢素材后照常扣费）。
+		normalizeMediaTypeAliases(body)
 
 		// 已被前置规则改派过的请求不二次改派：计费原点只能有一个。
 		if origin := RouteOriginModel(c); origin != "" {
@@ -127,6 +193,18 @@ func T3T5Seedance25Route() gin.HandlerFunc {
 		if !doubaoTargetUsable(c, body, targetModel) {
 			logger.LogInfo(c, fmt.Sprintf(
 				"条件路由跳过 T3/T5→seedance-2-5 改派：目标 %s 不可用（无渠道或带参考音视频）", targetModel))
+			c.Next()
+			return
+		}
+
+		// 参考图数量挡板：T3/T5 源链路允许 30 张，目标只收 10 张。
+		// 超限时改派必被上游 400，而原链路本来能成功 —— 放行原请求。
+		// allowDataURL=true 只用于计数：data URI 的拒绝交给改写函数统一处理。
+		images, hasUnsupported := collectReferenceImages(body, true)
+		if !hasUnsupported && len(images) > t3t5TargetMaxReferenceImages {
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由跳过 T3/T5→seedance-2-5 改派：参考图 %d 张超过目标上限 %d 张，保持 %s 原链路",
+				len(images), t3t5TargetMaxReferenceImages, sourceModel))
 			c.Next()
 			return
 		}
