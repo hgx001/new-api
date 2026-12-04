@@ -4171,6 +4171,7 @@
     "Requests carrying a reference video or audio, more than 10 reference images, or when the target has no available channel, stay on the Youzan channel.": "带参考视频或参考音频、参考图超过 10 张，或目标模型没有可用渠道的请求，留在有赞渠道。",
     "Requests carrying a reference video or audio, or when the target has no available channel, stay on the MegaAI channel.": "带参考视频或参考音频、或目标模型没有可用渠道的请求会留在 MegaAI 渠道。",
     "Requests carrying a reference video stay on hk-wan3: Kemeitv bills reference video seconds.": "带参考视频的请求留在 hk-wan3：客美会把参考视频秒数并入计费。",
+    "Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.": "带参考视频，或参考图超过 10 张、参考音频超过 5 段的请求，留在有赞渠道执行。",
     "Requests carrying a reference video, or when the target has no available channel, stay on the official channel.": "带参考视频、或目标模型没有可用渠道的请求会留在官网渠道。",
     "Requests from {{min}}s to just under {{seconds}}s route to {{target}}; the Xinbi link and the Youzan fallback are turned off automatically": "{{min}} 秒到 {{seconds}} 秒（不含）的请求改派 {{target}}；同时自动关闭心笔链路与有赞兜底",
     "Requests outside the duration window, or after the daily quota is used up, stay on the Youzan channel.": "时长不在窗口内、或当日额度已用完的请求，留在有赞渠道执行。",

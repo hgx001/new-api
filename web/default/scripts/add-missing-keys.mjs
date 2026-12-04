@@ -22,70 +22,28 @@ function stableStringify(obj) {
 
 const newKeys = {
   en: {
-    'Reroute to T3-seedance-2.5-flash': 'Reroute to T3-seedance-2.5-flash',
-    'Rerouted to T3-seedance-2.5-flash': 'Rerouted to T3-seedance-2.5-flash',
-    'Flash reroute limits saved': 'Flash reroute limits saved',
-    'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.':
-      'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.',
-    'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.':
-      'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.',
-    'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.':
-      'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.',
+    'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
+      'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.',
   },
   zh: {
-    'Reroute to T3-seedance-2.5-flash': '改派到 T3-seedance-2.5-flash',
-    'Rerouted to T3-seedance-2.5-flash': '已改派到 T3-seedance-2.5-flash',
-    'Flash reroute limits saved': 'flash 改派时长已保存',
-    'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.':
-      '与豆包改派互斥：打开这里会自动关闭豆包改派。',
-    'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.':
-      'flash 只出 720p：客户明确要 1080P 的请求留在有赞渠道执行。',
-    'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.':
-      '参考图超过 10 张、参考视频超过 5 段或参考音频超过 5 段的请求，留在有赞渠道执行。',
+    'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
+      '带参考视频，或参考图超过 10 张、参考音频超过 5 段的请求，留在有赞渠道执行。',
   },
   fr: {
-    'Reroute to T3-seedance-2.5-flash': 'Rediriger vers T3-seedance-2.5-flash',
-    'Rerouted to T3-seedance-2.5-flash': 'Redirigé vers T3-seedance-2.5-flash',
-    'Flash reroute limits saved': 'Limites de redirection flash enregistrées',
-    'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.':
-      "Exclusif avec la redirection Doubao : l'activer désactive la redirection Doubao.",
-    'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.':
-      'La cible flash ne produit que du 720p : les requêtes demandant explicitement du 1080P restent sur le canal Youzan.',
-    'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.':
-      'Les requêtes avec plus de 10 images, 5 vidéos ou 5 audios de référence restent sur le canal Youzan.',
+    'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
+      'Les requêtes contenant une vidéo de référence, ou plus de 10 images ou 5 audios de référence, restent sur le canal Youzan.',
   },
   ja: {
-    'Reroute to T3-seedance-2.5-flash': 'T3-seedance-2.5-flash へ振り分け',
-    'Rerouted to T3-seedance-2.5-flash': 'T3-seedance-2.5-flash に振り分け済み',
-    'Flash reroute limits saved': 'flash 振り分けの時間制限を保存しました',
-    'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.':
-      'Doubao への振り分けとは排他です。これをオンにすると Doubao 側はオフになります。',
-    'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.':
-      'flash は 720p のみ出力します。明示的に 1080P を指定したリクエストは Youzan チャネルに留まります。',
-    'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.':
-      '参考画像が 10 枚超、参考動画が 5 本超、参考音声が 5 本超のリクエストは Youzan チャネルに留まります。',
+    'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
+      '参考動画を含む場合、または参考画像が 10 枚超・参考音声が 5 本超の場合は Youzan チャネルに留まります。',
   },
   ru: {
-    'Reroute to T3-seedance-2.5-flash': 'Перенаправлять на T3-seedance-2.5-flash',
-    'Rerouted to T3-seedance-2.5-flash': 'Перенаправлено на T3-seedance-2.5-flash',
-    'Flash reroute limits saved': 'Ограничения перенаправления flash сохранены',
-    'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.':
-      'Взаимоисключающе с перенаправлением на Doubao: включение этого выключает Doubao.',
-    'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.':
-      'Цель flash выдаёт только 720p: запросы с явным 1080P остаются на канале Youzan.',
-    'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.':
-      'Запросы с более чем 10 изображениями, 5 видео или 5 аудио остаются на канале Youzan.',
+    'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
+      'Запросы с референсным видео, а также с более чем 10 изображениями или 5 аудио остаются на канале Youzan.',
   },
   vi: {
-    'Reroute to T3-seedance-2.5-flash': 'Chuyển hướng sang T3-seedance-2.5-flash',
-    'Rerouted to T3-seedance-2.5-flash': 'Đã chuyển hướng sang T3-seedance-2.5-flash',
-    'Flash reroute limits saved': 'Đã lưu giới hạn chuyển hướng flash',
-    'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.':
-      'Loại trừ lẫn nhau với chuyển hướng Doubao: bật mục này sẽ tắt chuyển hướng Doubao.',
-    'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.':
-      'Đích flash chỉ xuất 720p: các yêu cầu chỉ định rõ 1080P sẽ ở lại kênh Youzan.',
-    'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.':
-      'Yêu cầu có hơn 10 ảnh, 5 video hoặc 5 âm thanh tham chiếu sẽ ở lại kênh Youzan.',
+    'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
+      'Yêu cầu có video tham chiếu, hoặc hơn 10 ảnh hay 5 âm thanh tham chiếu, sẽ ở lại kênh Youzan.',
   },
 }
 

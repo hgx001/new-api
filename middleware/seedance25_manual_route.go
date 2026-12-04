@@ -519,6 +519,20 @@ func tryKivoFlashRoute(c *gin.Context, body map[string]interface{}, sourceModel 
 	// 不在中间件另抄一份数字 —— 改上限时两处漂了就会「本地放行、上游拒单」。
 	images, _ := collectReferenceImages(body, true)
 	videos, audios := countKivoMediaByKind(body)
+
+	// 带参考视频的请求**一律不改派**（2026-12-04 审查发现）。
+	//
+	// 原因不在条数，在**单条时长**：MegaAI 的参考视频单条上限是 15 秒
+	// （taskcommon.MaxReferenceVideoSeconds），而 kivo 允许 2–30 秒 ——
+	// 客户带一条 20 秒的参考视频时，原链路能跑，改派过去必定被上游拒单。
+	// 中间件里探测素材时长要做网络请求（本仓库的约定是路由层不碰网络），
+	// 所以只能整体挡下；宁可少省一次差价，也不要把能跑的请求改坏。
+	if videos > 0 {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：请求带 %d 段参考视频（目标单条上限 15 秒，无法在改派前探测），保持 %s 原链路",
+			"kivo→flash", videos, sourceModel))
+		return false
+	}
 	maxImages, maxVideos, maxAudios := megabyai.MaterialLimitsFor(targetModel)
 	if maxImages > 0 && len(images) > maxImages {
 		logger.LogInfo(c, fmt.Sprintf(

@@ -296,8 +296,11 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   契约差异决定判定完全不同 —— 目标收参考音视频、只出 720p、按次 ¥4.8：
   - 客户显式要 **1080P → 不改派**（flash 只有 720p，静默降档等于收 1080P 的钱给 720p 的片）；
   - 480P / 未指定 → 下发 720p（免费升级），计费仍按**客户原始档位**；
-  - 素材条数按 `megabyai.MaterialLimitsFor(target)` 挡（10 图 / 5 视频 / 5 音频，
+  - 素材条数按 `megabyai.MaterialLimitsFor(target)` 挡（10 图 / 5 音频，
     与能力表同源）—— kivo 原链路放得下、flash 放不下的请求必须留在原链路；
+  - **带参考视频的请求一律不改派**：目标单条参考视频上限 15 秒
+    （`taskcommon.MaxReferenceVideoSeconds`），而 kivo 允许 2–30 秒 ——
+    20 秒的素材原链路能跑、改派过去必被上游拒单，而路由层不碰网络、探测不了时长；
   - 自己一套窗口 `seedance25_kivo_flash_min_seconds` / `max_seconds`；
   - **不占**豆包那条每日配额，也不受「豆包链路已关闭」闸门约束（两条路互不连坐）；
   - 数据行（`media` / `duration` / `ratio`）原样透传：MegaAI 的 adaptor 从

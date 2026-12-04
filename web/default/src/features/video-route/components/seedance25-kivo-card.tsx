@@ -474,7 +474,7 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
         </p>
         <p className='text-muted-foreground mt-1 text-[11px]'>
           {t(
-            'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.'
+            'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.'
           )}
         </p>
       </div>

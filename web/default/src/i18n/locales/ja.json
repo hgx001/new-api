@@ -4171,6 +4171,7 @@
     "Requests carrying a reference video or audio, more than 10 reference images, or when the target has no available channel, stay on the Youzan channel.": "参照動画・参照音声を含む場合、参照画像が 10 枚を超える場合、またはターゲットモデルに利用可能な渠道がない場合は、Youzan 渠道に留まります。",
     "Requests carrying a reference video or audio, or when the target has no available channel, stay on the MegaAI channel.": "参照動画・参照音声付きのリクエスト、またはターゲットに利用可能なチャネルがない場合は MegaAI チャネルに留まります。",
     "Requests carrying a reference video stay on hk-wan3: Kemeitv bills reference video seconds.": "参照動画付きのリクエストは hk-wan3 のままです。Kemeitv は参照動画の秒数も課金します。",
+    "Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.": "参考動画を含む場合、または参考画像が 10 枚超・参考音声が 5 本超の場合は Youzan チャネルに留まります。",
     "Requests carrying a reference video, or when the target has no available channel, stay on the official channel.": "参照動画付きのリクエスト、または対象に利用可能なチャネルがない場合は公式チャネルに残ります。",
     "Requests from {{min}}s to just under {{seconds}}s route to {{target}}; the Xinbi link and the Youzan fallback are turned off automatically": "{{min}} 秒以上 {{seconds}} 秒未満のリクエストは {{target}} に振り分けられます。Xinbi 回線と Youzan フォールバックは自動的にオフになります",
     "Requests outside the duration window, or after the daily quota is used up, stay on the Youzan channel.": "時間範囲外、または本日の上限に達した後のリクエストは Youzan チャネルで処理されます。",

@@ -763,8 +763,10 @@ func TestKivoFlashRewritesToFlash(t *testing.T) {
 	assert.False(t, rec.kivoRerouted, "flash 不占豆包那条的每日配额")
 }
 
-// flash 那一路收参考视频（豆包那路要挡）—— 不能跟着挡。
-func TestKivoFlashAllowsReferenceVideo(t *testing.T) {
+// 带参考视频的请求留在原链路：目标（MegaAI）单条参考视频上限 15 秒，
+// 而 kivo 允许 2–30 秒 —— 20 秒的素材原链路能跑、改派过去必被上游拒单，
+// 而中间件探测不了素材时长（路由层不碰网络）。
+func TestKivoFlashSkipsReferenceVideo(t *testing.T) {
 	setKivoFlash(t, nil)
 	stubChannelAvailable(t, true)
 
@@ -772,8 +774,21 @@ func TestKivoFlashAllowsReferenceVideo(t *testing.T) {
 		`"media":[{"type":"reference_video","url":"https://cdn.example.com/a.mp4"}]}`
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
 
+	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"],
+		"带参考视频的请求不许改派（单条时长无法事前探测）")
+}
+
+// 参考**音频**没有单条时长上限，可以改派。
+func TestKivoFlashAllowsReferenceAudio(t *testing.T) {
+	setKivoFlash(t, nil)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"seedance-2.5-kivo","prompt":"a cat","duration":6,` +
+		`"media":[{"type":"reference_audio","url":"https://cdn.example.com/a.mp3"}]}`
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
+
 	assert.Equal(t, "T3-seedance-2.5-flash", decodeBody(t, rec.body)["model"],
-		"MegaAI 收参考视频，不许照抄豆包那一路的挡板")
+		"参考音频没有单条时长限制，可以改派")
 }
 
 // 显式 1080P 留在原链路：flash 只有 720p，静默降档等于客户花 1080P 的钱拿 720p。
