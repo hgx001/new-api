@@ -163,7 +163,9 @@ func TestEstimateBillingAddsReferenceVideoSeconds(t *testing.T) {
 }
 
 // TestEstimateBillingReferenceVideoUsesResolutionRatio 参考视频秒数同样乘
-// 分辨率倍率：1080p 生成 10 秒 + 5 秒参考视频 → 15 × 3.0 × ¥0.02 = ¥0.90。
+// 分辨率倍率：1080p 生成 10 秒 + 5 秒参考视频 → 15 × 4.0 × ¥0.02 = ¥1.20。
+//
+// 1080p 倍率 4.0（对客 ¥0.08/秒）—— 2026-12-03 由 3.0 上调。
 func TestEstimateBillingReferenceVideoUsesResolutionRatio(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3_omni")
 	c := seetaTaskContext(relaycommon.TaskSubmitReq{
@@ -173,8 +175,8 @@ func TestEstimateBillingReferenceVideoUsesResolutionRatio(t *testing.T) {
 
 	billing := adaptor.EstimateBilling(c, seetaRelayInfo("minimax_h3_omni"))
 	require.Equal(t, 15.0, billing["seconds"])
-	require.InDelta(t, 3.0, billing["size"], 0.001)
-	require.InDelta(t, 0.90, 0.02*billing["size"]*billing["seconds"], 0.0001)
+	require.InDelta(t, 4.0, billing["size"], 0.001)
+	require.InDelta(t, 1.20, 0.02*billing["size"]*billing["seconds"], 0.0001)
 }
 
 // TestEstimateBillingWithoutProbeKey 没有参考视频时保持原口径（只按生成秒数）。

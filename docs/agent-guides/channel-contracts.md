@@ -352,7 +352,7 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
     适配器保留**隐藏别名**继续路由（文生别名=V2 全语义；图生别名保留必填图契约）。
 - 计费：**按秒**，两条链**基准价不同**，倍率也各自一套（2026-11-08 调价）：
   - `minimax_h3_v2`：480P **¥0.03**/秒（倍率 1.0）、768p（720P 档）**¥0.05**/秒（倍率 1.667）；
-  - `minimax_h3_omni`：480P **¥0.02**/秒（1.0）、768p **¥0.04**/秒（2.0）、1080p **¥0.06**/秒（3.0）。
+  - `minimax_h3_omni`：480P **¥0.02**/秒（1.0）、768p **¥0.04**/秒（2.0）、1080p **¥0.08**/秒（4.0，2026-12-03 由 ¥0.06 上调；上游成本不变，1080p 是 768p 采样 + 潜空间放大）。
   - 基准价在 `setting/ratio_setting/model_ratio.go`（`seetaVideoBasePrice` /
     `seetaOmniBasePrice`）与生产 `ModelPrice`（优先）；倍率在
     `relay/channel/task/seeta/constants.go`（`v2ResolutionRatios` / `omniResolutionRatios`）。

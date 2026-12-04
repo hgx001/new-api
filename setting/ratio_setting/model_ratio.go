@@ -600,7 +600,7 @@ var defaultModelPrice = map[string]float64{
 	"autodl:minimax-h3-lipsync":         autoDLVideoBasePrice,
 	// SeetaCloud（2026-11-06 接入）：自建 ComfyUI 实例的 H3 蒸馏工作流。
 	// 2026-11-08：V2 退役下架，代码默认价里也不再留 minimax_h3_v2。
-	//   minimax_h3_omni 480P ¥0.02/秒、768p ¥0.04/秒、1080p ¥0.06/秒（倍率 2.0 / 3.0）
+	//   minimax_h3_omni 480P ¥0.02/秒、768p ¥0.04/秒、1080p ¥0.08/秒（倍率 2.0 / 4.0）
 	// 按秒计费，duration 1-15s。基准价与倍率必须成对改（倍率见 seeta/constants.go）。
 	// ⚠️ omni 带参考视频时 seconds 还要并入参考视频总秒数（adaptor 探测后相加），
 	// 所以这里的基准价是「每秒」单价，不是整单价；参考图/音频不额外计费。

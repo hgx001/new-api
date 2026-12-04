@@ -379,7 +379,10 @@ func TestBuildRequestBodyOmniAccepts1080p(t *testing.T) {
 	require.Contains(t, err.Error(), "does not support resolution")
 }
 
-// TestEstimateBillingOmni1080pRatio 1080p 计费倍率 3.0（对客 ¥0.06/秒 = ¥0.02 × 3.0）。
+// TestEstimateBillingOmni1080pRatio 1080p 计费倍率 4.0（对客 ¥0.08/秒 = ¥0.02 × 4.0）。
+//
+// 2026-12-03 用户口径：1080p 由 ¥0.06/秒上调到 ¥0.08/秒。基准价（480P ¥0.02）
+// 与 768p（¥0.04）不变，所以只动 1080p 这一档的倍率。
 func TestEstimateBillingOmni1080pRatio(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3_omni")
 
@@ -389,11 +392,11 @@ func TestEstimateBillingOmni1080pRatio(t *testing.T) {
 	})
 	billing := adaptor.EstimateBilling(c, seetaRelayInfo("minimax_h3_omni"))
 	require.Equal(t, 10.0, billing["seconds"])
-	require.InDelta(t, 3.0, billing["size"], 0.001)
+	require.InDelta(t, 4.0, billing["size"], 0.001)
 }
 
 // TestEstimateBillingOmniTiers Omni 三档相对基准价（480P ¥0.02）的倍率：
-// 480P 1.0（¥0.02）、768p 2.0（¥0.04）、1080p 3.0（¥0.06）。
+// 480P 1.0（¥0.02）、768p 2.0（¥0.04）、1080p 4.0（¥0.08）。
 //
 // 2026-11-08 调价：Omni 的 480P/768P 下调、1080P 保持原价，倍率随之从
 // 1.0 / 1.667 / 2.0 改成 1.0 / 2.0 / 3.0。基准价换成 ¥0.02 后，
@@ -413,9 +416,9 @@ func TestEstimateBillingOmniTiers(t *testing.T) {
 		{"768p横", 2.0, 0.04},
 		{"768p竖", 2.0, 0.04},
 		{"768p(1:1)", 2.0, 0.04},
-		{"1080p横", 3.0, 0.06},
-		{"1080p竖", 3.0, 0.06},
-		{"1080p(1:1)", 3.0, 0.06},
+		{"1080p横", 4.0, 0.08},
+		{"1080p竖", 4.0, 0.08},
+		{"1080p(1:1)", 4.0, 0.08},
 	}
 	for _, cell := range cells {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
