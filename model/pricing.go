@@ -482,6 +482,17 @@ func isAllowedPricingModel(name string) bool {
 	if name == "T3-seedance-2.5" {
 		return true
 	}
+	// T3-seedance-2.5-flash（MegaAI，2026-12-04 接入）：
+	// 与 T3-seedance-2.5 同一个上游、同一套任务接口、**同一个价**（上游 ¥3.8/次，
+	// 对外 ¥4.80/次，用户 2026-12-04 口径「价格和 T3-seedance-2.5 一致」）。
+	// 是并存的另一档型号而不是别名 —— 上游目录里 T3-seedance-2.5 仍在，
+	// 只是 12-03 起返回 409「模型维护中」，flash 是同期上架的新档。
+	//
+	// ⚠️ 只登记这个精确名：上游还有 T3-seedance-2.5-720p 等未定价变体，
+	// 前缀匹配会把它们带进广场变成 0 元商品。
+	if name == "T3-seedance-2.5-flash" {
+		return true
+	}
 	// T1-seedance-2.5-720（MegaAI，2026-12-02 接入）：
 	// 与 T3-seedance-2.5 同一个上游、同一套任务接口，但**是另一个商品**（价格不同，不是别名）：
 	// 只出 720p、4–30 秒、30图/10视/10音，按次一口价对外 ¥4.5/次
