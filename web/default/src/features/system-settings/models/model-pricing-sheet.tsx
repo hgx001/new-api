@@ -377,7 +377,8 @@ export const ModelPricingEditorPanel = forwardRef<
         promptPrice,
         lanePrices,
         laneEnabled,
-        t
+        t,
+        priceRateRef.current
       ),
     [
       billingExpr,

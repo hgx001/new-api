@@ -20,6 +20,7 @@ import * as z from 'zod'
 
 import { combineBillingExpr } from '@/features/pricing/lib/billing-expr'
 
+import { cnyToUsd, DEFAULT_PRICE_RATE } from './cny-pricing'
 import { formatPricingNumber } from './pricing-format'
 
 export const createModelPricingSchema = (t: (key: string) => string) =>
@@ -215,7 +216,15 @@ export function buildPreviewRows(
   promptPrice: string,
   lanePrices: Record<LaneKey, string>,
   laneEnabled: Record<LaneKey, boolean>,
-  t: (key: string) => string
+  t: (key: string) => string,
+  /**
+   * priceRate 充值单价（options.Price）。
+   *
+   * 「按次固定价」的输入框填的是**人民币**，内部存的是美元等值 ——
+   * 预览必须两个都给出，否则运营会以为存进去的就是那个数字
+   * （存 5 会被当成 $5/次 = ¥36.5/次）。
+   */
+  priceRate: number = DEFAULT_PRICE_RATE
 ): PreviewRow[] {
   if (mode === 'tiered_expr') {
     const effectiveExpr = combineBillingExpr(billingExpr, requestRuleExpr)
@@ -231,11 +240,23 @@ export function buildPreviewRows(
   }
 
   if (mode === 'per-request') {
+    if (!values.price) {
+      return [
+        {
+          key: 'price',
+          label: 'ModelPrice',
+          value: t('Empty'),
+        },
+      ]
+    }
+    const usd = formatPricingNumber(
+      Number(cnyToUsd(values.price, priceRate))
+    )
     return [
       {
         key: 'price',
         label: 'ModelPrice',
-        value: values.price || t('Empty'),
+        value: `${usd} (¥${values.price})`,
       },
     ]
   }
