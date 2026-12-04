@@ -3033,3 +3033,21 @@ func (a *TaskAdaptor) ConvertToOpenAIVideo(task *model.Task) ([]byte, error) {
 	}
 	return common.Marshal(result)
 }
+
+// RouteBillingSizeRatioForRequest 按 adaptor **自己的解析顺序**给出来源模型口径的
+// 分辨率倍率（含「没传分辨率」的缺省档）。
+//
+// 与 RouteBillingSizeRatio 的区别：那个只做裸查询（空档位 → 1.0），
+// 这个走 resolveResolutionForModel 的完整归一 + 缺省档逻辑，与 EstimateBilling
+// 逐字同源 —— 条件路由补计费倍率时必须用这个，否则「客户没传分辨率」的
+// kivo 请求会按 1.0 计费（缺省档 720P 的倍率是 1.6，少收 37%）。
+//
+// minResolution：客户请求里可能散落在顶层 resolution / metadata.resolution / size
+// 三个位置，这里按 adaptor 的读取顺序还原成档位名后再查倍率。
+func RouteBillingSizeRatioForRequest(model, resolution, size string, metadataResolution string) float64 {
+	req := relaycommon.TaskSubmitReq{Resolution: resolution, Size: size}
+	if strings.TrimSpace(metadataResolution) != "" {
+		req.Metadata = map[string]interface{}{"resolution": metadataResolution}
+	}
+	return resolutionRatioForModel(model, resolveResolutionForModel(req, model))
+}

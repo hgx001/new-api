@@ -481,9 +481,9 @@ func tryShortFullAfterManualRoute(
 	if !applyRewrittenBody(c, rewritten, billingOriginModel) {
 		return false
 	}
-	// 按次商品：屏蔽目标 adaptor 的 seconds/size 倍率（否则 ¥4.8 会被乘成 ¥4.8×10）。
-	common.SetContextKey(c, constant.ContextKeyRouteSuppressTaskRatios, true)
-
+	// 计费由调用方（Seedance25ManualRoute）统一补齐：源商品可能是按次（T3/T5，
+	// 需要屏蔽倍率）也可能是按秒（kivo，需要补 seconds + 分辨率倍率）——
+	// 在这里一刀切屏蔽会把 kivo 的按秒价压成固定价（少收 15~30 倍）。
 	logger.LogInfo(c, fmt.Sprintf(
 		"条件路由：手动改派后 ≤15 秒（%d 秒），再改派 %s → %s（豆包标准版，计费仍按 %s 一口价）",
 		seconds, DefaultDoubaoFastSourceModelForLog, target, billingOriginModel))

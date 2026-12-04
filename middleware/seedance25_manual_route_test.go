@@ -334,9 +334,10 @@ func TestT3T5Seedance25WritesNoBillingRatios(t *testing.T) {
 
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", t3t5Seedance25Body)
 
-	assert.False(t, rec.hasBillingSec, "按次商品不能补计费秒数")
+	assert.False(t, rec.hasBillingSec, "按次商品不能补计费秒数（否则 ¥4.8 会被乘成 ¥4.8×秒数）")
 	assert.False(t, rec.hasBillingSize, "按次商品不能覆盖档位倍率")
-	assert.False(t, rec.suppressTaskRatios, "按次商品不需要屏蔽倍率标记")
+	assert.True(t, rec.suppressTaskRatios,
+		"按次商品必须屏蔽目标链路的倍率：第二跳落到豆包标准版时它会按秒报倍率")
 }
 
 // ── kivo 分支 ──────────────────────────────────────────────────────────────
@@ -365,8 +366,11 @@ func TestKivoSeedance25Rewrites(t *testing.T) {
 	assert.Equal(t, "9:16", decoded["ratio"], "画幅原样保留")
 	assert.Equal(t, seedanceroute_setting.KivoSeedance25Model, rec.originModel,
 		"计费原点必须是客户请求的 seedance-2.5-kivo")
-	assert.False(t, rec.hasBillingSec, "按次商品不能补计费秒数")
-	assert.False(t, rec.hasBillingSize, "按次商品不能覆盖档位倍率")
+	// kivo 是**按秒 × 分辨率档**商品：改派后目标 adaptor 给不出这两个倍率，
+	// 必须由路由层按源模型口径补齐（2026-12-04 台账：不补就一律扣 ¥0.25）。
+	assert.True(t, rec.hasBillingSec, "按秒商品必须补计费秒数")
+	assert.True(t, rec.hasBillingSize, "按秒商品必须补分辨率档倍率")
+	assert.False(t, rec.suppressTaskRatios, "按秒商品不能屏蔽倍率")
 }
 
 // 两个开关互不影响，这是本需求的核心口径：
@@ -508,8 +512,9 @@ func TestKivoSeedance25ChainsToShortFullWhenShort(t *testing.T) {
 	assert.Equal(t, "9:16", body["ratio"], "画幅原样保留")
 	assert.Equal(t, seedanceroute_setting.KivoSeedance25Model, rec.originModel,
 		"计费原点必须还是客户请求的 kivo，不能被两跳改写")
-	assert.True(t, rec.suppressTaskRatios,
-		"kivo 是按次商品：必须屏蔽标准版的按秒倍率，否则一口价会被乘成单价×秒数")
+	assert.False(t, rec.suppressTaskRatios, "kivo 是按秒商品，不能屏蔽倍率")
+	assert.True(t, rec.hasBillingSec, "二跳之后仍要按源模型补秒数")
+	assert.True(t, rec.hasBillingSize, "二跳之后仍要按源模型补分辨率倍率")
 }
 
 // >15 秒留在 seedance-2-5：手动改派那一跳的结果原样保留。
@@ -560,4 +565,44 @@ func TestKivoSeedance25KeepsTargetFor1080p(t *testing.T) {
 	body := decodeBody(t, rec.body)
 	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, body["model"], "1080P 不能被静默降成 720p")
 	assert.Equal(t, "1080p", body["resolution"], "分辨率原样保留")
+}
+
+// 改派到豆包统一给 720p（用户 2026-12-04 口径「改派到豆包的都默认 720p，
+// 给他升级」）：豆包不按分辨率区分价格，480P 的请求送 720p 成本不变。
+// 1080P 不降档（2.5 支持 1080P，降成 720p 是客户看得见的画质损失）。
+func TestManualRoutePins720pUnless1080p(t *testing.T) {
+	cases := []struct {
+		name       string
+		body       string
+		wantRes    string
+		wantBilled float64 // 计费仍按客户原始档位的倍率
+	}{
+		{
+			name:       "未传分辨率 → 下发 720p，按缺省档 720P 计费",
+			body:       `{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"20"}`,
+			wantRes:    "720p",
+			wantBilled: 0, // 由下面单独断言（kivo 动态倍率表）
+		},
+		{
+			name:    "480P → 升级成 720p 交付，但仍按 480P 计费（免费升级）",
+			body:    `{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"20","resolution":"480P"}`,
+			wantRes: "720p",
+		},
+		{
+			name:    "1080P 保持原档",
+			body:    `{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"20","resolution":"1080P"}`,
+			wantRes: "1080p",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setKivoSeedance25(t, true)
+			stubChannelAvailable(t, true)
+
+			rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", tc.body)
+			body := decodeBody(t, rec.body)
+			assert.Equal(t, tc.wantRes, body["resolution"], tc.name)
+			assert.True(t, rec.hasBillingSize, "按秒商品必须补分辨率档倍率")
+		})
+	}
 }

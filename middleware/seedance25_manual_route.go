@@ -43,7 +43,9 @@ import (
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/channel/task/youzanwan3"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 	"github.com/gin-gonic/gin"
@@ -257,6 +259,10 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 			return
 		}
 
+		// 客户**原始**分辨率口径：改派会把分辨率升级成 720p（豆包不按分辨率
+		// 差价），但计费必须按客户买的那一档算 —— 所以先把原始档位记下来。
+		originalTier := sourceResolutionTier(body)
+
 		rewritten, ok := rewriteBodyForDoubaoWithDuration(c, body, seedanceroute_setting.Policy{}, targetModel, seconds)
 		if !ok {
 			logger.LogInfo(c, fmt.Sprintf(
@@ -264,6 +270,14 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		// 分辨率统一给 720p（用户 2026-12-04 口径「改派到豆包的都默认 720p，
+		// 给他升级」）：豆包不按分辨率区分价格，480P 的请求送 720p 成本不变，
+		// 对客户是免费升级。1080P 请求**不降档**（2.5 支持 1080P，降成 720p
+		// 是客户看得见的画质损失），保持原档。
+		if originalTier != "1080P" {
+			rewritten["resolution"] = "720p"
+		}
+
 		if !applyRewrittenBody(c, rewritten, sourceModel) {
 			c.Next()
 			return
@@ -286,16 +300,82 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 		//
 		// 计费原点仍传 sourceModel：客户买的是源商品的按次价，多跳一次不能
 		// 变成目标链路的按秒价（标准版 adaptor 会按秒计价，必须屏蔽倍率）。
-		if tryShortFullAfterManualRoute(c, rewritten, sourceModel) {
-			c.Next()
-			return
+		shortFull := tryShortFullAfterManualRoute(c, rewritten, sourceModel)
+
+		// ── 计费锚定在**源模型**的口径（2026-12-04 修资金 bug）──
+		//
+		// 目标链路（漫屋）的 adaptor 只按它自己的模型报倍率：
+		//   - seedance-2-5 → EstimateBilling 返回 nil（按次），
+		//   - seedance-2-0 → 只给 seconds（按秒），不含分辨率档倍率。
+		// 而单价取的是**源模型**的 ModelPrice：
+		//   - kivo 是按秒 × 分辨率档（480P/720P/1080P = 1.0 / 1.6 / 4.2）；
+		//   - T3/T5 是按次一口价。
+		// 不在这里补齐，kivo 改派的单子只会扣一个「秒」都不到的固定价：
+		// 2026-12-04 台账实测 15/23/30 秒一律 ¥0.25
+		// （应收 ¥3.75 / ¥5.75 / ¥7.50，少收 15~30 倍）。
+		// ⚠️ 判据不能用 constant.IsTaskPerCallModel：它只覆盖能力组里的按次档
+		// 与 TaskPerCallModels 名单，T3/T5 两个 MegaAI 一口价商品**不在**名单里
+		// （它们的按次是靠 megabyai adaptor 自己 EstimateBilling 返回 nil 实现的）。
+		// 用错的后果：T3/T5 被当成按秒 → 补上秒数 → ¥4.8 变成 ¥4.8×秒数。
+		// 这里按**源商品自身**的计价口径显式分支：kivo 按秒，其余（T3/T5）按次。
+		if !isManualRoutePerSecondSource(sourceModel) {
+			// 按次商品：一口价，屏蔽目标链路的按秒倍率。
+			common.SetContextKey(c, constant.ContextKeyRouteSuppressTaskRatios, true)
+		} else {
+			// 按秒商品：秒数取客户请求（kivo/二春等源商品的参考视频不并入售价），
+			// 分辨率倍率按**客户原始档位**（升级交付不涨价）。
+			rawResolution, rawSize, rawMetadataResolution := sourceResolutionInputs(body)
+			setRouteBillingContext(c, seconds,
+				youzanwan3.RouteBillingSizeRatioForRequest(
+					sourceModel, rawResolution, rawSize, rawMetadataResolution))
 		}
 
 		// 计费仍按源模型：routeOriginModel 已由 applyRewrittenBody 写入，
 		// 报价/日志/结算三处统一走 RelayInfo.BillingModelName。
+		finalModel, _ := rewritten["model"].(string)
+		if shortFull {
+			finalModel = seedanceroute_setting.DefaultPromoShortFullModel
+		}
 		logger.LogInfo(c, fmt.Sprintf(
-			"条件路由：%s 改派到 %s（漫屋 ch20；仍按 %s 按次计费，%d 秒）",
-			sourceModel, targetModel, sourceModel, seconds))
+			"条件路由：%s 改派到 %s（漫屋 ch20；仍按 %s %s，%d 秒）",
+			sourceModel, finalModel, sourceModel,
+			billingModeLabel(sourceModel), seconds))
 		c.Next()
 	}
+}
+
+// sourceResolutionInputs 取客户**原始**请求里的分辨率表达（改派前调用）。
+//
+// 三个入口都要取出来交给 youzanwan3 的解析器按它自己的顺序判断：
+// 顶层 resolution → metadata.resolution → 顶层 size —— 少取一个，
+// 「客户只在 size 里写了 1080P」这类请求就会按缺省档计费（少收）。
+func sourceResolutionInputs(body map[string]interface{}) (resolution, size, metadataResolution string) {
+	resolution, _ = body["resolution"].(string)
+	size, _ = body["size"].(string)
+	if metadata, ok := body["metadata"].(map[string]interface{}); ok {
+		metadataResolution, _ = metadata["resolution"].(string)
+	}
+	return strings.TrimSpace(resolution), strings.TrimSpace(size), strings.TrimSpace(metadataResolution)
+}
+
+// billingModeLabel 给日志用：这条源商品是按次还是按秒计费。
+func billingModeLabel(model string) string {
+	if isManualRoutePerSecondSource(model) {
+		return "按秒"
+	}
+	return "按次"
+}
+
+// isManualRoutePerSecondSource 判断本开关的某个源商品是不是**按秒**计价。
+//
+// 目前唯一按秒的是 seedance-2.5-kivo（¥0.25/秒起，三档分辨率倍率 1.0/1.6/4.2）；
+// T3-seedance-2.5 与 T5-seedance-2.5 都是 MegaAI 的一口价按次商品。
+//
+// 为什么不问 adaptor / constant：源商品分布在两个渠道包（有赞 youzanwan3 与
+// MegaAI megabyai），各自的 EstimateBilling 口径不对外暴露；而
+// constant.IsTaskPerCallModel 又只认名单内的模型（T3/T5 不在名单里）——
+// 用它会把 T3/T5 误判成按秒，补上秒数后 ¥4.8 变成 ¥4.8×秒数。
+// 三个源商品是这一条规则的**全部**输入，显式分支比间接推断更安全。
+func isManualRoutePerSecondSource(model string) bool {
+	return seedanceroute_setting.IsKivoSeedance25SourceModel(model)
 }
