@@ -244,3 +244,61 @@ func TestMergeKivoSecondsWindowRejectsInvalid(t *testing.T) {
 }
 
 func intPtr(v int) *int { return &v }
+
+// ── 第二个目标：T3-seedance-2.5-flash（2026-12-04 用户需求）───────────────
+//
+// 用户原话：「kivo 路由到 T3-seedance-2.5-flash 这个开关也做一下手动控制和
+// 豆包互斥，开这个就关闭豆包，然后也可以配置多少秒时长才路由的选项。」
+
+// 互斥：打开 flash 必须关掉豆包那一路；反向亦然。
+func TestKivoFlashAndDoubaoAreMutuallyExclusive(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_enabled":true,"seedance25_kivo_flash_enabled":false}`)
+
+	flashOn := WithKivoSeedance25FlashEnabled(true)
+	assert.True(t, flashOn.Seedance25KivoFlashEnabled)
+	assert.False(t, flashOn.Seedance25KivoEnabled, "打开 flash 必须关掉豆包那一路")
+
+	doubaoOn := WithKivoSeedance25Enabled(true)
+	assert.True(t, doubaoOn.Seedance25KivoEnabled)
+	assert.False(t, doubaoOn.Seedance25KivoFlashEnabled, "打开豆包那一路必须关掉 flash")
+}
+
+// 默认关闭：旧 option JSON 里没有这两个字段，解析后都是 false。
+func TestKivoFlashDefaultsOff(t *testing.T) {
+	withKivoPolicy(t, `{"enabled":true,"source_models":["seedance2.5-特惠"]}`)
+
+	assert.False(t, IsKivoSeedance25FlashEnabled(), "没配这个字段时必须默认关闭")
+	assert.Equal(t, 0, KivoSeedance25FlashMinSeconds())
+	assert.Equal(t, 0, KivoSeedance25FlashMaxSeconds())
+}
+
+// flash 那一路的窗口与豆包那一路**各自独立**：改一个不许影响另一个。
+func TestKivoFlashWindowIsIndependent(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_min_seconds":10,"seedance25_kivo_max_seconds":20,`+
+		`"seedance25_kivo_flash_min_seconds":5,"seedance25_kivo_flash_max_seconds":8}`)
+
+	assert.True(t, KivoSeedance25FlashSecondsAllowed(5))
+	assert.True(t, KivoSeedance25FlashSecondsAllowed(8))
+	assert.False(t, KivoSeedance25FlashSecondsAllowed(4))
+	assert.False(t, KivoSeedance25FlashSecondsAllowed(9))
+
+	// 豆包那一路仍是 10–20
+	assert.True(t, KivoSeedance25SecondsAllowed(10))
+	assert.False(t, KivoSeedance25SecondsAllowed(5))
+}
+
+// Merge 版窗口：非法组合拒绝且原样返回；只传一侧时另一侧保持。
+func TestMergeKivoFlashWindow(t *testing.T) {
+	withKivoPolicy(t, `{"seedance25_kivo_flash_min_seconds":5,"seedance25_kivo_flash_max_seconds":30}`)
+	base := Get()
+
+	rejected, ok := MergeKivoFlashWindow(base, intPtr(20), intPtr(10))
+	assert.False(t, ok, "min > max 必须拒绝")
+	assert.Equal(t, 5, rejected.Seedance25KivoFlashMinSeconds, "拒绝时不得改动原值")
+	assert.Equal(t, 30, rejected.Seedance25KivoFlashMaxSeconds, "拒绝时不得改动原值")
+
+	onlyMin, ok := MergeKivoFlashWindow(base, intPtr(8), nil)
+	assert.True(t, ok)
+	assert.Equal(t, 8, onlyMin.Seedance25KivoFlashMinSeconds)
+	assert.Equal(t, 30, onlyMin.Seedance25KivoFlashMaxSeconds, "没传的一侧保持原值")
+}

@@ -261,6 +261,18 @@ export type VideoRoutePolicy = {
   seedance25_kivo_min_seconds?: number
   seedance25_kivo_max_seconds?: number
   /**
+   * kivo 的**第二个**改派目标：T3-seedance-2.5-flash（2026-12-04，默认关闭）。
+   *
+   * 与 `seedance25_kivo_enabled`（豆包 seedance-2-5）**互斥**：
+   * 打开这一个会自动关掉另一个（后端写入口保证）。
+   */
+  seedance25_kivo_flash_enabled?: boolean
+  /** 第二个目标的实际执行模型名（T3-seedance-2.5-flash）。 */
+  seedance25_kivo_flash_target_model?: string
+  /** flash 那一路的时长窗口（秒，闭区间，0 / 未配 = 该侧不限）。 */
+  seedance25_kivo_flash_min_seconds?: number
+  seedance25_kivo_flash_max_seconds?: number
+  /**
    * 「带参考视频的万相请求 → hk-wan3」开关（2026-11-20）。
    *
    * **缺省开启**（后端 nil = 开）：带 reference_video 的官网/tj/prime-tj
@@ -755,6 +767,25 @@ export async function setSeedance25KivoEnabled(
   const res = await api.post('/api/video-route/policy/seedance25-kivo', {
     enabled,
   })
+  return res.data.data
+}
+
+/**
+ * 切换 kivo 的第二个改派目标（T3-seedance-2.5-flash，2026-12-04）。
+ *
+ * 与豆包那一路**互斥**：打开它，后端会一并把 `seedance25_kivo_enabled` 关掉，
+ * 返回的策略里两个字段都是最新值（前端直接整体覆盖即可）。
+ */
+export async function setSeedance25KivoFlash(payload: {
+  enabled?: boolean
+  minSeconds?: number
+  maxSeconds?: number
+}): Promise<VideoRoutePolicy> {
+  const body: Record<string, boolean | number> = {}
+  if (payload.enabled !== undefined) body.flash_enabled = payload.enabled
+  if (payload.minSeconds !== undefined) body.flash_min_seconds = payload.minSeconds
+  if (payload.maxSeconds !== undefined) body.flash_max_seconds = payload.maxSeconds
+  const res = await api.post('/api/video-route/policy/seedance25-kivo', body)
   return res.data.data
 }
 

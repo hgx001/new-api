@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import {
   getVideoRoutePolicy,
   setSeedance25KivoEnabled,
+  setSeedance25KivoFlash,
   setSeedance25KivoLimits,
   type VideoRoutePolicy,
 } from '../api'
@@ -76,6 +77,9 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
   const [maxPerDayInput, setMaxPerDayInput] = useState('')
   const [minSecondsInput, setMinSecondsInput] = useState('')
   const [maxSecondsInput, setMaxSecondsInput] = useState('')
+  // flash 那一路的窗口草稿值（与豆包那一路分开存）
+  const [flashMinInput, setFlashMinInput] = useState('')
+  const [flashMaxInput, setFlashMaxInput] = useState('')
 
   const applyLimits = useCallback((next: VideoRoutePolicy) => {
     setMaxPerDayInput(
@@ -91,6 +95,16 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
     setMaxSecondsInput(
       (next.seedance25_kivo_max_seconds ?? 0) > 0
         ? String(next.seedance25_kivo_max_seconds)
+        : ''
+    )
+    setFlashMinInput(
+      (next.seedance25_kivo_flash_min_seconds ?? 0) > 0
+        ? String(next.seedance25_kivo_flash_min_seconds)
+        : ''
+    )
+    setFlashMaxInput(
+      (next.seedance25_kivo_flash_max_seconds ?? 0) > 0
+        ? String(next.seedance25_kivo_flash_max_seconds)
         : ''
     )
   }, [])
@@ -156,6 +170,75 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
   )
 
   /**
+   * 切换第二个目标（T3-seedance-2.5-flash）。
+   *
+   * 与豆包那一路互斥：后端会把另一个开关关掉，所以这里直接用返回的策略
+   * **整体覆盖** —— 只改本地那一个布尔会让界面显示「两个都开着」。
+   */
+  const handleFlashToggle = useCallback(
+    async (nextOn: boolean) => {
+      setBusy(true)
+      try {
+        const next = await setSeedance25KivoFlash({ enabled: nextOn })
+        setPolicy(next)
+        applyLimits(next)
+        toast.success(
+          t(
+            nextOn
+              ? 'Rerouted to T3-seedance-2.5-flash'
+              : 'Staying on the Youzan channel'
+          )
+        )
+      } catch (error) {
+        toast.error(
+          (error as { response?: { data?: { message?: string } } })?.response
+            ?.data?.message ?? t('Failed to update routing policy')
+        )
+      } finally {
+        setBusy(false)
+      }
+    },
+    [applyLimits, t]
+  )
+
+  /** 保存 flash 那一路的时长窗口（与豆包那一路的窗口各自独立）。 */
+  const handleFlashWindowSave = useCallback(async () => {
+    const parse = (raw: string): number | null => {
+      const trimmed = raw.trim()
+      if (trimmed === '') return 0
+      const value = Number(trimmed)
+      if (!Number.isInteger(value) || value < 0) return null
+      return value
+    }
+    const minSeconds = parse(flashMinInput)
+    const maxSeconds = parse(flashMaxInput)
+    if (minSeconds === null || maxSeconds === null) {
+      toast.error(
+        t('Enter a non-negative integer, or leave it empty for no limit')
+      )
+      return
+    }
+    if (minSeconds > 0 && maxSeconds > 0 && minSeconds > maxSeconds) {
+      toast.error(t('Minimum seconds must not exceed maximum seconds'))
+      return
+    }
+    setBusy(true)
+    try {
+      const next = await setSeedance25KivoFlash({ minSeconds, maxSeconds })
+      setPolicy(next)
+      applyLimits(next)
+      toast.success(t('Flash reroute limits saved'))
+    } catch (error) {
+      toast.error(
+        (error as { response?: { data?: { message?: string } } })?.response
+          ?.data?.message ?? t('Failed to update routing policy')
+      )
+    } finally {
+      setBusy(false)
+    }
+  }, [applyLimits, flashMaxInput, flashMinInput, t])
+
+  /**
    * 保存每日条数与时长窗口（2026-12-04）。
    *
    * 与开关分开提交：这个按钮表达「这天送多少条 / 哪几档时长」，
@@ -210,6 +293,8 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
   }
 
   const on = Boolean(policy.seedance25_kivo_enabled)
+  const flashOn = Boolean(policy.seedance25_kivo_flash_enabled)
+  const flashTarget = policy.seedance25_kivo_flash_target_model ?? ''
   const maxPerDayValue = policy.seedance25_kivo_max_per_day ?? 0
   const routedToday = policy.seedance25_kivo_routed_today ?? 0
   const quotaRemaining = policy.seedance25_kivo_quota_remaining ?? 0
@@ -272,6 +357,127 @@ export function Seedance25KivoCard(props: Seedance25KivoCardProps) {
       <p className='text-muted-foreground mt-2 text-[11px]'>
         {t('Takes effect immediately. No need to save.')}
       </p>
+
+      {/* 第二个目标（2026-12-04 用户需求）：「kivo 路由到 T3-seedance-2.5-flash
+          这个开关也做一下手动控制和豆包互斥，开这个就关闭豆包，然后也可以配置
+          多少秒时长才路由的选项。」
+
+          与上面那颗豆包开关互斥：打开这里，后端会把豆包那一路关掉（返回的策略
+          里两个字段都是最新值，前端整体覆盖）。 */}
+      <div className='border-border/50 mt-3 border-t pt-3'>
+        <div className='flex items-start justify-between gap-4'>
+          <div className='min-w-0'>
+            <h4 className='text-foreground text-sm font-semibold'>
+              {t('Reroute to T3-seedance-2.5-flash')}
+            </h4>
+            <p className='text-muted-foreground mt-0.5 text-xs leading-relaxed'>
+              {flashOn
+                ? t(
+                    'Requests to {{source}} run on {{target}}; customers are still billed for {{source}}',
+                    { source: sourceLabel, target: flashTarget }
+                  )
+                : t(
+                    'Requests to {{source}} stay on the Youzan channel; turn on to run them on {{target}}',
+                    { source: sourceLabel, target: flashTarget }
+                  )}
+            </p>
+          </div>
+          <div className='flex shrink-0 items-center gap-2'>
+            <span
+              className={cn(
+                'text-xs font-semibold whitespace-nowrap',
+                flashOn ? 'text-emerald-600' : 'text-slate-600'
+              )}
+            >
+              {t(
+                flashOn
+                  ? 'Rerouted to T3-seedance-2.5-flash'
+                  : 'Staying on the Youzan channel'
+              )}
+            </span>
+            <Switch
+              checked={flashOn}
+              disabled={busy}
+              onCheckedChange={handleFlashToggle}
+              className='h-6! w-11! data-checked:bg-emerald-600! data-[size=default]:h-6! data-[size=default]:w-11!'
+              aria-label={t('Reroute to T3-seedance-2.5-flash')}
+            />
+            {busy ? (
+              <Loader2 className='text-muted-foreground h-3.5 w-3.5 animate-spin' />
+            ) : null}
+          </div>
+        </div>
+
+        <p className='text-muted-foreground mt-2 text-[11px]'>
+          {t(
+            'Mutually exclusive with the Doubao reroute: turning this on switches the Doubao reroute off.'
+          )}
+        </p>
+
+        <div className='mt-2 flex flex-wrap items-end gap-3'>
+          <div>
+            <Label
+              htmlFor='seedance25-kivo-flash-min-seconds'
+              className='text-foreground text-xs font-semibold'
+            >
+              {t('Only reroute videos of at least (seconds)')}
+            </Label>
+            <Input
+              id='seedance25-kivo-flash-min-seconds'
+              type='number'
+              min={0}
+              step={1}
+              inputMode='numeric'
+              value={flashMinInput}
+              disabled={busy}
+              onChange={(event) => setFlashMinInput(event.target.value)}
+              placeholder={t('No limit')}
+              className='mt-1 h-8 w-24'
+            />
+          </div>
+          <div>
+            <Label
+              htmlFor='seedance25-kivo-flash-max-seconds'
+              className='text-foreground text-xs font-semibold'
+            >
+              {t('Only reroute videos of at most (seconds)')}
+            </Label>
+            <Input
+              id='seedance25-kivo-flash-max-seconds'
+              type='number'
+              min={0}
+              step={1}
+              inputMode='numeric'
+              value={flashMaxInput}
+              disabled={busy}
+              onChange={(event) => setFlashMaxInput(event.target.value)}
+              placeholder={t('No limit')}
+              className='mt-1 h-8 w-24'
+            />
+          </div>
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            disabled={busy}
+            onClick={() => void handleFlashWindowSave()}
+          >
+            {busy ? <Loader2 className='h-3.5 w-3.5 animate-spin' /> : null}
+            {t('Save')}
+          </Button>
+        </div>
+
+        <p className='text-muted-foreground mt-1 text-[11px]'>
+          {t(
+            'The flash target outputs 720p only: requests that explicitly ask for 1080P stay on the Youzan channel.'
+          )}
+        </p>
+        <p className='text-muted-foreground mt-1 text-[11px]'>
+          {t(
+            'Requests with more than 10 reference images, 5 reference videos or 5 reference audios stay on the Youzan channel.'
+          )}
+        </p>
+      </div>
 
       {/* 每日条数与时长窗口（2026-12-04 用户需求）：
           「限制一天只能路由 10 条到豆包，超过就走原路线；再加一个时长配置，

@@ -245,3 +245,83 @@ func TestDoubaoRouteAdminStateReportsKivoQuota(t *testing.T) {
 	assert.Equal(t, false, state["seedance25_kivo_quota_exhausted"])
 	assert.NotZero(t, state["seedance25_kivo_quota_reset_at"])
 }
+
+// ── 第二个目标 T3-seedance-2.5-flash（2026-12-04）────────────────────────
+
+// 打开 flash 必须关掉豆包那一路（互斥在 setting 层的 With 里保证，
+// 这里验的是接口确实走那条构造）。
+func TestSetSeedance25KivoAdminFlashTurnsOffDoubao(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	withAdminRoutePolicy(t, `{"seedance25_kivo_enabled":true,"seedance25_kivo_flash_enabled":false}`)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost,
+		"/api/video-route/policy/seedance25-kivo", strings.NewReader(`{"flash_enabled":true}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	var saved seedanceroute_setting.Policy
+	setSeedance25KivoAdmin(c,
+		func(policy seedanceroute_setting.Policy) error { saved = policy; return nil },
+		func(*gin.Context, string, map[string]interface{}) {})
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.True(t, saved.Seedance25KivoFlashEnabled)
+	assert.False(t, saved.Seedance25KivoEnabled, "互斥：打开 flash 必须关掉豆包那一路")
+}
+
+// 反向：打开豆包那一路必须关掉 flash。
+func TestSetSeedance25KivoAdminDoubaoTurnsOffFlash(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	withAdminRoutePolicy(t, `{"seedance25_kivo_enabled":false,"seedance25_kivo_flash_enabled":true}`)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost,
+		"/api/video-route/policy/seedance25-kivo", strings.NewReader(`{"enabled":true}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	var saved seedanceroute_setting.Policy
+	setSeedance25KivoAdmin(c,
+		func(policy seedanceroute_setting.Policy) error { saved = policy; return nil },
+		func(*gin.Context, string, map[string]interface{}) {})
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.True(t, saved.Seedance25KivoEnabled)
+	assert.False(t, saved.Seedance25KivoFlashEnabled, "互斥：打开豆包那一路必须关掉 flash")
+}
+
+// flash 那一路的窗口：可单独保存，合法写入、非法 400。
+func TestSetSeedance25KivoAdminFlashWindow(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	withAdminRoutePolicy(t, `{"seedance25_kivo_flash_enabled":true}`)
+
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost,
+		"/api/video-route/policy/seedance25-kivo",
+		strings.NewReader(`{"flash_min_seconds":5,"flash_max_seconds":8}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+
+	var saved seedanceroute_setting.Policy
+	setSeedance25KivoAdmin(c,
+		func(policy seedanceroute_setting.Policy) error { saved = policy; return nil },
+		func(*gin.Context, string, map[string]interface{}) {})
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.Equal(t, 5, saved.Seedance25KivoFlashMinSeconds)
+	assert.Equal(t, 8, saved.Seedance25KivoFlashMaxSeconds)
+	assert.True(t, saved.Seedance25KivoFlashEnabled, "只改窗口不许动开关")
+
+	// 非法窗口
+	inverted := httptest.NewRecorder()
+	c2, _ := gin.CreateTestContext(inverted)
+	c2.Request = httptest.NewRequest(http.MethodPost,
+		"/api/video-route/policy/seedance25-kivo",
+		strings.NewReader(`{"flash_min_seconds":9,"flash_max_seconds":3}`))
+	c2.Request.Header.Set("Content-Type", "application/json")
+	setSeedance25KivoAdmin(c2,
+		func(seedanceroute_setting.Policy) error { t.Error("非法窗口不许落库"); return nil },
+		func(*gin.Context, string, map[string]interface{}) {})
+	assert.Equal(t, http.StatusBadRequest, inverted.Code)
+}

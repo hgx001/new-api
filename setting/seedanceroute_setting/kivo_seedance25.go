@@ -66,6 +66,11 @@ func WithKivoSeedance25Enabled(enabled bool) Policy {
 	out := clonePolicy(current)
 	mu.RUnlock()
 	out.Seedance25KivoEnabled = enabled
+	// 互斥的另一半：打开豆包那一路时强制关闭 flash 那一路（见
+	// WithKivoSeedance25FlashEnabled 的注释）。
+	if enabled {
+		out.Seedance25KivoFlashEnabled = false
+	}
 	out.UpdatedAt = nowUnix()
 	return out
 }
@@ -162,16 +167,7 @@ func KivoSeedance25SecondsAllowed(seconds int) bool {
 	maxSeconds := current.Seedance25KivoMaxSeconds
 	mu.RUnlock()
 
-	if minSeconds > 0 && maxSeconds > 0 && minSeconds > maxSeconds {
-		return false
-	}
-	if minSeconds > 0 && seconds < minSeconds {
-		return false
-	}
-	if maxSeconds > 0 && seconds > maxSeconds {
-		return false
-	}
-	return true
+	return secondsWithinKivoWindow(minSeconds, maxSeconds, seconds)
 }
 
 // ── Merge* 系列：在**已有副本**上改字段（纯函数）────────────────────────
@@ -269,4 +265,113 @@ func MergeKivoQuotaReset(base Policy, now int64) Policy {
 	base.Seedance25KivoCountDay = KivoSeedance25QuotaDayKey(now)
 	base.UpdatedAt = nowUnix()
 	return base
+}
+
+// ── 第二个改派目标：T3-seedance-2.5-flash（2026-12-04 用户需求）───────────
+//
+// 用户原话：「kivo 路由到 T3-seedance-2.5-flash 这个开关也做一下手动控制和
+// 豆包互斥，开这个就关闭豆包，然后也可以配置多少秒时长才路由的选项。」
+//
+// 两条路只能走一条：kivo 是同一个商品，开两个「目标」等于让它同时去两个
+// 渠道 —— 实际生效的只会是代码里先判的那一个，运营却以为自己开了两个。
+
+// KivoSeedance25FlashTargetModel 是第二个改派目标（MegaAI ch33/ch34 的对外名）。
+//
+// 与豆包那一路的区别（不要混用常量）：
+//   - 只出 720p（豆包那路支持 480P/720P/1080P 三档）；
+//   - 按次 ¥4.8 一口价（豆包那路按秒结算，但我们按源模型 kivo 的对客价收）；
+//   - 收参考视频 / 参考音频（豆包那路只收参考图），上限 10 图 / 5 视频 / 5 音频。
+const KivoSeedance25FlashTargetModel = "T3-seedance-2.5-flash"
+
+// IsKivoSeedance25FlashEnabled 判断「kivo 是否改派 T3-seedance-2.5-flash」。
+func IsKivoSeedance25FlashEnabled() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current.Seedance25KivoFlashEnabled
+}
+
+// KivoSeedance25FlashMinSeconds / MaxSeconds 是 flash 那一路的时长窗口读取器。
+func KivoSeedance25FlashMinSeconds() int {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current.Seedance25KivoFlashMinSeconds
+}
+
+func KivoSeedance25FlashMaxSeconds() int {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current.Seedance25KivoFlashMaxSeconds
+}
+
+// KivoSeedance25FlashSecondsAllowed 判断某个时长是否落在 flash 那一路的窗口内。
+//
+// 语义与豆包那一路完全一致（闭区间、0 = 该侧不限、非法组合全挡），
+// 但读的是**另一个字段组**：两条链路各有一套窗口，互不影响。
+func KivoSeedance25FlashSecondsAllowed(seconds int) bool {
+	mu.RLock()
+	minSeconds := current.Seedance25KivoFlashMinSeconds
+	maxSeconds := current.Seedance25KivoFlashMaxSeconds
+	mu.RUnlock()
+	return secondsWithinKivoWindow(minSeconds, maxSeconds, seconds)
+}
+
+// secondsWithinKivoWindow 是两条改派路共用的窗口判定（闭区间，0 = 不限）。
+//
+// 抽出来只为让「两套窗口语义一致」这件事只有一份实现：
+// min > max（option 被 SQL 手改成非法组合）时全挡 —— 宁可全部不改派
+// （走原链路，客户照常出片），也不要按一个说不清的窗口乱送。
+func secondsWithinKivoWindow(minSeconds, maxSeconds, seconds int) bool {
+	if minSeconds > 0 && maxSeconds > 0 && minSeconds > maxSeconds {
+		return false
+	}
+	if minSeconds > 0 && seconds < minSeconds {
+		return false
+	}
+	if maxSeconds > 0 && seconds > maxSeconds {
+		return false
+	}
+	return true
+}
+
+// WithKivoSeedance25FlashEnabled 返回「把 flash 改派开关设成 enabled」的策略副本。
+//
+// 打开 flash 时**强制关闭豆包那一路**（互斥）：kivo 只有一个商品名，
+// 同时改派到两个目标时实际只会命中先判的那个，另一个开关看着是开的却不生效。
+func WithKivoSeedance25FlashEnabled(enabled bool) Policy {
+	mu.RLock()
+	out := clonePolicy(current)
+	mu.RUnlock()
+	out.Seedance25KivoFlashEnabled = enabled
+	if enabled {
+		out.Seedance25KivoEnabled = false
+	}
+	out.UpdatedAt = nowUnix()
+	return out
+}
+
+// MergeKivoFlashWindow 在 base 上设置 flash 那一路的时长窗口（纯函数）。
+//
+// 只改传进来的那一侧（nil = 这次不动它）；非法组合返回 ok=false 且原样返回 base。
+func MergeKivoFlashWindow(base Policy, minSeconds, maxSeconds *int) (Policy, bool) {
+	out := base
+	if minSeconds != nil {
+		value := *minSeconds
+		if value < 0 {
+			value = 0
+		}
+		out.Seedance25KivoFlashMinSeconds = value
+	}
+	if maxSeconds != nil {
+		value := *maxSeconds
+		if value < 0 {
+			value = 0
+		}
+		out.Seedance25KivoFlashMaxSeconds = value
+	}
+	if out.Seedance25KivoFlashMinSeconds > 0 && out.Seedance25KivoFlashMaxSeconds > 0 &&
+		out.Seedance25KivoFlashMinSeconds > out.Seedance25KivoFlashMaxSeconds {
+		return base, false
+	}
+	out.UpdatedAt = nowUnix()
+	return out, true
 }

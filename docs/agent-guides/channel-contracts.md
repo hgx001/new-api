@@ -291,6 +291,17 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   被上游拒绝的单都不扣额度；路由层只打 `ContextKeyKivoSeedance25Rerouted` 标记。
 - **时长窗口** `seedance25_kivo_min_seconds` / `max_seconds`（0 = 该侧不限，闭区间）：
   窗口外的 kivo 请求一律不改派。
+- **第二个目标 `T3-seedance-2.5-flash`**（2026-12-04 用户需求，`seedance25_kivo_flash_enabled`）：
+  与豆包那一路**互斥**（打开一个自动关掉另一个，写入口的 With 保证）。
+  契约差异决定判定完全不同 —— 目标收参考音视频、只出 720p、按次 ¥4.8：
+  - 客户显式要 **1080P → 不改派**（flash 只有 720p，静默降档等于收 1080P 的钱给 720p 的片）；
+  - 480P / 未指定 → 下发 720p（免费升级），计费仍按**客户原始档位**；
+  - 素材条数按 `megabyai.MaterialLimitsFor(target)` 挡（10 图 / 5 视频 / 5 音频，
+    与能力表同源）—— kivo 原链路放得下、flash 放不下的请求必须留在原链路；
+  - 自己一套窗口 `seedance25_kivo_flash_min_seconds` / `max_seconds`；
+  - **不占**豆包那条每日配额，也不受「豆包链路已关闭」闸门约束（两条路互不连坐）；
+  - 数据行（`media` / `duration` / `ratio`）原样透传：MegaAI 的 adaptor 从
+    `CaptureTaskRequestParams` 捕获的那份请求里自己读，只需要换 `model` 与 `resolution`。
 - ⚠️ 两台服务器各有一套 options：**配额计数按机器各算一份**，不是全站合计。
   新机 `api2` 的 ch20 目前没有 `seedance-2-5` / `seedance-2-0-fast` 渠道，
   开关在 api2 打开也不会真正改派（改派前会探到「目标无渠道」而放行原链路）。

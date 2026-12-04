@@ -612,6 +612,23 @@ type Policy struct {
 	Seedance25KivoMinSeconds int `json:"seedance25_kivo_min_seconds,omitempty"`
 	Seedance25KivoMaxSeconds int `json:"seedance25_kivo_max_seconds,omitempty"`
 
+	// Seedance25KivoFlashEnabled 是 kivo 的**第二个**改派目标开关（2026-12-04 用户需求）：
+	// seedance-2.5-kivo → T3-seedance-2.5-flash（MegaAI，按次 ¥4.8）。
+	//
+	// ⚠️ 与 Seedance25KivoEnabled（豆包 seedance-2-5）**互斥**：kivo 只有一条改派路，
+	// 打开一个必须关掉另一个（写入口的 With 构造函数保证）。两个都开会让
+	// 「到底送哪条链路」变成看代码顺序才知道的事。
+	//
+	// 用 bool 而不是三态指针：全新开关，旧 option JSON 里没有这个字段，
+	// 解析后零值 false = 不改派，升级当天线上流量逐字节不变。
+	Seedance25KivoFlashEnabled bool `json:"seedance25_kivo_flash_enabled,omitempty"`
+
+	// Seedance25KivoFlashMinSeconds / MaxSeconds 是 flash 那一路的时长窗口
+	// （秒，闭区间，0 = 该侧不限）。与豆包那一路的窗口**各自独立**：
+	// 两条链路的成本结构不同，运营要能分别框定期望的时长区间。
+	Seedance25KivoFlashMinSeconds int `json:"seedance25_kivo_flash_min_seconds,omitempty"`
+	Seedance25KivoFlashMaxSeconds int `json:"seedance25_kivo_flash_max_seconds,omitempty"`
+
 	// Wan3HkWan3TjEnabled 是「hk-wan3 → 客美 tj」改派开关（2026-11-22 起）。
 	//
 	// 打开：请求 hk-wan3 且**不带参考视频**时，内部改名为 wan3.0-video-tj

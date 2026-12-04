@@ -46,6 +46,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay/channel/task/megabyai"
 	"github.com/QuantumNous/new-api/relay/channel/task/youzanwan3"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
@@ -116,6 +117,12 @@ type seedance25ManualSwitch struct {
 	label string
 	// enabled 是**该源模型对应开关**当前是否打开。
 	enabled bool
+	// flash 表示这条请求走的是 kivo 的**第二个目标**（T3-seedance-2.5-flash）。
+	//
+	// 两条路的契约完全不同：豆包那路只收参考图、要按目标契约重写整份 body；
+	// flash 那路（MegaAI）收参考音视频、body 只需换 model 与分辨率。
+	// 用一个布尔区分，比在两个函数里重复判模型名安全。
+	flash bool
 }
 
 // seedance25ManualSwitchFor 返回源模型对应的开关（不认识的模型返回 false）。
@@ -130,6 +137,16 @@ func seedance25ManualSwitchFor(sourceModel string) (seedance25ManualSwitch, bool
 			enabled: seedanceroute_setting.IsT3T5Seedance25Enabled(),
 		}, true
 	case seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel):
+		// 两个目标互斥（写入口保证），这里仍按「先判 flash」写死顺序：
+		// 万一配置被 SQL 手改成两个都开，落点必须是确定的 ——
+		// flash 是更便宜的一侧（¥4.8/次 vs 豆包按秒），先判它。
+		if seedanceroute_setting.IsKivoSeedance25FlashEnabled() {
+			return seedance25ManualSwitch{
+				label:   "seedance-2.5-kivo→T3-seedance-2.5-flash",
+				enabled: true,
+				flash:   true,
+			}, true
+		}
 		return seedance25ManualSwitch{
 			label:   "seedance-2.5-kivo→seedance-2-5",
 			enabled: seedanceroute_setting.IsKivoSeedance25Enabled(),
@@ -148,7 +165,8 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		// 两个开关都关时连请求体都不读：线上绝大多数流量走这里。
 		if !seedanceroute_setting.IsT3T5Seedance25Enabled() &&
-			!seedanceroute_setting.IsKivoSeedance25Enabled() {
+			!seedanceroute_setting.IsKivoSeedance25Enabled() &&
+			!seedanceroute_setting.IsKivoSeedance25FlashEnabled() {
 			c.Next()
 			return
 		}
@@ -191,7 +209,9 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 		// 豆包链路被人工关闭或接单额度已满时不再送单：规则一同样受这个闸门约束
 		// （setting.IsAnyRouteEnabled / secondsRuleActiveFor 都看 doubaoLinkOff），
 		// 绕过它会把流量继续压进已宣布关闭的链路，还会被计入接单额度。
-		if seedanceroute_setting.IsDoubaoLinkOff() {
+		// flash 那一路不走豆包，不受这个闸门约束：豆包额度用完时，
+		// 运营恰恰希望 kivo 还能改派到 flash（否则只能回源链路）。
+		if !manual.flash && seedanceroute_setting.IsDoubaoLinkOff() {
 			logger.LogInfo(c, fmt.Sprintf(
 				"条件路由跳过 %s 改派：豆包链路已关闭（人工关闭或接单额度已满）", manual.label))
 			c.Next()
@@ -209,6 +229,16 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 		if _, ok := doubaoSecondsFor(seconds); !ok {
 			logger.LogInfo(c, fmt.Sprintf(
 				"条件路由跳过 %s 改派：%d 秒非法，保持 %s 原链路", manual.label, seconds, sourceModel))
+			c.Next()
+			return
+		}
+
+		// ── kivo → T3-seedance-2.5-flash（第二个目标，与豆包互斥）──
+		//
+		// 与豆包那一路的契约差异太大（收参考音视频、只出 720p、按次 ¥4.8），
+		// 所以走独立函数：共用会逼着在每个判定里加 if，反而更容易漏。
+		if manual.flash {
+			tryKivoFlashRoute(c, body, sourceModel, seconds)
 			c.Next()
 			return
 		}
@@ -420,10 +450,15 @@ func isManualRoutePerSecondSource(model string) bool {
 	return seedanceroute_setting.IsKivoSeedance25SourceModel(model)
 }
 
-// kivoSecondsWindowLabel 把时长窗口渲染成日志/报错里的一句话。
+// kivoSecondsWindowLabel 把豆包那一路的时长窗口渲染成日志/报错里的一句话。
 func kivoSecondsWindowLabel() string {
-	minSeconds := seedanceroute_setting.KivoSeedance25MinSeconds()
-	maxSeconds := seedanceroute_setting.KivoSeedance25MaxSeconds()
+	return secondsWindowLabel(
+		seedanceroute_setting.KivoSeedance25MinSeconds(),
+		seedanceroute_setting.KivoSeedance25MaxSeconds())
+}
+
+// secondsWindowLabel 是两条改派路共用的窗口文案（闭区间语义）。
+func secondsWindowLabel(minSeconds, maxSeconds int) string {
 	switch {
 	case minSeconds > 0 && maxSeconds > 0:
 		return fmt.Sprintf("%d-%d 秒", minSeconds, maxSeconds)
@@ -434,4 +469,153 @@ func kivoSecondsWindowLabel() string {
 	default:
 		return "不限时长"
 	}
+}
+
+// tryKivoFlashRoute 把 kivo 的请求改派到 T3-seedance-2.5-flash（MegaAI）。
+//
+// 返回 true = 已改写并接管这条请求；false = 放弃改派（调用方放行原请求）。
+//
+// 与豆包那一路的契约差异（决定了这里的判定完全不同）：
+//
+//	目标   T3-seedance-2.5-flash：只出 720p、4–30 秒、收参考图/视频/音频，
+//	      素材上限 10 图 / 5 视频 / 5 音频，按次 ¥4.8。
+//	豆包   seedance-2-5：480P/720P/1080P、只收参考图、不带音视频。
+//
+// 因此：
+//   - **收**参考视频/音频（豆包那路要挡，这里不能跟着挡）；
+//   - 素材条数要按 flash 自己的能力表挡（客户传 20 张图时 kivo 原链路能跑，
+//     改派过去必被上游拒单 —— 那等于我们把能跑的请求改坏了）；
+//   - 客户明确要 1080P 时**不改派**（flash 只有 720p，降档是客户看得见的损失）；
+//   - 不做第二跳（flash 本身就是这侧的短档，再跳没有更便宜的落点）。
+func tryKivoFlashRoute(c *gin.Context, body map[string]interface{}, sourceModel string, seconds int) bool {
+	targetModel := seedanceroute_setting.KivoSeedance25FlashTargetModel
+
+	if !seedanceroute_setting.KivoSeedance25FlashSecondsAllowed(seconds) {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：%d 秒不在改派窗口（%s），保持 %s 原链路",
+			"kivo→flash", seconds, kivoFlashSecondsWindowLabel(), sourceModel))
+		return false
+	}
+
+	// 显式 1080P 留在原链路：flash 只有 720p。静默降档比不改派更糟 ——
+	// 客户按 1080P 付了钱（kivo 1080P 档 ¥1.05/秒），拿到的是 720p。
+	originalTier := sourceResolutionTier(body)
+	if originalTier == "1080P" {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：客户要求 1080P（目标只出 720p），保持 %s 原链路",
+			"kivo→flash", sourceModel))
+		return false
+	}
+
+	// 首尾帧：MegaAI 会把 first_frame/last_frame 当参考图收下，语义从
+	// 「首尾帧」变成「参考图」，属于静默错交付（与豆包那路同一口径）。
+	if hasFrameMedia(body) {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：请求带首尾帧，保持 %s 原链路", "kivo→flash", sourceModel))
+		return false
+	}
+
+	// 素材条数：上限与能力表**同源**（megabyai.MaterialLimitsFor），
+	// 不在中间件另抄一份数字 —— 改上限时两处漂了就会「本地放行、上游拒单」。
+	images, _ := collectReferenceImages(body, true)
+	videos, audios := countKivoMediaByKind(body)
+	maxImages, maxVideos, maxAudios := megabyai.MaterialLimitsFor(targetModel)
+	if maxImages > 0 && len(images) > maxImages {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：参考图 %d 张超过目标上限 %d 张，保持 %s 原链路",
+			"kivo→flash", len(images), maxImages, sourceModel))
+		return false
+	}
+	if maxVideos > 0 && videos > maxVideos {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：参考视频 %d 段超过目标上限 %d 段，保持 %s 原链路",
+			"kivo→flash", videos, maxVideos, sourceModel))
+		return false
+	}
+	if maxAudios > 0 && audios > maxAudios {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：参考音频 %d 段超过目标上限 %d 段，保持 %s 原链路",
+			"kivo→flash", audios, maxAudios, sourceModel))
+		return false
+	}
+
+	// 目标模型没有可用渠道 → 不路由（改写后 Distribute 只会用目标模型重选，
+	// 不会退回源渠道，客户会直接撞 503）。
+	if !channelAvailabilityProbe(c, targetModel) {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过 %s 改派：目标 %s 在当前分组没有可用渠道，保持 %s 原链路",
+			"kivo→flash", targetModel, sourceModel))
+		return false
+	}
+
+	// 只换两个字段：model（Distribute 凭它选渠道）与 resolution（flash 只有 720p）。
+	// 素材 / 时长 / 比例原样透传 —— MegaAI 的 adaptor 自己从 CaptureTaskRequestParams
+	// 捕获的那份请求里读 media、duration、ratio，形状本来就是它认的。
+	rewritten := make(map[string]interface{}, len(body)+2)
+	for key, value := range body {
+		rewritten[key] = value
+	}
+	rewritten["model"] = targetModel
+	rewritten["resolution"] = "720p"
+
+	if !applyRewrittenBody(c, rewritten, sourceModel) {
+		return false
+	}
+
+	// 计费按**客户原始档位**（免费升级到 720p 不加价），与豆包那一路同口径。
+	rawResolution, rawSize, rawMetadataResolution := sourceResolutionInputs(body)
+	setRouteBillingContext(c, seconds,
+		youzanwan3.RouteBillingSizeRatioForRequest(
+			sourceModel, rawResolution, rawSize, rawMetadataResolution))
+
+	logger.LogInfo(c, fmt.Sprintf(
+		"条件路由：%s 改派到 %s（MegaAI；仍按 %s 按秒，%d 秒，交付 %s→720p）",
+		sourceModel, targetModel, sourceModel, seconds,
+		resolutionTierLabel(originalTier)))
+	return true
+}
+
+// kivoFlashSecondsWindowLabel 把 flash 那一路的时长窗口渲染成日志里的一句话。
+func kivoFlashSecondsWindowLabel() string {
+	return secondsWindowLabel(
+		seedanceroute_setting.KivoSeedance25FlashMinSeconds(),
+		seedanceroute_setting.KivoSeedance25FlashMaxSeconds())
+}
+
+// resolutionTierLabel 给日志用：客户原始档位（空串 = 未指定）。
+func resolutionTierLabel(tier string) string {
+	if strings.TrimSpace(tier) == "" {
+		return "未指定"
+	}
+	return tier
+}
+
+// countKivoMediaByKind 数出请求里参考视频 / 参考音频的段数。
+//
+// 与 megabyai 的 buildMegabyaiMedia 读同一批字段（顶层 media 数组 +
+// Images/Videos/Audios 与单数形式），只数不搬 —— 改派前的挡板只需要条数。
+// 素材类型别名已在调用方归一（image/video/audio → reference_*）。
+func countKivoMediaByKind(body map[string]interface{}) (videos int, audios int) {
+	var req relaycommon.TaskSubmitReq
+	raw, err := common.Marshal(body)
+	if err != nil || common.Unmarshal(raw, &req) != nil {
+		return 0, 0
+	}
+	for _, item := range req.Media {
+		switch strings.TrimSpace(item.Type) {
+		case "reference_video", "video":
+			videos++
+		case "reference_audio", "audio":
+			audios++
+		}
+	}
+	videos += len(req.Videos)
+	if strings.TrimSpace(req.Video) != "" {
+		videos++
+	}
+	audios += len(req.Audios)
+	if strings.TrimSpace(req.Audio) != "" {
+		audios++
+	}
+	return videos, audios
 }

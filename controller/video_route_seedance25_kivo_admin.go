@@ -35,6 +35,17 @@ type seedance25KivoSwitchRequest struct {
 	// MinSeconds / MaxSeconds 改派时长窗口（秒，闭区间，0 = 该侧不限）。
 	MinSeconds *int `json:"min_seconds"`
 	MaxSeconds *int `json:"max_seconds"`
+
+	// FlashEnabled 是 kivo 的**第二个目标**开关（T3-seedance-2.5-flash）。
+	//
+	// 与 Enabled（豆包 seedance-2-5）**互斥**：打开这一个会自动关掉另一个，
+	// 反向亦然（setting 层的 With 构造函数保证，接口不需要调用方协调）。
+	FlashEnabled *bool `json:"flash_enabled"`
+
+	// FlashMinSeconds / FlashMaxSeconds 是 flash 那一路的时长窗口
+	// （秒，闭区间，0 = 该侧不限）。与 MinSeconds / MaxSeconds 各管一条路。
+	FlashMinSeconds *int `json:"flash_min_seconds"`
+	FlashMaxSeconds *int `json:"flash_max_seconds"`
 }
 
 // SetSeedance25KivoAdmin 切换「kivo → seedance-2-5」改派开关。
@@ -55,7 +66,9 @@ func setSeedance25KivoAdmin(
 		})
 		return
 	}
-	if req.Enabled == nil && req.MaxPerDay == nil && req.MinSeconds == nil && req.MaxSeconds == nil {
+	if req.Enabled == nil && req.MaxPerDay == nil && req.MinSeconds == nil &&
+		req.MaxSeconds == nil && req.FlashEnabled == nil &&
+		req.FlashMinSeconds == nil && req.FlashMaxSeconds == nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"success": false,
 			"message": "enabled is required",
@@ -83,6 +96,20 @@ func setSeedance25KivoAdmin(
 		})
 		return
 	}
+	if req.FlashMinSeconds != nil && *req.FlashMinSeconds < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "flash_min_seconds must not be negative",
+		})
+		return
+	}
+	if req.FlashMaxSeconds != nil && *req.FlashMaxSeconds < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"message": "flash_max_seconds must not be negative",
+		})
+		return
+	}
 
 	policy := seedanceroute_setting.Get()
 	if req.Enabled != nil {
@@ -96,6 +123,9 @@ func setSeedance25KivoAdmin(
 	if req.MaxPerDay != nil {
 		policy = seedanceroute_setting.MergeKivoMaxPerDay(policy, *req.MaxPerDay)
 	}
+	if req.FlashEnabled != nil {
+		policy = seedanceroute_setting.WithKivoSeedance25FlashEnabled(*req.FlashEnabled)
+	}
 	if req.MinSeconds != nil || req.MaxSeconds != nil {
 		merged, ok := seedanceroute_setting.MergeKivoSecondsWindow(
 			policy, req.MinSeconds, req.MaxSeconds)
@@ -103,6 +133,18 @@ func setSeedance25KivoAdmin(
 			c.JSON(http.StatusBadRequest, gin.H{
 				"success": false,
 				"message": "min_seconds must not be greater than max_seconds",
+			})
+			return
+		}
+		policy = merged
+	}
+	if req.FlashMinSeconds != nil || req.FlashMaxSeconds != nil {
+		merged, ok := seedanceroute_setting.MergeKivoFlashWindow(
+			policy, req.FlashMinSeconds, req.FlashMaxSeconds)
+		if !ok {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": "flash_min_seconds must not be greater than flash_max_seconds",
 			})
 			return
 		}
@@ -121,12 +163,15 @@ func setSeedance25KivoAdmin(
 	// 审计记**这次要落库的值**（policy 是合并后的最终结果），不读全局：
 	// 读全局的话落库失败也能记出一条看似成功的审计，追溯时对不上。
 	audit(c, "video_route.seedance25_kivo_switch", map[string]interface{}{
-		"enabled":       policy.Seedance25KivoEnabled,
-		"max_per_day":   policy.Seedance25KivoMaxPerDay,
-		"min_seconds":   policy.Seedance25KivoMinSeconds,
-		"max_seconds":   policy.Seedance25KivoMaxSeconds,
-		"source_models": seedanceroute_setting.KivoSeedance25SourceModels(),
-		"target_model":  seedanceroute_setting.KivoSeedance25TargetModel,
+		"enabled":           policy.Seedance25KivoEnabled,
+		"max_per_day":       policy.Seedance25KivoMaxPerDay,
+		"min_seconds":       policy.Seedance25KivoMinSeconds,
+		"max_seconds":       policy.Seedance25KivoMaxSeconds,
+		"flash_enabled":     policy.Seedance25KivoFlashEnabled,
+		"flash_min_seconds": policy.Seedance25KivoFlashMinSeconds,
+		"flash_max_seconds": policy.Seedance25KivoFlashMaxSeconds,
+		"source_models":     seedanceroute_setting.KivoSeedance25SourceModels(),
+		"target_model":      seedanceroute_setting.KivoSeedance25TargetModel,
 	})
 	common.ApiSuccess(c, doubaoRouteAdminState())
 }
@@ -151,6 +196,10 @@ func appendSeedance25KivoState(state gin.H) {
 	state["seedance25_kivo_quota_exhausted"] = seedanceroute_setting.KivoSeedance25QuotaExhausted(now)
 	state["seedance25_kivo_count_day"] = seedanceroute_setting.KivoSeedance25QuotaDayKey(now)
 	state["seedance25_kivo_min_seconds"] = seedanceroute_setting.KivoSeedance25MinSeconds()
+	state["seedance25_kivo_flash_enabled"] = seedanceroute_setting.IsKivoSeedance25FlashEnabled()
+	state["seedance25_kivo_flash_target_model"] = seedanceroute_setting.KivoSeedance25FlashTargetModel
+	state["seedance25_kivo_flash_min_seconds"] = seedanceroute_setting.KivoSeedance25FlashMinSeconds()
+	state["seedance25_kivo_flash_max_seconds"] = seedanceroute_setting.KivoSeedance25FlashMaxSeconds()
 	state["seedance25_kivo_max_seconds"] = seedanceroute_setting.KivoSeedance25MaxSeconds()
 	// 下一次配额恢复的时刻（卡片上写「明日 02:00 恢复」，与豆包额度同一口径）。
 	state["seedance25_kivo_quota_reset_at"] = seedanceroute_setting.NextBeijingQuotaReset(now)

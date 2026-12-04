@@ -45,6 +45,18 @@ const T3Seedance25Model = "T3-seedance-2.5"
 // 按 ModelPrice 一口价扣费。
 const T3Seedance25FlashModel = "T3-seedance-2.5-flash"
 
+// MaterialLimitsFor 返回某模型的素材上限（0 = 该侧不限）。
+//
+// 存在的唯一原因：路由层要**改派之前**就知道目标收得下几条素材。
+// 改派发生在中间件里（渠道分发之前），那时还走不到本包的校验；
+// 而改派一条素材超限的请求 = 我们放行、上游拒单 —— 客户付了钱却拿不到片。
+// 所以这份上限必须能被中间件读到，且与能力表**同源**（读同一份数据，
+// 不许在中间件里另抄一份数字，否则改上限时两处必然漂）。
+func MaterialLimitsFor(model string) (images, videos, audios int) {
+	caps := capabilityFor(model)
+	return caps.MaxImages, caps.MaxVideos, caps.MaxAudios
+}
+
 // T1Seedance25Model 是同上游（MegaAI，type=64）的另一档 Seedance 2.5 商品（2026-12-02 接入）。
 //
 // 上游目录（/api/pricing）原文：「参考素材按条计费，不额外累加参考视频秒数；文生、图生和混合

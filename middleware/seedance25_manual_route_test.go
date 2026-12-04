@@ -17,6 +17,7 @@ package middleware
 
 import (
 	"bytes"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -725,4 +726,112 @@ func TestKivoSeedance25FullQuotaMarksNothing(t *testing.T) {
 
 	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"], "配额满了必须留在原链路")
 	assert.False(t, rec.kivoRerouted, "没改派就不该打标记")
+}
+
+// ── 第二个目标：T3-seedance-2.5-flash（2026-12-04 用户需求）───────────────
+
+// setKivoFlash 打开 flash 那一路（互斥由 setting 层保证，这里直接落策略）。
+func setKivoFlash(t *testing.T, fields map[string]interface{}) {
+	t.Helper()
+	merged := map[string]interface{}{
+		"seedance25_kivo_enabled":       false,
+		"seedance25_kivo_flash_enabled": true,
+	}
+	for key, value := range fields {
+		merged[key] = value
+	}
+	updateSeedance25Policy(t, merged)
+}
+
+// 打开 flash：模型换成 T3-seedance-2.5-flash，分辨率下发 720p，
+// 计费仍按 kivo（补秒数 + 原始档位倍率）。
+func TestKivoFlashRewritesToFlash(t *testing.T) {
+	setKivoFlash(t, nil)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"seedance-2.5-kivo","prompt":"a cat","duration":10,"ratio":"9:16","resolution":"480p"}`
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
+
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, "T3-seedance-2.5-flash", decoded["model"])
+	assert.Equal(t, "720p", decoded["resolution"], "flash 只出 720p，免费升级")
+	assert.Equal(t, "seedance-2.5-kivo", rec.originModel, "计费原点仍是 kivo")
+	assert.True(t, rec.hasBillingSec, "kivo 是按秒商品，必须补秒数")
+	assert.Equal(t, float64(10), rec.billingSeconds)
+	assert.True(t, rec.hasBillingSize, "必须补分辨率倍率（按客户原始 480P 档）")
+	assert.False(t, rec.suppressTaskRatios, "按秒商品不许屏蔽倍率")
+	assert.False(t, rec.kivoRerouted, "flash 不占豆包那条的每日配额")
+}
+
+// flash 那一路收参考视频（豆包那路要挡）—— 不能跟着挡。
+func TestKivoFlashAllowsReferenceVideo(t *testing.T) {
+	setKivoFlash(t, nil)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"seedance-2.5-kivo","prompt":"a cat","duration":6,` +
+		`"media":[{"type":"reference_video","url":"https://cdn.example.com/a.mp4"}]}`
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, "T3-seedance-2.5-flash", decodeBody(t, rec.body)["model"],
+		"MegaAI 收参考视频，不许照抄豆包那一路的挡板")
+}
+
+// 显式 1080P 留在原链路：flash 只有 720p，静默降档等于客户花 1080P 的钱拿 720p。
+func TestKivoFlashKeepsSourceFor1080p(t *testing.T) {
+	setKivoFlash(t, nil)
+	stubChannelAvailable(t, true)
+
+	body := `{"model":"seedance-2.5-kivo","prompt":"a cat","duration":10,"resolution":"1080p"}`
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"])
+}
+
+// 素材条数超过 flash 上限（10 图 / 5 视频 / 5 音频）时留在原链路：
+// kivo 原链路能跑，改派过去必被上游拒单。
+func TestKivoFlashSkipsTooManyImages(t *testing.T) {
+	setKivoFlash(t, nil)
+	stubChannelAvailable(t, true)
+
+	images := make([]string, 0, 11)
+	for i := 0; i < 11; i++ {
+		images = append(images, fmt.Sprintf(`{"type":"reference_image","url":"https://cdn.example.com/%d.png"}`, i))
+	}
+	body := `{"model":"seedance-2.5-kivo","prompt":"a cat","duration":6,"media":[` +
+		strings.Join(images, ",") + `]}`
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
+
+	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"])
+}
+
+// flash 那一路自己的时长窗口：窗口外留在原链路（与豆包那路的窗口互不影响）。
+func TestKivoFlashHonoursOwnWindow(t *testing.T) {
+	setKivoFlash(t, map[string]interface{}{
+		"seedance25_kivo_flash_min_seconds": 5,
+		"seedance25_kivo_flash_max_seconds": 8,
+		"seedance25_kivo_min_seconds":       1,
+		"seedance25_kivo_max_seconds":       30,
+	})
+	stubChannelAvailable(t, true)
+
+	long := `{"model":"seedance-2.5-kivo","prompt":"a cat","duration":10}`
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", long)
+	assert.Equal(t, "seedance-2.5-kivo", decodeBody(t, rec.body)["model"], "10 秒超出 5–8 窗口")
+
+	ok := `{"model":"seedance-2.5-kivo","prompt":"a cat","duration":6}`
+	rec = runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", ok)
+	assert.Equal(t, "T3-seedance-2.5-flash", decodeBody(t, rec.body)["model"], "6 秒在窗口内")
+}
+
+// 豆包链路被关不影响 flash：两条路互不连坐（运营关豆包往往正是想走 flash）。
+func TestKivoFlashIgnoresDoubaoLinkOff(t *testing.T) {
+	setKivoFlash(t, map[string]interface{}{
+		"doubao_link_off_until": time.Now().Unix() + 3600,
+	})
+	stubChannelAvailable(t, true)
+
+	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", kivoSeedance25Body)
+
+	assert.Equal(t, "T3-seedance-2.5-flash", decodeBody(t, rec.body)["model"],
+		"豆包链路关着时，flash 那一路仍应生效")
 }
