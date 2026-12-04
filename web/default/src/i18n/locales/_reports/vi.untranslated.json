@@ -2,6 +2,7 @@
   "Deadline must be in the future": "Deadline must be in the future",
   "Enter a non-negative integer, or leave it empty for no limit": "Enter a non-negative integer, or leave it empty for no limit",
   "Failed to update routing policy": "Failed to update routing policy",
+  "Link to this section": "Link to this section",
   "Please pick a valid deadline": "Please pick a valid deadline",
   "Requests up to {{seconds}}s route to {{target}}; switch off to keep them on the source chain": "Requests up to {{seconds}}s route to {{target}}; switch off to keep them on the source chain",
   "Requests without reference video/audio route to {{target}}; auto-fallback to {{backup}} when the source chain goes down": "Requests without reference video/audio route to {{target}}; auto-fallback to {{backup}} when the source chain goes down",
