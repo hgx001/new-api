@@ -1208,6 +1208,7 @@
     "Core pricing": "核心定价",
     "Cost": "费用",
     "Cost in USD per request, regardless of tokens used.": "每请求的美元费用，不考虑使用的令牌数。",
+    "Fixed price in CNY per request, regardless of tokens used. Internally converted at the recharge rate (1 USD = ¥{{rate}}).": "按次固定价（人民币），与实际用量无关。内部按充值单价换算（1 美元 = ¥{{rate}}）。",
     "Cost Tracking": "成本跟踪",
     "Count must be between {{min}} and {{max}}": "计数必须介于{{min}}和{{max}}之间",
     "Coze": "Coze",

@@ -49,6 +49,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { combineBillingExpr } from '@/features/pricing/lib/billing-expr'
 import { useMediaQuery } from '@/hooks'
+import { useStatus } from '@/hooks/use-status'
 
 import { safeJsonParse } from '../utils/json-parser'
 import {
@@ -62,6 +63,7 @@ import {
   getSnapshotSignature,
   type ModelRow,
 } from './model-pricing-snapshots'
+import { normalizePriceRate } from './cny-pricing'
 import { buildModelRatioColumns } from './model-ratio-table-columns'
 
 type ModelRatioVisualEditorProps = {
@@ -128,6 +130,10 @@ const ModelRatioVisualEditorComponent = forwardRef<
   ref
 ) {
   const { t } = useTranslation()
+  // 充值单价（options.Price）：表格「Price summary」列把按次/按秒固定价
+  // 从美元等值换算成人民币展示（2026-12-03 用户诉求）。
+  const { status } = useStatus()
+  const priceRate = normalizePriceRate(status?.price)
   const isMobile = useMediaQuery('(max-width: 767px)')
   const [sheetOpen, setSheetOpen] = useState(false)
   const [editorOpen, setEditorOpen] = useState(false)
@@ -424,8 +430,9 @@ const ModelRatioVisualEditorComponent = forwardRef<
         onDelete: handleDelete,
         onEdit: handleEdit,
         t,
+        priceRate,
       }),
-    [handleEdit, handleDelete, t]
+    [handleEdit, handleDelete, t, priceRate]
   )
 
   const { table } = useDataTable({

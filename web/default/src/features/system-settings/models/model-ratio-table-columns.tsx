@@ -43,12 +43,20 @@ type BuildModelRatioColumnsOptions = {
   onDelete: (name: string) => void
   onEdit: (model: ModelRow) => void
   t: (key: string) => string
+  /**
+   * priceRate 充值单价（options.Price）。
+   *
+   * 「Price summary」列显示的是**按次 / 按秒固定价**，内部存美元等值，
+   * 这里按充值单价换算成人民币展示（2026-12-03 用户诉求：后台改价要能直接看人民币）。
+   */
+  priceRate: number
 }
 
 export function buildModelRatioColumns({
   onDelete,
   onEdit,
   t,
+  priceRate,
 }: BuildModelRatioColumnsOptions): ColumnDef<ModelRow>[] {
   return [
     {
@@ -128,7 +136,7 @@ export function buildModelRatioColumns({
       cell: ({ row }) => (
         <div className='flex min-w-0 flex-col gap-1'>
           <span className='truncate font-medium'>
-            {getPriceSummary(row.original, t)}
+            {getPriceSummary(row.original, t, priceRate)}
           </span>
           <span className='text-muted-foreground truncate text-xs'>
             {getPriceDetail(row.original, t)}
@@ -136,8 +144,8 @@ export function buildModelRatioColumns({
         </div>
       ),
       sortingFn: (rowA, rowB) =>
-        getPriceSummary(rowA.original, t).localeCompare(
-          getPriceSummary(rowB.original, t)
+        getPriceSummary(rowA.original, t, priceRate).localeCompare(
+          getPriceSummary(rowB.original, t, priceRate)
         ),
       meta: { label: t('Price summary') },
     },

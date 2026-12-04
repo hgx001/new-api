@@ -1208,6 +1208,7 @@
     "Core pricing": "Giá cốt lõi",
     "Cost": "Chi phí",
     "Cost in USD per request, regardless of tokens used.": "Chi phí bằng USD cho mỗi yêu cầu, bất kể số lượng token được sử dụng.",
+    "Fixed price in CNY per request, regardless of tokens used. Internally converted at the recharge rate (1 USD = ¥{{rate}}).": "Giá cố định mỗi yêu cầu bằng CNY, không phụ thuộc số token đã dùng. Nội bộ quy đổi theo tỷ giá nạp (1 USD = ¥{{rate}}).",
     "Cost Tracking": "Theo dõi chi phí",
     "Count must be between {{min}} and {{max}}": "Số lượng phải nằm trong khoảng từ {{min}} đến {{max}}.",
     "Coze": "Coze",

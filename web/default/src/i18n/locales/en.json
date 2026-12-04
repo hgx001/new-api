@@ -1208,6 +1208,7 @@
     "Core pricing": "Core pricing",
     "Cost": "Cost",
     "Cost in USD per request, regardless of tokens used.": "Cost in USD per request, regardless of tokens used.",
+    "Fixed price in CNY per request, regardless of tokens used. Internally converted at the recharge rate (1 USD = ¥{{rate}}).": "Fixed price in CNY per request, regardless of tokens used. Internally converted at the recharge rate (1 USD = ¥{{rate}}).",
     "Cost Tracking": "Cost Tracking",
     "Count must be between {{min}} and {{max}}": "Count must be between {{min}} and {{max}}",
     "Coze": "Coze",

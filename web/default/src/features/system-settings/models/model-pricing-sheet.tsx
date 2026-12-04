@@ -24,10 +24,13 @@ import {
   useEffect,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
 } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+
+import { useStatus } from '@/hooks/use-status'
 
 import { sideDrawerContentClassName } from '@/components/drawer-layout'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -79,6 +82,7 @@ import {
   type ModelRatioData,
   type PricingMode,
 } from './model-pricing-core'
+import { cnyToUsd, normalizePriceRate, usdToCny } from './cny-pricing'
 import { PriceInput, PriceLane } from './model-pricing-inputs'
 import { formatPricingNumber } from './pricing-format'
 import { TieredPricingEditor } from './tiered-pricing-editor'
@@ -145,6 +149,19 @@ export const ModelPricingEditorPanel = forwardRef<
   ref
 ) {
   const { t } = useTranslation()
+  // 充值单价（options.Price）：人民币输入框与美元等值之间的换算汇率。
+  //
+  // 必须用 Price 而不是展示用的 usd_exchange_rate：客户实付 = 额度消耗 × Price，
+  // 只有同一个 Price 换算，「填 ¥5.00 → 实付 ¥5.00」才严格成立。
+  const { status } = useStatus()
+  const priceRate = normalizePriceRate(status?.price)
+  // 编辑期间锁定一个换算汇率。
+  //
+  // 为什么锁定：status 是异步的（先来 localStorage 兜底、随后被接口刷新），
+  // 如果初值用 7.3 换算、提交时用别的汇率换算回去，用户填的 ¥5.00 会被存成
+  // 另一个汇率的美元值 —— 改价改出 7% 的偏差且没有任何提示。
+  // 锁定后「看到的初值」与「存下去的值」永远出自同一个汇率。
+  const priceRateRef = useRef(priceRate)
   const [pricingMode, setPricingMode] = useState<PricingMode>('per-token')
   const [promptPrice, setPromptPrice] = useState('')
   const [lanePrices, setLanePrices] = useState<Record<LaneKey, string>>({
@@ -173,13 +190,22 @@ export const ModelPricingEditorPanel = forwardRef<
     },
   })
 
+  // 锁定换算汇率（独立 effect，声明在 reset effect 之前）：
+  // status 到达后更新 ref，但**不碰表单** —— 表单初值与提交换算必须用同一个汇率，
+  // 否则用户填的人民币会被存成另一个汇率的美元值。
+  useEffect(() => {
+    priceRateRef.current = priceRate
+  }, [priceRate])
+
   useEffect(() => {
     const nextLaneState = createInitialLaneState(editData)
 
     if (editData) {
       form.reset({
         name: editData.name,
-        price: editData.price || '',
+        // 「按次 / 按秒固定价」按**人民币**显示与输入（2026-12-03 用户诉求）：
+        // 内部存的是美元等值，直接显示 0.0230137 运营没法改价。
+        price: usdToCny(editData.price, priceRateRef.current),
         ratio: editData.ratio || '',
         cacheRatio: editData.cacheRatio || '',
         createCacheRatio: editData.createCacheRatio || '',
@@ -443,7 +469,8 @@ export const ModelPricingEditorPanel = forwardRef<
       const data: ModelRatioData = {
         name: values.name.trim(),
         billingMode: pricingMode,
-        price: values.price || '',
+        // 输入框填的是人民币，这里换算回内部存储的美元等值。
+        price: cnyToUsd(values.price, priceRateRef.current),
         ratio: values.ratio || '',
         cacheRatio: values.cacheRatio || '',
         createCacheRatio: values.createCacheRatio || '',
@@ -609,10 +636,10 @@ export const ModelPricingEditorPanel = forwardRef<
                               <FieldLabel>{t('Fixed price')}</FieldLabel>
                               <FormControl>
                                 <InputGroup>
-                                  <InputGroupAddon>$</InputGroupAddon>
+                                  <InputGroupAddon>¥</InputGroupAddon>
                                   <InputGroupInput
                                     inputMode='decimal'
-                                    placeholder='0.01'
+                                    placeholder='5.00'
                                     {...field}
                                     onChange={(event) => {
                                       const value = event.target.value
@@ -628,7 +655,8 @@ export const ModelPricingEditorPanel = forwardRef<
                               </FormControl>
                               <FieldDescription>
                                 {t(
-                                  'Cost in USD per request, regardless of tokens used.'
+                                  'Fixed price in CNY per request, regardless of tokens used. Internally converted at the recharge rate (1 USD = ¥{{rate}}).',
+                                  { rate: priceRate }
                                 )}
                               </FieldDescription>
                               <FormMessage />

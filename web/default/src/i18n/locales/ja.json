@@ -1208,6 +1208,7 @@
     "Core pricing": "基本料金",
     "Cost": "コスト",
     "Cost in USD per request, regardless of tokens used.": "使用されたトークンに関係なく、リクエストあたりのUSDでのコスト。",
+    "Fixed price in CNY per request, regardless of tokens used. Internally converted at the recharge rate (1 USD = ¥{{rate}}).": "リクエストごとの固定価格（人民元）。使用されたトークン数にかかわらず適用されます。内部では充值レート（1 USD = ¥{{rate}}）で換算されます。",
     "Cost Tracking": "コスト追跡",
     "Count must be between {{min}} and {{max}}": "カウントは{{min}}から{{max}}の間である必要があります",
     "Coze": "Coze",

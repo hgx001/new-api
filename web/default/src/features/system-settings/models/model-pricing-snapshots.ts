@@ -19,6 +19,7 @@ For commercial licensing, please contact support@quantumnous.com
 import { splitBillingExprAndRequestRules } from '@/features/pricing/lib/billing-expr'
 
 import { safeJsonParse } from '../utils/json-parser'
+import { DEFAULT_PRICE_RATE, formatCnyAmount, usdToCny } from './cny-pricing'
 import { formatPricingNumber } from './pricing-format'
 
 export type ModelPricingSnapshotInput = {
@@ -101,13 +102,25 @@ const getExpressionSummary = (
 
 export const getPriceSummary = (
   row: ModelPricingSnapshot,
-  t: (key: string) => string
+  t: (key: string) => string,
+  /**
+   * priceRate 充值单价（options.Price）。
+   *
+   * 「按次 / 按秒固定价」内部存的是**美元等值**，这里按充值单价换算成人民币展示
+   * （2026-12-03 用户诉求：后台改价要能直接看人民币数字）。
+   *
+   * ⚠️ token 类单价（per-token 分支）**保持美元**：那一类是美元语义，
+   *    换算成人民币会让人以为后端也按人民币计费。
+   */
+  priceRate: number = DEFAULT_PRICE_RATE
 ) => {
   if (row.billingMode === 'tiered_expr') {
     return getExpressionSummary(row, t)
   }
   if (row.billingMode === 'per-request') {
-    return row.price ? `$${row.price} / ${t('request')}` : t('Unset price')
+    if (!row.price) return t('Unset price')
+    const cny = usdToCny(row.price, priceRate)
+    return `${formatCnyAmount(cny)} / ${t('request')}`
   }
 
   const inputPrice = ratioToPrice(row.ratio)
