@@ -122,6 +122,33 @@ const (
 	// 实际加价是 ¥0.04 —— 这是老板明确给的对外报价，不要按「+0.07」反推去改它。
 	hkWan3Model = "hk-wan3"
 
+	// wan30PxModel 是有赞在售的 **wan3.0-video-px**（模型广场卡片名
+	// 「WAN3限量（额度每天 9 点刷新）」）。公开名与上游 ID 完全一致。
+	//
+	// 2026-12-05 接入目的：**促销族母本（seedance2.5-特惠）的常驻执行链路
+	// 从 hk-wan3 换成它**——同样 720P / 30 秒，hk-wan3 按秒计成本 ¥6.3，
+	// px 按条只 ¥3.5，省 44%。
+	//
+	// 上游契约（api.youzan666.vip/docs + /api/pricing，2026-12-05 实查）：
+	//   - 时长 **2–30 整数秒**，缺省 5；seconds / duration 同时传必须一致；
+	//   - 分辨率 480p / 720p / 1080p，**缺省 720p**；
+	//   - 画幅 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / **adaptive**，缺省 16:9
+	//     （⚠️ 它认 adaptive，不认 hk-wan3 / mw 那套 auto）；
+	//   - 素材 10 图 / 5 视频 / 5 音频、合计 ≤20；**支持首帧、不支持尾帧**；
+	//     图片 ≤10MiB PNG/JPEG/WebP、视频 ≤50MiB MP4/MOV、音频 ≤15MiB MP3/WAV、
+	//     单任务合计 ≤100MiB；素材必须是公网 HTTPS 443 直链；
+	//   - 成片音轨 `audio` 默认 **true**（与 hk-wan3 默认 false 相反）；
+	//   - 计费 **按条 + 分辨率档**：480P ¥3 / 720P ¥3.5 / 1080P ¥4.5（每次），
+	//     **与时长无关**，参考视频不额外收费。
+	//
+	// ⚠️ 按条计费是它与 hk-wan3 最根本的差别：常驻改派来的请求对客仍按
+	// seedance2.5-特惠 的 ¥0.20/秒 计（见 EstimateBilling 的改派分支），
+	// 所以「时长」必须在计费链上补齐 —— 少记秒数就是按 0 秒卖 30 秒的片。
+	//
+	// ⚠️ 上游额度**每天 9 点刷新**（不是豆包/hk 系的凌晨 2 点）。用完即拒单，
+	// 没有自动恢复逻辑：这条链路是「保可用性」的兜底，成本上限由老板接受。
+	wan30PxModel = "wan3.0-video-px"
+
 	// wan30ProModel 是有赞 2026-11-17 文档里的 wan-3.0-pro（与 wan-3.0 并列的
 	// 独立上游模型，不是 wan3.0-video 的别名）。
 	//
@@ -205,6 +232,8 @@ var ModelList = []string{
 	wan30UpstreamModel,
 	sjWan3PrimeModel,
 	hkWan3Model,
+	// 2026-12-05：WAN3 限量（按条 + 分辨率档），促销族常驻执行链路。
+	wan30PxModel,
 	// 2026-11-20：妙物 Seedance 2.5 Flash，促销族母本的常驻上游。
 	mwSd25FlashModel,
 	// 2026-11-25：MAGI-2（多模态参考，按分辨率按条计费）。
@@ -400,6 +429,55 @@ var hkWan3Ratios = []string{"16:9", "9:16", "1:1", "4:3", "3:4", "auto"}
 
 // hkWan3DefaultRatio 是 hk-wan3 没传画幅时的缺省值（与上游文档一致）。
 const hkWan3DefaultRatio = "16:9"
+
+// ════════════════════════════════════════════════════════════════════════════
+// wan3.0-video-px（2026-12-05 接入，促销族常驻执行链路）
+// ════════════════════════════════════════════════════════════════════════════
+
+// wan30PxResolutions 是 px 在售的三档分辨率（上游 480p / 720p / 1080p）。
+var wan30PxResolutions = []string{"480P", "720P", "1080P"}
+
+// wan30PxDefaultResolution 是没传分辨率时的缺省档（上游文档：默认 720p）。
+const wan30PxDefaultResolution = "720P"
+
+// wan30PxRatios 是 px 支持的成片画幅（文档：16:9 / 9:16 / 1:1 / 4:3 / 3:4 / adaptive）。
+//
+// ⚠️ 它认 **adaptive**，不是 hk-wan3 / mw-sd2.5-flash 那套 "auto"。
+// 不在白名单的写法（auto / 21:9）由 resolveRatio 回退到缺省 16:9，不 400 ——
+// 画幅是「锦上添花」的参数，为它拒单会打断本来能出片的调用。
+var wan30PxRatios = []string{"16:9", "9:16", "1:1", "4:3", "3:4", "adaptive"}
+
+// wan30PxDefaultRatio 是没传画幅时的缺省值（与上游文档一致）。
+const wan30PxDefaultRatio = "16:9"
+
+// wan30PxMinDuration / wan30PxDefaultDuration：上游 2–30 整数秒，缺省 5。
+//
+// ⚠️ 与 hk-wan3 的 4 秒下界不同（px 只接 2 秒起）——这是上游商品本身的差异，
+// 统一到 5 秒会把能跑的单挡掉。按条计费下，秒数不影响我们付上游的钱。
+const (
+	wan30PxMinDuration     = 2
+	wan30PxDefaultDuration = 5
+)
+
+// wan30PxResolutionSizeRatio：px 的**按条**分档倍率（基准档 = 最低价档 480P）。
+//
+// 上游计费式（/api/pricing，2026-12-05 实查）：
+//
+//	u("resolution") == "480P" ? requests * 3
+//	u("resolution") == "720P" ? requests * 3.5
+//	                          : requests * 4.5
+//
+// 即人民币 ¥3 / ¥3.5 / ¥4.5 每一条，与时长无关。
+//
+// ⚠️ px 目前**只做常驻内部链路**（未配 ModelPrice、未上广场）：客户买的是
+// seedance2.5-特惠，按源模型的每秒价结算，这张表只用于「万一将来上架」与
+// 直连请求的 fail-loud 兜底。上架时必须按老板给的售价重配 ModelPrice 与
+// 本表，且同步 youzanwan3_setting 的动态倍率。
+var wan30PxResolutionSizeRatio = map[string]float64{
+	"480P":  1.0,
+	"720P":  3.5 / 3.0,
+	"1080P": 4.5 / 3.0,
+}
 
 // ════════════════════════════════════════════════════════════════════════════
 // MAGI-2（2026-11-25 上架）

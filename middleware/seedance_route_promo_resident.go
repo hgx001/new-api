@@ -63,6 +63,35 @@ var promoResidentSupportedRatios = map[string]bool{
 	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true,
 }
 
+// promoResidentHkWan3Ratios 是 hk-wan3 的画幅白名单（上游认 auto，不认 adaptive）。
+var promoResidentHkWan3Ratios = map[string]bool{
+	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true, "auto": true,
+}
+
+// promoResidentWan3PxRatios 是 wan3.0-video-px 的画幅白名单。
+//
+// ⚠️ px 认 **adaptive**（不是 hk-wan3 / mw 的 auto），且没有 21:9。
+// 把 auto 的请求改派过去会被上游静默回落 16:9 —— 那是替客户改画幅。
+var promoResidentWan3PxRatios = map[string]bool{
+	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true, "adaptive": true,
+}
+
+// promoResidentRatioAllowed 按目标链接各自的白名单判断画幅能否改派。
+//
+// 为什么要按目标分：常驻目标换过四次货（客美 tj / 二春 / hk-wan3 / px），
+// 四家的画幅词表并不一致（auto vs adaptive、有没有 21:9）。用一张通用表
+// 判断会出现「路由层放行、目标链路静默回落」的静默改画幅。
+func promoResidentRatioAllowed(target, normalized string) bool {
+	switch strings.TrimSpace(target) {
+	case seedanceroute_setting.PromoResidentWan3PxModel:
+		return promoResidentWan3PxRatios[normalized]
+	case seedanceroute_setting.Wan3HkModel:
+		return promoResidentHkWan3Ratios[normalized]
+	default:
+		return promoResidentSupportedRatios[normalized]
+	}
+}
+
 // promoResidentDefaultSeconds 源链路未传时长时的缺省（mw-sd2.5-flash 文档 5 秒，
 // 与对外下界同值）。客美 tj 的缺省也是 5 秒，显式写下来才不会随任何一边改而漂。
 const promoResidentDefaultSeconds = 5
@@ -97,7 +126,7 @@ func tryPromoResidentRoute(
 	// 画幅闸门：客美不认 21:9 / auto / adaptive，会静默回落 16:9。
 	if ratio, hasRatio := resolveRequestRatio(body); hasRatio {
 		normalized := normalizeRatioText(ratio)
-		if !promoResidentSupportedRatios[normalized] {
+		if !promoResidentRatioAllowed(target, normalized) {
 			logger.LogInfo(c, fmt.Sprintf(
 				"条件路由跳过常驻改派：画幅 %s 在 %s 的档位表里没有对应项（会回落 16:9），保持源链路",
 				ratio, target))
@@ -115,6 +144,13 @@ func tryPromoResidentRoute(
 	if hasFrameMedia(body) && !promoResidentTargetKeepsFrames(target) {
 		logger.LogInfo(c, fmt.Sprintf(
 			"条件路由跳过常驻改派：请求带首尾帧，目标 %s 不保留首帧/尾帧语义，保持源链路", target))
+		return false
+	}
+	// 只有首帧的目标（wan3.0-video-px）：带尾帧过去会被上游拒单，且客户的
+	// 「结尾画面」诉求整条丢失。留在源链路（mw-sd2.5-flash 首尾帧都收）。
+	if hasLastFrameMedia(body) && !promoResidentTargetKeepsLastFrame(target) {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由跳过常驻改派：请求带尾帧，目标 %s 只支持首帧，保持源链路", target))
 		return false
 	}
 
@@ -203,6 +239,11 @@ func promoResidentTargetMediaError(target string, req relaycommon.TaskSubmitReq)
 		// hk-wan3 在 youzan 渠道（type 63）里，用自己的素材契约：
 		// 图 10 / 视频 5 / 音频 5 / 合计 20，首尾帧与参考素材互斥，只收公网 http(s)。
 		return youzanwan3.ValidateIncomingMedia(req, seedanceroute_setting.Wan3HkModel)
+	case seedanceroute_setting.PromoResidentWan3PxModel:
+		// wan3.0-video-px 与 hk-wan3 同渠道同协议（type 63），但**只收首帧、
+		// 不收尾帧**（见 youzanwan3.validateMedia 的 px 分支）。用目标链路自己的
+		// 校验器判，避免「路由层放行、adaptor 在提交阶段才 400」。
+		return youzanwan3.ValidateIncomingMedia(req, seedanceroute_setting.PromoResidentWan3PxModel)
 	default:
 		return kemeitv.ValidateIncomingMedia(req)
 	}
@@ -221,6 +262,20 @@ func promoResidentTargetKeepsFrames(target string) bool {
 	}
 }
 
+// promoResidentTargetKeepsLastFrame 判断常驻目标是否保留「尾帧」语义。
+//
+// 与 KeepsFrames 分开：wan3.0-video-px **支持首帧、不支持尾帧**（上游文档），
+// 用同一个 bool 表达会二选一地错——说 true 就把尾帧发进一个不认尾帧的上游
+// （建单被拒），说 false 就把只带首帧的请求也挡回源链路（白丢成本优势）。
+func promoResidentTargetKeepsLastFrame(target string) bool {
+	switch strings.TrimSpace(target) {
+	case seedanceroute_setting.PromoResidentWan3PxModel:
+		return false
+	default:
+		return true
+	}
+}
+
 // promoResidentTargetMinSeconds 是各常驻目标自己的时长下限（秒）。
 //
 // 数值与目标 adaptor 的常量对齐：客美 5、hk-wan3 4、二春 2。
@@ -229,6 +284,9 @@ func promoResidentTargetMinSeconds(target string) int {
 	switch strings.TrimSpace(target) {
 	case seedanceroute_setting.Wan3HkModel:
 		return 4
+	case seedanceroute_setting.PromoResidentWan3PxModel:
+		// px 上游 2–30 秒（比 hk-wan3 的 4 秒更宽）。
+		return 2
 	case seedanceroute_setting.Wan3XindaluTargetModel:
 		return 2
 	default:

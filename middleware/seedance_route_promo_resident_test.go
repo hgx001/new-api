@@ -3,10 +3,12 @@ package middleware
 // 促销族常驻改派 + 自营短档（2026-11-23 老板口径）。
 //
 // 本文件锁六件事：
-//  1. 带参考视频的请求**留在常驻**（客美 tj），计费原点仍是 seedance2.5-特惠；
+//  1. 带参考视频的请求**留在常驻**，计费原点仍是 seedance2.5-特惠；
+//     （常驻目标按 source_overrides 配，默认 wan3.0-video-px，2026-12-05）
 //  2. 常驻改派把交付档钉成 720P（源链路对客恒定 720P），并把档位倍率覆盖成
 //     源模型口径（否则客美 1.81 倍会把 ¥0.20/秒 乘成 ¥0.36/秒）；
-//  3. 1080P / 21:9 / 目标无渠道 → 不改派（静默降档、静默改画幅都比「留在原链路」糟）；
+//  3. 1080P / 21:9 / 目标无渠道 / 目标不收尾帧 / 低于目标时长下限 → 不改派
+//     （静默降档、静默改画幅、路由层制造的 400 都比「留在原链路」糟）；
 //  4. >15 秒 → seedance-2-5（规则一 + seconds_trigger_seconds=15）；
 //  5. ≤15 秒 → seedance-2-0-fast；开关打开且 9:16 → 自营档（默认 fast，
 //     可配置切到标准档 sd-seedance-2.0，2026-12-05）；
@@ -123,33 +125,44 @@ func TestPromoResidentSkipsUnsupportedRatio(t *testing.T) {
 	assert.Equal(t, body, rec.body, "客美没有 21:9，改派过去等于替客户钉死画幅")
 }
 
-// TestPromoResidentSkipsBelowTargetMinDuration 客美 2026-11-24 起下限 5 秒：
-// 2–4 秒的请求改派过去会被本地 400，必须留在源链路。
+// TestPromoResidentSkipsBelowTargetMinDuration 目标时长下限闸：低于下限的请求改派过去
+// 会被目标 adaptor 本地 400，必须留在源链路。
+//
+// 默认常驻目标已换成 wan3.0-video-px（下限 2 秒），所以这条闸门必须把目标显式指回
+// hk-wan3（下限 4 秒）才验证得到 —— 换目标时闸门本身不能跟着一起失效。
 func TestPromoResidentSkipsBelowTargetMinDuration(t *testing.T) {
-	// 常驻目标（hk-wan3）下限是 4 秒：2/3 秒改派过去会被本地 400，必须留源链路。
 	for _, seconds := range []string{"2", "3"} {
 		t.Run(seconds, func(t *testing.T) {
-			applyPromoPolicy(t, false, nil)
+			applyPromoPolicy(t, false, map[string]interface{}{
+				"promo_resident_model": seedanceroute_setting.Wan3HkModel,
+			})
 
 			body := `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"` + seconds +
 				`","videos":["https://cdn.example.com/ref.mp4"]}`
 			rec := runRouteFull(t, body)
 
-			assert.Equal(t, body, rec.body, seconds+" 秒低于常驻目标下限，必须留在源链路")
+			assert.Equal(t, body, rec.body, seconds+" 秒低于 hk-wan3 的 4 秒下限，必须留在源链路")
 			assert.Empty(t, rec.originModel)
 		})
 	}
 }
 
-// TestPromoResidentRoutes4SecondsToHkWan3 hk-wan3 下界是 4 秒 —— 4 秒的单要能改派过去。
-// （旧的客美常驻下界是 5 秒，4 秒会被挡回源链路。）
-func TestPromoResidentRoutes4SecondsToHkWan3(t *testing.T) {
-	applyPromoPolicy(t, false, nil)
+// TestPromoResidentRoutesShortDurationToDefaultTarget 默认常驻目标（px）下限 2 秒：
+// 2/3/4 秒的单都能改派过去（换成 px 之前只有 ≥4 秒能改派）。
+func TestPromoResidentRoutesShortDurationToDefaultTarget(t *testing.T) {
+	for _, seconds := range []int{2, 3, 4} {
+		t.Run(fmt.Sprint(seconds), func(t *testing.T) {
+			applyPromoPolicy(t, false, nil)
 
-	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"4","videos":["https://cdn.example.com/ref.mp4"]}`)
+			rec := runRouteFull(t, fmt.Sprintf(`{"model":"seedance2.5-特惠","prompt":"a cat",`+
+				`"seconds":"%d","videos":["https://cdn.example.com/ref.mp4"]}`, seconds))
 
-	assert.Equal(t, seedanceroute_setting.DefaultPromoResidentModel, decodeBody(t, rec.body)["model"])
-	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
+			decoded := decodeBody(t, rec.body)
+			assert.Equal(t, seedanceroute_setting.DefaultPromoResidentModel, decoded["model"])
+			assert.Equal(t, float64(seconds), decoded["duration"], "秒数要显式落成 duration")
+			assert.Equal(t, "seedance2.5-特惠", rec.originModel)
+		})
+	}
 }
 
 // TestPromoResidentSkipsFramesForTargetWithoutFrameSemantics
@@ -170,8 +183,9 @@ func TestPromoResidentSkipsFramesForTargetWithoutFrameSemantics(t *testing.T) {
 	assert.Empty(t, rec.originModel)
 }
 
-// TestPromoResidentRoutesFramesToHkWan3 hk-wan3 原生支持首尾帧 → 带帧的单要能改派过去。
-func TestPromoResidentRoutesFramesToHkWan3(t *testing.T) {
+// TestPromoResidentRoutesFirstFrameToDefaultTarget 默认常驻目标（px）原生支持首帧
+// → 带首帧的单要能改派过去。
+func TestPromoResidentRoutesFirstFrameToDefaultTarget(t *testing.T) {
 	applyPromoPolicy(t, false, nil)
 
 	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",`+
@@ -181,6 +195,21 @@ func TestPromoResidentRoutesFramesToHkWan3(t *testing.T) {
 	require.True(t, rec.hasBillingSize)
 	assert.InDelta(t, 1.0, rec.billingSizeRatio, 1e-9, "计费仍按特惠 720P 倍率")
 	assert.False(t, rec.hasBillingSec, "秒数交给目标 adaptor 算（生成 + 参考视频，与特惠同口径）")
+}
+
+// TestPromoResidentSkipsLastFrameForPxDefault px 只收首帧、**不收尾帧**（上游契约）。
+// 带尾帧的单改派过去会被目标 adaptor 本地 400 —— 必须留在源链路。
+//
+// 换成 px 之前常驻是 hk-wan3（首尾帧都收），这条闸是新目标带来的新增约束。
+func TestPromoResidentSkipsLastFrameForPxDefault(t *testing.T) {
+	applyPromoPolicy(t, false, nil)
+
+	body := `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",` +
+		`"media":[{"type":"last_frame","url":"https://cdn.example.com/l.png"}]}`
+	rec := runRouteFull(t, body)
+
+	assert.Equal(t, body, rec.body, "px 不支持尾帧，带尾帧的单必须留在源链路")
+	assert.Empty(t, rec.originModel)
 }
 
 // TestPromoResidentNoChannelKeepsSource 目标没渠道时不改写（改写后重试不会退回源模型）。

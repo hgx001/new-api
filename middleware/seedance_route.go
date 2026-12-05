@@ -1487,6 +1487,19 @@ func hasFrameMedia(body map[string]interface{}) bool {
 	return false
 }
 
+// hasLastFrameMedia 判断请求是否带尾帧（last_frame）。
+//
+// 与 hasFrameMedia 分开：常驻目标里有「只支持首帧」的（wan3.0-video-px），
+// 闸门必须能只看尾帧——用 hasFrameMedia 会把「只带首帧」的合法请求一起挡掉。
+func hasLastFrameMedia(body map[string]interface{}) bool {
+	for _, item := range collectMediaItems(body) {
+		if strings.TrimSpace(item.Type) == "last_frame" {
+			return true
+		}
+	}
+	return false
+}
+
 // hasRefAudioVideoMedia 判断请求是否带参考视频/音频。
 //
 // 2026-11-15 上游切换后标准版 wan3.0-video 的 media 仅接受 reference_image
