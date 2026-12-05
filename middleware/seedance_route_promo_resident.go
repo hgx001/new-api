@@ -286,7 +286,10 @@ func tryPromoShortOwnRoute(
 		return false
 	}
 
-	target := seedanceroute_setting.DefaultPromoShortOwnModel
+	// 目标档由配置决定（快档 / 标准档，2026-12-05）：两档能力口径一致
+	// （固定 720p / 9:16 / 4–15 秒 / 参考图 ≤9 张），闸门对两档同时成立，
+	// 所以只需换名字，不用另写一套判据。
+	target := seedanceroute_setting.PromoShortOwnTargetModelFor(sourceModel)
 	if !channelAvailabilityProbe(c, target) {
 		logger.LogInfo(c, fmt.Sprintf(
 			"条件路由跳过自营短档：目标 %s 在当前分组下没有可用渠道", target))

@@ -8,7 +8,8 @@ package middleware
 //     源模型口径（否则客美 1.81 倍会把 ¥0.20/秒 乘成 ¥0.36/秒）；
 //  3. 1080P / 21:9 / 目标无渠道 → 不改派（静默降档、静默改画幅都比「留在原链路」糟）；
 //  4. >15 秒 → seedance-2-5（规则一 + seconds_trigger_seconds=15）；
-//  5. ≤15 秒 → seedance-2-0-fast；开关打开且 9:16 → sd-seedance-2.0fast；
+//  5. ≤15 秒 → seedance-2-0-fast；开关打开且 9:16 → 自营档（默认 fast，
+//     可配置切到标准档 sd-seedance-2.0，2026-12-05）；
 //  6. 自营档的边界（非 9:16 / 参考图 >4 张 / 带参考音视频 / 越界时长）→ 回落豆包 Fast。
 
 import (
@@ -17,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -210,6 +212,42 @@ func TestPromoShortOwnRoutes916ToOwn(t *testing.T) {
 	assert.InDelta(t, 10.0, rec.billingSeconds, 1e-9)
 	require.True(t, rec.hasBillingSize)
 	assert.InDelta(t, 1.0, rec.billingSizeRatio, 1e-9)
+}
+
+// TestPromoShortOwnStandardTierTargetsStandard 配置成标准档 → 同一请求改派
+// sd-seedance-2.0（而非 fast 档）。锁住「档位可配」这个 2026-12-05 行为。
+func TestPromoShortOwnStandardTierTargetsStandard(t *testing.T) {
+	applyPromoPolicy(t, true, nil)
+	// 在已启用自营短档的策略上，把目标档切到标准档。
+	require.NoError(t, func() error {
+		encoded, err := common.Marshal(seedanceroute_setting.WithPromoShortOwnModel(
+			constant.Tiktok20Model))
+		if err != nil {
+			return err
+		}
+		return seedanceroute_setting.UpdateFromJSONString(string(encoded))
+	}())
+
+	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16"}`)
+
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, constant.Tiktok20Model, decoded["model"], "切到标准档后目标必须变 sd-seedance-2.0")
+	assert.Equal(t, "9:16", decoded["ratio"], "标准档同样固定 9:16")
+	assert.Equal(t, "720P", decoded["resolution"], "标准档同样固定 720P")
+	assert.Equal(t, "10", decoded["seconds"])
+	assert.Equal(t, "seedance2.5-特惠", rec.originModel, "计费原点仍是源模型")
+}
+
+// TestPromoShortOwnDefaultTierWhenUnset 未配置档位 → 回落快档（升级兼容）。
+func TestPromoShortOwnDefaultTierWhenUnset(t *testing.T) {
+	assert.Equal(t, constant.Tiktok20FastModel, seedanceroute_setting.PromoShortOwnTargetModel(),
+		"未配置 promo_short_own_model 时必须回落 fast 档，与升级前一致")
+
+	// 空串也回落 fast（显式恢复默认）。
+	encoded, err := common.Marshal(seedanceroute_setting.WithPromoShortOwnModel(""))
+	require.NoError(t, err)
+	require.NoError(t, seedanceroute_setting.UpdateFromJSONString(string(encoded)))
+	assert.Equal(t, constant.Tiktok20FastModel, seedanceroute_setting.PromoShortOwnTargetModel())
 }
 
 // TestPromoShortOwnOffFallsToDoubaoFast 开关关着 → 同一个请求走豆包 Fast。

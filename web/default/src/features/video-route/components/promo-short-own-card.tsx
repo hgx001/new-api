@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2, Sparkles } from 'lucide-react'
+import { Check, Loader2, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -27,8 +27,23 @@ import { cn } from '@/lib/utils'
 import {
   getVideoRoutePolicy,
   setPromoShortOwnEnabled,
+  setPromoShortOwnModel,
   type VideoRoutePolicy,
 } from '../api'
+
+/** 自营短档可选的两档（与后端 Tiktok 2.0 族一致，2026-12-05）。 */
+const OWN_TIER_OPTIONS = [
+  {
+    key: 'sd-seedance-2.0fast',
+    labelKey: 'Fast tier',
+    detailKey: 'Faster, lower cost (¥0.10/s)',
+  },
+  {
+    key: 'sd-seedance-2.0',
+    labelKey: 'Standard tier',
+    detailKey: 'Better quality (¥0.22/s)',
+  },
+] as const
 
 type PromoShortOwnCardProps = {
   /** 当前渠道绑定的模型（逗号分隔）。 */
@@ -79,14 +94,16 @@ export function PromoShortOwnCard({ channelModels }: PromoShortOwnCardProps) {
   }, [load])
 
   const targetModel = policy?.promo_short_own_model ?? ''
+  // 显示条件：渠道承载**任一**可选档位即显示，而不是只看当前目标档。
+  // 否则切到标准档后（渠道只挂了 fast 档）卡片会整个消失 —— 运营就再也
+  // 切不回来。两档同属 Tiktok 2.0 族，承载任意一个都说明这张卡与该渠道相关。
   const isRelevant = useMemo(() => {
-    if (!targetModel) return false
-    return channelModels
+    const owned = channelModels
       .split(',')
       .map((model) => model.trim())
       .filter(Boolean)
-      .includes(targetModel)
-  }, [channelModels, targetModel])
+    return OWN_TIER_OPTIONS.some((option) => owned.includes(option.key))
+  }, [channelModels])
 
   const handleToggle = useCallback(
     async (nextOn: boolean) => {
@@ -109,6 +126,27 @@ export function PromoShortOwnCard({ channelModels }: PromoShortOwnCardProps) {
     [t]
   )
 
+  // 切换目标档位（快档 / 标准档）：只改档、不动开关。
+  const handleSelectTier = useCallback(
+    async (nextModel: string, currentModel: string) => {
+      if (nextModel === currentModel || busy) return
+      setBusy(true)
+      try {
+        setPolicy(await setPromoShortOwnModel(nextModel))
+        window.dispatchEvent(new Event('video-route-policy-changed'))
+        toast.success(t('Tier switched'))
+      } catch (error) {
+        toast.error(
+          (error as { response?: { data?: { message?: string } } })?.response
+            ?.data?.message ?? t('Failed to update routing policy')
+        )
+      } finally {
+        setBusy(false)
+      }
+    },
+    [busy, t]
+  )
+
   if (loading || !policy || !isRelevant) {
     return null
   }
@@ -123,13 +161,15 @@ export function PromoShortOwnCard({ channelModels }: PromoShortOwnCardProps) {
     : 'border-slate-500/40 bg-slate-500/[0.05]'
   const toneText = on ? 'text-violet-600' : 'text-slate-600'
   const fullOn = Boolean(policy.promo_short_full_enabled)
+  // 文案里的目标档与选择器同源：targetModel 为空时按后端实际生效的 fast 档显示。
+  const effectiveTarget = targetModel || OWN_TIER_OPTIONS[0].key
   let detail = t(
     'Requests up to {{seconds}}s in {{ratio}} stay on Doubao Fast ({{target}}); turn on to reroute them to {{own}}',
     {
       seconds: policy.short_trigger_seconds,
       ratio,
       target: 'seedance-2-0-fast',
-      own: targetModel,
+      own: effectiveTarget,
     }
   )
   if (on) {
@@ -139,7 +179,7 @@ export function PromoShortOwnCard({ channelModels }: PromoShortOwnCardProps) {
         seconds: policy.short_trigger_seconds,
         ratio,
         images: maxImages,
-        target: targetModel,
+        target: effectiveTarget,
       }
     )
   } else if (fullOn) {
@@ -182,6 +222,79 @@ export function PromoShortOwnCard({ channelModels }: PromoShortOwnCardProps) {
           {busy ? (
             <Loader2 className='text-muted-foreground h-3.5 w-3.5 animate-spin' />
           ) : null}
+        </div>
+      </div>
+
+      {/* 档位二选一（2026-12-05）：快档 sd-seedance-2.0fast ¥0.10/秒 /
+          标准档 sd-seedance-2.0 ¥0.22/秒。两档能力口径一致（固定 720p /
+          9:16 / 4–15 秒 / 参考图 ≤9 张），差别只在价格与画质。
+          只改档、不动开关，所以这个选择器永远可点（开关关着也允许预选）。 */}
+      <div className='mt-3'>
+        <div className='flex items-baseline justify-between gap-2'>
+          <span className='text-muted-foreground text-[11px] font-medium'>
+            {t('Target tier')}
+          </span>
+        </div>
+        <div
+          role='radiogroup'
+          aria-label={t('Target tier')}
+          className='mt-1.5 grid grid-cols-2 gap-2'
+        >
+          {OWN_TIER_OPTIONS.map((option) => {
+            // 旧配置没有 promo_short_own_model 时 target 为空，后端实际走 fast 档，
+            // 前端也要把 fast 显示成选中，否则两档都不亮、看不出当前生效的是哪个。
+            const selected =
+              (targetModel || OWN_TIER_OPTIONS[0].key) === option.key
+            return (
+              <button
+                key={option.key}
+                type='button'
+                role='radio'
+                aria-checked={selected}
+                disabled={busy}
+                onClick={() =>
+                  void handleSelectTier(
+                    option.key,
+                    targetModel || OWN_TIER_OPTIONS[0].key
+                  )
+                }
+                className={cn(
+                  'rounded-md border p-2 text-left transition-colors',
+                  'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
+                  selected
+                    ? 'border-violet-500/50 bg-violet-500/[0.08]'
+                    : 'border-border/60 hover:border-border hover:bg-muted/40',
+                  busy ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                )}
+              >
+                <div className='flex items-start gap-1.5'>
+                  <span
+                    className={cn(
+                      'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+                      selected
+                        ? 'border-violet-600 bg-violet-600 text-white'
+                        : 'border-muted-foreground/40'
+                    )}
+                  >
+                    {selected ? <Check className='h-2.5 w-2.5' /> : null}
+                  </span>
+                  <div className='min-w-0'>
+                    <div
+                      className={cn(
+                        'text-xs leading-tight font-semibold',
+                        selected ? 'text-violet-700' : 'text-foreground'
+                      )}
+                    >
+                      {t(option.labelKey)}
+                    </div>
+                    <div className='text-muted-foreground mt-0.5 text-[10px] leading-snug'>
+                      {t(option.detailKey)}
+                    </div>
+                  </div>
+                </div>
+              </button>
+            )
+          })}
         </div>
       </div>
 

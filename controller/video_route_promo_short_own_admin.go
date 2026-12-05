@@ -19,20 +19,32 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 )
 
-// promoShortOwnSwitchRequest 是「启停自营短档」的请求体。
+// promoShortOwnSwitchRequest 是「启停自营短档 / 切换目标档」的请求体。
 type promoShortOwnSwitchRequest struct {
 	// Enabled 是否启用自营短档。
 	//
 	// 用指针收：缺字段必须与「明确要关」区分开 —— 后者会让 9:16 的短请求
 	// 悄悄回到豆包 Fast（两条链路的成本与出片效果不同），不能靠零值猜。
+	//
+	// 2026-12-05 起可单独传 Model 而不传 Enabled（只切档、不动开关）：
+	// 此时 Enabled 为 nil 是合法输入，由下面的分支区分「只切档」与「什么都没传」。
 	Enabled *bool `json:"enabled"`
+
+	// Model 是目标档位（2026-12-05）：空 = 不改；`sd-seedance-2.0fast` = 快档；
+	// `sd-seedance-2.0` = 标准档。只接受 Tiktok 2.0 族内的名字。
+	//
+	// 用指针收：缺字段（nil）与显式空串必须区分 —— 前者是「没提到这一项」，
+	// 后者是「明确要恢复默认」。
+	Model *string `json:"model"`
 }
 
 // SetPromoShortOwnAdmin 启停促销族的自营短档分支。
@@ -51,12 +63,40 @@ func setPromoShortOwnAdmin(
 		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "invalid request body"})
 		return
 	}
-	if req.Enabled == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "enabled is required"})
+	// 至少要动一样：只传 enabled、只传 model、或两者都传。
+	if req.Enabled == nil && req.Model == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"success": false, "message": "enabled or model is required"})
 		return
 	}
 
-	policy := seedanceroute_setting.WithPromoShortOwnEnabled(*req.Enabled)
+	// 档位先校验再落库：不在 Tiktok 2.0 族里的名字改派过去会被目标 adaptor
+	// 本地 400（客户白等一轮），宁可在这里明确拒绝。
+	if req.Model != nil {
+		model := strings.TrimSpace(*req.Model)
+		if model != "" && !constant.IsTiktokFamily(model) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success": false,
+				"message": "model must be one of " + constant.Tiktok20FastModel + " / " + constant.Tiktok20Model,
+			})
+			return
+		}
+	}
+
+	// 组装策略。两条入口都**基于 current 克隆**（With* 内部 clonePolicy），
+	// 绝不能从零值 Policy{} 起步 —— 那会把其它所有路由配置清空。
+	var policy seedanceroute_setting.Policy
+	switch {
+	case req.Model != nil && req.Enabled != nil:
+		// 同时切档 + 开关：先设档（clone current），再在副本上设开关。
+		policy = seedanceroute_setting.WithPromoShortOwnModel(*req.Model)
+		policy = seedanceroute_setting.ApplyPromoShortOwnEnabled(policy, *req.Enabled)
+	case req.Model != nil:
+		// 只切档，开关状态不变。
+		policy = seedanceroute_setting.WithPromoShortOwnModel(*req.Model)
+	default:
+		// 只改开关（带三选一互斥联动）。
+		policy = seedanceroute_setting.WithPromoShortOwnEnabled(*req.Enabled)
+	}
 	if err := save(policy); err != nil {
 		common.SysLog("update promo short own switch failed: " + err.Error())
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -66,14 +106,23 @@ func setPromoShortOwnAdmin(
 		return
 	}
 
-	audit(c, "video_route.promo_short_own_switch", map[string]interface{}{
-		"enabled": *req.Enabled,
-	})
+	// 审计参数按「本次真的改了什么」记，不能无脑解引用 Enabled ——
+	// 只切档（Enabled=nil）时解引用就是空指针崩溃。
+	auditParams := map[string]interface{}{}
+	if req.Enabled != nil {
+		auditParams["enabled"] = *req.Enabled
+	}
+	if req.Model != nil {
+		auditParams["model"] = seedanceroute_setting.PromoShortOwnTargetModel()
+	}
+	audit(c, "video_route.promo_short_own_switch", auditParams)
 	// 回包带上满血档的状态：两个开关三选一互斥，打开本档会关掉满血档。
 	state := promoShortTiersAdminState()
 	if c != nil {
 		// 可用性只在写入回包里探一次（读快照不带渠道探针，与其它卡片一致）。
-		state["promo_short_own_available"] = failoverChannelProbe(c, seedanceroute_setting.DefaultPromoShortOwnModel)
+		// 探针要用**当前生效的目标档**，不能固定探快档 —— 切到标准档后
+		// 快档可用但标准档不可用，回包会误报「可用」。
+		state["promo_short_own_available"] = failoverChannelProbe(c, seedanceroute_setting.PromoShortOwnTargetModel())
 	}
 	common.ApiSuccess(c, state)
 }
@@ -83,7 +132,7 @@ func setPromoShortOwnAdmin(
 // 字段回答两个问题：开关打开了吗、打开后接哪一段请求。
 func promoShortOwnAdminState() gin.H {
 	enabled := seedanceroute_setting.IsPromoShortOwnEnabled()
-	target := seedanceroute_setting.DefaultPromoShortOwnModel
+	target := seedanceroute_setting.PromoShortOwnTargetModel()
 	ratio := seedanceroute_setting.PromoShortOwnRatio
 
 	note := ""

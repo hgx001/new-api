@@ -518,6 +518,21 @@ type Policy struct {
 	// 解析为零值 false = 不启用，升级当天流量逐字节不变。
 	PromoShortOwnEnabled bool `json:"promo_short_own_enabled,omitempty"`
 
+	// PromoShortOwnModel 是自营短档的目标模型（快档 / 标准档二选一，2026-12-05）。
+	//
+	// 空值 = 默认快档 `sd-seedance-2.0fast`（¥0.10/秒），与加这个字段之前逐字节一致；
+	// 显式 `sd-seedance-2.0` = 标准档（¥0.22/秒，画质优先）。
+	//
+	// 为什么用模型名而不是 bool「是否用标准档」：
+	//   - 与 source_overrides.promo_resident_model 同口径，路由层读一个字段、
+	//     校验器按名字分派，不需要在两处维护一套平行枚举；
+	//   - 将来若再加一档（如只卖整档价的新商品），只写名字即可，不用改结构。
+	//
+	// ⚠️ 两档能力口径一致（固定 720p / 9:16 / 4–15 秒 / 参考图 ≤9 张），
+	// 所以整套闸门对两档同时成立 —— 写入时只需校验名字属于 Tiktok 2.0 族，
+	// 不在族里的一律拒绝（否则改派过去会被 adaptor 本地 400）。
+	PromoShortOwnModel string `json:"promo_short_own_model,omitempty"`
+
 	// PromoShortFullEnabled 是「≤15 秒 → 豆包标准版 seedance-2-0」的开关
 	// （2026-11-25 老板口径）。
 	//

@@ -106,7 +106,7 @@ export type VideoRoutePolicy = {
    * false（默认）= 这类请求走豆包 Fast（seedance-2-0-fast）。
    */
   promo_short_own_enabled?: boolean
-  /** 自营短档的目标模型（sd-seedance-2.0fast）。 */
+  /** 自营短档的目标模型（sd-seedance-2.0fast 快档 / sd-seedance-2.0 标准档）。 */
   promo_short_own_model?: string
   /** 自营短档的触发比例（9:16）；非该比例不走自营档。 */
   promo_short_own_ratio?: string
@@ -579,6 +579,22 @@ export async function setPromoShortOwnEnabled(
 ): Promise<VideoRoutePolicy> {
   const res = await api.post('/api/video-route/policy/promo-short-own', {
     enabled,
+  })
+  return res.data.data
+}
+
+/**
+ * 切换自营短档的目标档位（2026-12-05）：快档 sd-seedance-2.0fast（¥0.10/秒）
+ * 或标准档 sd-seedance-2.0（¥0.22/秒，画质优先）。
+ *
+ * 只改档、不动开关：打开状态维持原样，关闭状态切完档下次打开即生效。
+ * 两档能力口径一致（固定 720p / 9:16 / 4–15 秒 / 参考图 ≤9 张）。
+ */
+export async function setPromoShortOwnModel(
+  model: string
+): Promise<VideoRoutePolicy> {
+  const res = await api.post('/api/video-route/policy/promo-short-own', {
+    model,
   })
   return res.data.data
 }

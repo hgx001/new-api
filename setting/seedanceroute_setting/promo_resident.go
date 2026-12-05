@@ -109,6 +109,41 @@ func PromoResidentModelFor(sourceModel string) string {
 	return trimModelName(override.PromoResidentModel)
 }
 
+// PromoShortOwnTargetModel 返回自营短档当前的目标模型。
+//
+// 空值 / 未知名字一律回落快档 `sd-seedance-2.0fast` —— 与加配置字段之前
+// 完全一致（升级当天不会被旧 JSON 带偏）。名字合法性在写入入口校验，
+// 读侧不再二次纠错，避免「配置写错但请求静默改了另一档」。
+func PromoShortOwnTargetModel() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	if model := trimModelName(current.PromoShortOwnModel); model != "" {
+		return model
+	}
+	return DefaultPromoShortOwnModel
+}
+
+// PromoShortOwnTargetModelFor 判断该源模型的短档实际目标（预留按源模型覆盖）。
+//
+// 当前只有全局一档；按源模型覆盖要等真实需求出现再做，先给同一口径的入口，
+// 避免路由层将来直接读 current 字段而绕过默认回落。
+func PromoShortOwnTargetModelFor(_ string) string {
+	return PromoShortOwnTargetModel()
+}
+
+// WithPromoShortOwnModel 返回「把自营短档目标设成 model」的策略副本（不落库）。
+//
+// 空串 = 恢复默认快档。打开自营短档时一并落目标，避免「先开开关（仍走 fast）
+// 再改档」中间那一瞬的路由抖动。
+func WithPromoShortOwnModel(model string) Policy {
+	mu.RLock()
+	out := clonePolicy(current)
+	mu.RUnlock()
+	out.PromoShortOwnModel = trimModelName(model)
+	out.UpdatedAt = nowUnix()
+	return out
+}
+
 // PromoShortOwnEnabled 判断「≤阈值 且 9:16 → 自营 sd- 档」这条分支是否启用。
 func PromoShortOwnEnabled() bool {
 	mu.RLock()
