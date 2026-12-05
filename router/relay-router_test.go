@@ -28,6 +28,14 @@ func TestQuotaQueryRouteRegistersWithoutConflict(t *testing.T) {
 	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/v1/dashboard/billing/quota", nil))
 	assert.Equal(t, http.StatusUnauthorized, recorder.Code)
 
+	// ?key= 不再被当作凭据（2026-12-05 移除，避免明文 key 进 access_log）。
+	// 修复前这里会拿 query 里的 key 去查库，返回 500（测试环境无 DB）；
+	// 修复后 query 被忽略、按「未提供 key」处理，稳定返回 401。
+	queryKeyRecorder := httptest.NewRecorder()
+	engine.ServeHTTP(queryKeyRecorder,
+		httptest.NewRequest(http.MethodGet, "/v1/models?key=sk-probe-not-a-real-key", nil))
+	assert.Equal(t, http.StatusUnauthorized, queryKeyRecorder.Code)
+
 	// 同前缀的既有路由未被新注册破坏
 	usageRecorder := httptest.NewRecorder()
 	engine.ServeHTTP(usageRecorder, httptest.NewRequest(http.MethodGet, "/v1/dashboard/billing/usage", nil))

@@ -297,6 +297,13 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 	}
 }
 
+// geminiAPIKey 返回 Gemini 原生协议要用的 key，只认 x-goog-api-key header。
+//
+// 刻意不支持 ?key=：query 会进 nginx access_log，等于把明文 key 写进磁盘。
+func geminiAPIKey(c *gin.Context) string {
+	return strings.TrimSpace(c.GetHeader("x-goog-api-key"))
+}
+
 func TokenAuth() func(c *gin.Context) {
 	return func(c *gin.Context) {
 		// 先检测是否为ws
@@ -321,18 +328,18 @@ func TokenAuth() func(c *gin.Context) {
 				c.Request.Header.Set("Authorization", "Bearer "+anthropicKey)
 			}
 		}
-		// gemini api 从query中获取key
+		// gemini api 只从 x-goog-api-key header 取 key。
+		//
+		// 历史上还支持 ?key=sk-xxx，但那会把明文 key 写进 nginx 的 access_log
+		// （combined 格式记录完整 $request，含 query），日志一旦被打包外发就等于
+		// 交出 key。2026-12-05 生产证实有外部 IP 拿 ?key=/?token= 逐个试泄露的
+		// key，故移除该入口；标准 Gemini SDK 走的就是 header，不受影响。
 		if strings.HasPrefix(c.Request.URL.Path, "/v1beta/models") ||
 			strings.HasPrefix(c.Request.URL.Path, "/v1beta/openai/models") ||
 			strings.HasPrefix(c.Request.URL.Path, "/v1/models/") {
-			skKey := c.Query("key")
-			if skKey != "" {
-				c.Request.Header.Set("Authorization", "Bearer "+skKey)
-			}
-			// 从x-goog-api-key header中获取key
-			xGoogKey := c.Request.Header.Get("x-goog-api-key")
-			if xGoogKey != "" {
-				c.Request.Header.Set("Authorization", "Bearer "+xGoogKey)
+			googKey := geminiAPIKey(c)
+			if googKey != "" {
+				c.Request.Header.Set("Authorization", "Bearer "+googKey)
 			}
 		}
 		key := c.Request.Header.Get("Authorization")
