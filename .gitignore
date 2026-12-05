@@ -77,3 +77,7 @@ scripts/prod-set-tencent-mps-20261029.sql
 .deploy-*.log
 *.mp4
 *.xlsx
+
+# 生产排查导出的计费/订单明细 CSV：数据快照，留在本机（2026-12-05）
+kemeitv-orders-*.csv
+kemeitv-failures-*.csv
