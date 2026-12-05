@@ -247,6 +247,33 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   `isAllowedPricingModel` 与前端 `isPerSecondModel` 同时放行，否则要么不显示、
   要么把 ¥/秒 挂成「/次」。
 
+## 有赞 wan3.0-video-px：按条计费，促销族常驻新目标（2026-12-05）
+
+公开名 == 上游 ID `wan3.0-video-px`，上游卡片名「WAN3限量（额度每天 9 点刷新）」。
+
+- **按条 + 分辨率档计价**：480P ¥3 / 720P ¥3.5 / 1080P ¥4.5 **每条，与时长无关**，
+  参考视频不额外收费。上游 `/api/pricing` 的计费式就是
+  `requests*3 / *3.5 / *4.5`（2026-12-05 实查）。
+- 请求体与 hk-wan3 同形：`seconds` + `resolution`(**小写**) + `ratio` + `media`；
+  时长 **2–30 整数秒**（缺省 5）、画幅 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / **adaptive**
+  （认 adaptive，**不认** hk-wan3 那套 `auto`）；素材 10 图 / 5 视频 / 5 音频（合计 ≤20）；
+  **支持首帧、不支持尾帧**；`audio` 上游默认 **true**（与 hk-wan3 相反，仍显式下发）。
+- **用途：只做促销族母本 `seedance2.5-特惠` 的常驻执行链路**（原 hk-wan3）。
+  对客仍按源模型 ¥0.20/秒 结算，所以 `EstimateBilling` 在「路由改派」时回源模型
+  口径补 `seconds`；直连（无 `RouteOriginModel`）只报 size 倍率，**不乘秒数**。
+- 未配 `ModelPrice`（不上架/不单卖）：`ListModels` 会按 `HasModelBillingConfig`
+  过滤，普通客户看不到；直接调用在价格阶段 400。⚠️ 只有 `admin`（id 28，
+  `accept_unset_model_ratio_model=true`）能看到它 —— 别用 144 号令牌直连 px
+  做测试，那会按 37.5 倍率的 token 口径计费，等于白拿。
+- 常驻改派的配套闸门（换目标必须一起换）：画幅具体比例白名单 + **档位名白名单**
+  （`auto` 请求必须留在源链路，否则会被 px 回落成 16:9）、尾帧闸（px 不收尾帧）、
+  时长下限 2 秒（`promoResidentTargetMinSeconds`）。
+- **额度每天 9 点刷新**（不是豆包/hk 系的凌晨 2 点），用完即拒单、无自动恢复：
+  它是保可用性的兜底链路，成本上限由老板接受（17.5 秒以下的长单会亏，用户
+  2026-12-05 明确「不设盈亏下限，全部改派」）。
+- 上架/切常驻台账：`scripts/prod-wan3px-resident-20261205.sql`（双机各跑一次，
+  幂等；含 `channels.models` / `abilities` / `Seedance25TeHuiRoute30s.promo_resident_model`）。
+
 ## 有赞 seedance-2.5-kivo：SD2.5 按秒稳定线路（2026-11-30）
 
 公开名 == 上游 ID `seedance-2.5-kivo`（上游卡片名「SD2.5特价渠道」）。
