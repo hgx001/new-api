@@ -68,12 +68,14 @@ var promoResidentHkWan3Ratios = map[string]bool{
 	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true, "auto": true,
 }
 
-// promoResidentWan3PxRatios 是 wan3.0-video-px 的画幅白名单。
+// promoResidentWan3PxRatios 是 wan3.0-video-px 的具体比例白名单。
 //
 // ⚠️ px 认 **adaptive**（不是 hk-wan3 / mw 的 auto），且没有 21:9。
-// 把 auto 的请求改派过去会被上游静默回落 16:9 —— 那是替客户改画幅。
+// adaptive 是「档位名」不是具体比例，normalizeRatioText 会给空串，
+// 所以它不在本表里判定 —— 由 promoResidentSlotRatioAllowed 单独放行，
+// 写在这里反而是一行永远走不到的代码。
 var promoResidentWan3PxRatios = map[string]bool{
-	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true, "adaptive": true,
+	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true,
 }
 
 // promoResidentRatioAllowed 按目标链接各自的白名单判断画幅能否改派。
@@ -91,6 +93,56 @@ func promoResidentRatioAllowed(target, normalized string) bool {
 		return promoResidentSupportedRatios[normalized]
 	}
 }
+
+// promoResidentSlotRatioName 取出请求里的「档位名」画幅（auto / adaptive）。
+//
+// 为什么单独判：normalizeRatioText **故意**不认这两个词（它们不是具体比例，
+// 返回空串），于是画幅闸对它们整条跳过 —— 改派到不认这个词的目标，目标
+// adaptor 会静默回落 16:9，客户拿到的是被替掉的画幅。换成 px 之前常驻是
+// hk-wan3（认 auto），所以这条闸是换目标才暴露出来的。
+func promoResidentSlotRatioName(body map[string]interface{}) (string, bool) {
+	raws := make([]string, 0, 4)
+	if metadata, ok := body["metadata"].(map[string]interface{}); ok {
+		for _, key := range []string{"ratio", "aspect_ratio"} {
+			if value, ok := metadata[key].(string); ok {
+				raws = append(raws, value)
+			}
+		}
+	}
+	for _, key := range []string{"ratio", "aspect_ratio"} {
+		if value, ok := body[key].(string); ok {
+			raws = append(raws, value)
+		}
+	}
+	for _, raw := range raws {
+		name := strings.ToLower(strings.TrimSpace(raw))
+		if name == "auto" || name == "adaptive" {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// promoResidentTargetSlotRatios 返回目标链路认的**档位名**画幅。
+//
+// px 只认 adaptive；hk-wan3 只认 auto；其余目标（客美 / 二春 / mw）用空集 ——
+// 说不清就留在源链路，宁可少改派一次，也不替客户钉死画幅。
+func promoResidentTargetSlotRatios(target string) map[string]bool {
+	switch strings.TrimSpace(target) {
+	case seedanceroute_setting.PromoResidentWan3PxModel:
+		return promoResidentWan3PxSlots
+	case seedanceroute_setting.Wan3HkModel:
+		return promoResidentHkWan3Slots
+	default:
+		return nil
+	}
+}
+
+var (
+	// promoResidentWan3PxSlots / promoResidentHkWan3Slots 见 promoResidentTargetSlotRatios。
+	promoResidentWan3PxSlots = map[string]bool{"adaptive": true}
+	promoResidentHkWan3Slots = map[string]bool{"auto": true}
+)
 
 // promoResidentDefaultSeconds 源链路未传时长时的缺省（mw-sd2.5-flash 文档 5 秒，
 // 与对外下界同值）。客美 tj 的缺省也是 5 秒，显式写下来才不会随任何一边改而漂。
@@ -130,6 +182,18 @@ func tryPromoResidentRoute(
 			logger.LogInfo(c, fmt.Sprintf(
 				"条件路由跳过常驻改派：画幅 %s 在 %s 的档位表里没有对应项（会回落 16:9），保持源链路",
 				ratio, target))
+			return false
+		}
+	}
+	// 画幅闸（档位名）：auto / adaptive 不是具体比例，resolveRequestRatio 直接
+	// 判成「没传画幅」，上面那道闸整条跳过 —— 必须单独判一次。
+	// 目标不认这个词（px 不认 auto，hk-wan3 不认 adaptive），改派过去就会被目标
+	// adaptor 静默回落 16:9；此时把请求原样留给源链路才不改变客户画幅。
+	if slotRatio, isSlotRatio := promoResidentSlotRatioName(body); isSlotRatio {
+		if !promoResidentTargetSlotRatios(target)[slotRatio] {
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由跳过常驻改派：画幅 %s 不是 %s 认的档位名（会回落 16:9），保持源链路",
+				slotRatio, target))
 			return false
 		}
 	}

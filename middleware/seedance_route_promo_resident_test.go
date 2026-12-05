@@ -125,6 +125,36 @@ func TestPromoResidentSkipsUnsupportedRatio(t *testing.T) {
 	assert.Equal(t, body, rec.body, "客美没有 21:9，改派过去等于替客户钉死画幅")
 }
 
+// TestPromoResidentSkipsAutoRatioForPxDefault auto 是档位名、不是比例：
+// normalizeRatioText 判不出它，第一道画幅闸会整条跳过，必须靠档位名闸挡住。
+//
+// px 不认 auto（认 adaptive），改派过去 px adaptor 会静默回落 16:9 ——
+// 客户要「跟参考素材自动匹配」却拿到 16:9，属于替客户钉死画幅。
+func TestPromoResidentSkipsAutoRatioForPxDefault(t *testing.T) {
+	applyPromoPolicy(t, false, nil)
+
+	body := `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"auto",` +
+		`"videos":["https://cdn.example.com/ref.mp4"]}`
+	rec := runRouteFull(t, body)
+
+	assert.Equal(t, body, rec.body, "目标不认 auto 时必须留在源链路")
+	assert.Empty(t, rec.originModel)
+}
+
+// TestPromoResidentKeepsAdaptiveRatioForPxDefault adaptive 是 px 认的档位名，
+// 改派后必须原样保留（不能被归一成 16:9）。
+func TestPromoResidentKeepsAdaptiveRatioForPxDefault(t *testing.T) {
+	applyPromoPolicy(t, false, nil)
+
+	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",`+
+		`"ratio":"adaptive","videos":["https://cdn.example.com/ref.mp4"]}`)
+
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.DefaultPromoResidentModel, decoded["model"])
+	assert.Equal(t, "adaptive", decoded["ratio"], "adaptive 是 px 认的档位名，必须原样保留")
+	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
+}
+
 // TestPromoResidentSkipsBelowTargetMinDuration 目标时长下限闸：低于下限的请求改派过去
 // 会被目标 adaptor 本地 400，必须留在源链路。
 //
