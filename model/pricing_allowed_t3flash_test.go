@@ -18,10 +18,15 @@ func TestIsAllowedPricingModelT3Seedance25Flash(t *testing.T) {
 	}{
 		{"T3-seedance-2.5", true},
 		{"T3-seedance-2.5-flash", true},
+		// 2026-12-05 改名后的对外壳，广场必须可见（客户点进来买的就是这个名字）
+		{"T3-seedance-2.5-特惠", true},
 		// 未定价 / 未上架的同族名字，必须继续挡在广场之外
 		{"T3-seedance-2.5-720p", false},
 		{"T3-seedance-2.5-flash-720p", false},
 		{"T3-seedance-2.5-flash-ultra", false},
+		// 只是名字相近的其它档，不能因为「特惠」二字被误放行
+		{"T3-seedance-2.5-特惠-720p", false},
+		{"T3-seedance-2.5-特惠版", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

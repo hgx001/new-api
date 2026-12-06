@@ -38,9 +38,10 @@ func TestT3Capabilities(t *testing.T) {
 		"未指定分辨率时必须显式下发 720p（不能落回 wan-3.0 的 480p）")
 	assert.Empty(t, caps.SizeRatios,
 		"只有一档、没有档位差价：不得配 SizeRatios（否则按次价被乘倍率）")
-	assert.Equal(t, 30, caps.MaxImages)
-	assert.Equal(t, 10, caps.MaxVideos)
-	assert.Equal(t, 10, caps.MaxAudios)
+	assert.Equal(t, 10, caps.MaxImages,
+		"2026-12-05 起旧名执行 flash：素材上限必须与 flash 一致（10/5/5）")
+	assert.Equal(t, 5, caps.MaxVideos)
+	assert.Equal(t, 5, caps.MaxAudios)
 	assert.Equal(t, 4, caps.MinSeconds)
 	assert.Equal(t, 30, caps.MaxSeconds)
 }
@@ -111,7 +112,12 @@ func TestT3DurationRange(t *testing.T) {
 	assert.Nil(t, duration, "没给时长就不下发，让上游用它自己的默认值")
 }
 
-// 素材上限 30/10/10：30 张图、10 个视频、10 段音频全部通过；超一个就拒。
+// 素材上限 10/5/5：旧名 T3-seedance-2.5 自 2026-12-05 起执行 flash，
+// 上限必须与 flash 一致（10 图 / 5 视频 / 5 音频）；超一个就拒。
+//
+// ⚠️ 历史：2026-12-05 之前这里是 30/10/10（母本口径）。母本 12-03 起上游 409，
+// 三个对外名统一落 flash，上限随执行侧一起收窄 —— 只改映射不改上限会让
+// 客户传 11 张图时我们放行、上游拒单。
 func TestT3MediaLimits(t *testing.T) {
 	caps := capabilityFor(T3Seedance25Model)
 
@@ -126,22 +132,29 @@ func TestT3MediaLimits(t *testing.T) {
 		return relaycommon.TaskSubmitReq{Media: items}
 	}
 
-	images, videos, audios, err := buildMegabyaiMedia(build(30, "img"), caps)
-	require.NoError(t, err, "30 张参考图是 T3 的上限，必须通过")
-	assert.Len(t, images, 30)
+	images, videos, audios, err := buildMegabyaiMedia(build(10, "img"), caps)
+	require.NoError(t, err, "10 张参考图是 flash 的上限，必须通过")
+	assert.Len(t, images, 10)
 	assert.Empty(t, videos)
 	assert.Empty(t, audios)
 
-	_, _, _, err = buildMegabyaiMedia(build(31, "img"), caps)
-	require.Error(t, err, "31 张参考图超出 T3 上限，必须 400")
-	assert.Contains(t, err.Error(), "30")
+	_, _, _, err = buildMegabyaiMedia(build(11, "img"), caps)
+	require.Error(t, err, "11 张参考图超出 flash 上限，必须 400")
+	assert.Contains(t, err.Error(), "10")
 
-	_, videosOut, _, err := buildMegabyaiMedia(build(10, "vid"), caps)
-	require.NoError(t, err, "10 个参考视频是 T3 的上限")
-	assert.Len(t, videosOut, 10)
+	_, videosOut, _, err := buildMegabyaiMedia(build(5, "vid"), caps)
+	require.NoError(t, err, "5 个参考视频是 flash 的上限")
+	assert.Len(t, videosOut, 5)
 
-	_, _, _, err = buildMegabyaiMedia(build(11, "vid"), caps)
-	require.Error(t, err, "11 个参考视频超出 T3 上限，必须 400")
+	_, _, _, err = buildMegabyaiMedia(build(6, "vid"), caps)
+	require.Error(t, err, "6 个参考视频超出 flash 上限，必须 400")
+
+	_, _, audiosOut, err := buildMegabyaiMedia(build(5, "aud"), caps)
+	require.NoError(t, err, "5 段参考音频是 flash 的上限")
+	assert.Len(t, audiosOut, 5)
+
+	_, _, _, err = buildMegabyaiMedia(build(6, "aud"), caps)
+	require.Error(t, err, "6 段参考音频超出 flash 上限，必须 400")
 }
 
 // 同样是 11 张图，wan-3.0 必须拒（旧上限 10）—— 证明上限是按模型区分的，

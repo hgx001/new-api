@@ -493,6 +493,14 @@ func isAllowedPricingModel(name string) bool {
 	if name == "T3-seedance-2.5-flash" {
 		return true
 	}
+	// T3-seedance-2.5-特惠（2026-12-05 用户改名）：对外「特惠」壳，实际执行落到
+	// T3-seedance-2.5-flash，同价 ¥4.8/次、同能力（720p、4–30 秒、10/5/5 素材）。
+	//
+	// ⚠️ 精确匹配：站内还有 T3-seedance-2.5 / T3-seedance-2.5-flash，
+	// 以及上游未定价的 T3-seedance-2.5-720p 等变体，前缀匹配会误带入广场。
+	if name == "T3-seedance-2.5-特惠" {
+		return true
+	}
 	// T1-seedance-2.5-720（MegaAI，2026-12-02 接入）：
 	// 与 T3-seedance-2.5 同一个上游、同一套任务接口，但**是另一个商品**（价格不同，不是别名）：
 	// 只出 720p、4–30 秒、30图/10视/10音，按次一口价对外 ¥4.5/次

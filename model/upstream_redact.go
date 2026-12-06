@@ -285,6 +285,24 @@ func redactUpstreamFlashWord(text string, modelName string) string {
 	return redundantSpacesPattern.ReplaceAllString(text, " ")
 }
 
+// RedactUserLogFlash 把客户可见日志里的档位名 flash **一律**摘掉，不豁免任何模型。
+//
+// 与 RedactUpstreamText 内部那次 flash 过滤的区别：那里客户买的模型名本身含
+// flash（Seedream 5.0 Flash / cp-seedance-2.5flash）时原样保留，因为那是**即时
+// 接口文案** —— 客户看到自己刚买的名字被改，会以为系统偷偷换了模型。
+//
+// 日志出口的判据不同（2026-12-05 老板口径）：日志是事后的、可导出可截图的记录，
+// 只要出现 flash 就等于把「对外名 A、实际跑 flash」这条内部链路写死了。所以日志
+// 里不保留任何 flash 字样，哪怕客户买的就是 flash 档 —— 模型列本身仍显示完整
+// 模型名，定位不受影响。
+func RedactUserLogFlash(text string) string {
+	if text == "" {
+		return text
+	}
+	// modelName 传空串即「客户买的不是 flash 档」，走无条件摘除分支。
+	return redactUpstreamFlashWord(text, "")
+}
+
 // redactUpstreamTierWord 把上游档位名 prime 从对客文案里摘掉。
 // 只在别名模型分支调用，调用顺序见 upstreamTierWordPatterns 的注释。
 func redactUpstreamTierWord(text string) string {

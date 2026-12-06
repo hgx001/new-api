@@ -55,11 +55,17 @@ func TestT3FlashBillingCategory(t *testing.T) {
 		"对外名与上游名一致，兜底表不能把它映射成母本 T3（那是另一个商品）")
 }
 
-// 与母本同价但不能互为别名：上游是两个独立商品名。
+// 与母本同价、上游曾是两个独立商品名；2026-12-05 起母本 409 长期不可用，
+// 旧名也改成落 flash —— **对客仍是两个名字**（独立卡片/定价/权重），
+// 但执行侧统一到唯一可用商品。
 func TestT3FlashIsDistinctFromT3(t *testing.T) {
-	require.NotEqual(t, T3Seedance25FlashModel, T3Seedance25Model)
-	require.NotEqual(t, megabyaiUpstreamModels[T3Seedance25FlashModel],
-		megabyaiUpstreamModels[T3Seedance25Model])
+	require.NotEqual(t, T3Seedance25FlashModel, T3Seedance25Model,
+		"对外仍是两个名字，不能合并成一个")
+
+	require.Equal(t, T3Seedance25FlashModel, megabyaiUpstreamModels[T3Seedance25FlashModel],
+		"flash 对外名即上游名")
+	require.Equal(t, T3Seedance25FlashModel, megabyaiUpstreamModels[T3Seedance25Model],
+		"旧名自 2026-12-05 起也落 flash（母本 409）；母本恢复时两处成对改回")
 
 	listed := map[string]bool{}
 	for _, model := range (&TaskAdaptor{}).GetModelList() {

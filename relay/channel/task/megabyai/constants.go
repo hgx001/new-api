@@ -28,6 +28,11 @@ const ChannelName = "MegaAI"
 //
 // 因为没有档位差价：T3 **不在** megabyaiResolutionTierModels 里，
 // EstimateBilling 返回 nil，按 ModelPrice 的一口价扣费。
+//
+// ⚠️ 2026-12-05 变更：母本自 12-03 起上游持续 409「模型维护中」，旧名保留路由也
+// 出不了片。用户要求「旧名 / 新名 T3-seedance-2.5-特惠 / flash 三个名字都可用」，
+// 所以旧名现在**也映射到 flash**（见 megabyaiUpstreamModels），素材上限随之
+// 收窄到 10/5/5。对客价格不变（¥4.8/次）。
 const T3Seedance25Model = "T3-seedance-2.5"
 
 // T3Seedance25FlashModel 是 T3-seedance-2.5 的 flash 档（2026-12-04 接入，同一上游 MegaAI）。
@@ -44,6 +49,22 @@ const T3Seedance25Model = "T3-seedance-2.5"
 // 只有 720p 一档、没有档位差价 → 不进分辨率档集合、EstimateBilling 返回 nil，
 // 按 ModelPrice 一口价扣费。
 const T3Seedance25FlashModel = "T3-seedance-2.5-flash"
+
+// T3Seedance25TehuiModel 是对外「特惠」壳（2026-12-05 用户改名）：
+// 客户看到的名字是 T3-seedance-2.5-特惠，实际执行落到 **T3-seedance-2.5-flash**。
+//
+// 为什么不是简单把母本改个名：母本 T3-seedance-2.5 自 12-03 起上游一直 409
+// 「模型维护中」，而 flash 是同期可用、同价（上游 ¥3.8/次）的档。所以对客名换成
+// 特惠，货源换到 flash，客户账单不变（对外 ¥4.8/次）。
+//
+// ⚠️ 三个名字都对外可调（T3-seedance-2.5 / T3-seedance-2.5-特惠 / T3-seedance-2.5-flash），
+// 新名与 flash 名落到同一个上游档；映射见 megabyaiUpstreamModels。
+// ⚠️ 能力边界必须跟 flash 一致（10 图 / 5 视频 / 5 音频），**不能**照抄母本的
+// 30/10/10 —— 多放的素材上游会拒单，客户付了钱拿不到片。
+// ⚠️ 对客文案已由 RedactUserLogFlash 统一摘掉 flash 字样，日志里只会看到「特惠」。
+// ⚠️ 刻意**不进** seedanceroute_setting.IsT3T5SourceModel：那个开关会把请求改派到
+// 漫屋 seedance-2-5，与本模型的「落 flash」语义冲突。
+const T3Seedance25TehuiModel = "T3-seedance-2.5-特惠"
 
 // MaterialLimitsFor 返回某模型的素材上限（0 = 该侧不限）。
 //
@@ -114,6 +135,7 @@ var ModelList = []string{
 	Seedance25TeHuiModel,
 	T3Seedance25Model,
 	T3Seedance25FlashModel,
+	T3Seedance25TehuiModel,
 	T1Seedance25Model,
 	T5Seedance25Model,
 	Seedance20FastM5Model,
@@ -156,6 +178,7 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	Seedance25TeHuiModel:   true,
 	T3Seedance25Model:      true,
 	T3Seedance25FlashModel: true,
+	T3Seedance25TehuiModel: true,
 	T1Seedance25Model:      true,
 	T5Seedance25Model:      true,
 	Seedance20FastM5Model:  true,
@@ -192,8 +215,18 @@ var megabyaiPerSecondModels = map[string]bool{
 var megabyaiUpstreamModels = map[string]string{
 	wan30Model:             wan30Model,
 	Seedance25TeHuiModel:   wan30Model,
-	T3Seedance25Model:      T3Seedance25Model,
+	// ⚠️ 2026-12-05 起旧名 T3-seedance-2.5 也映射到 flash（不是恒等映射了）。
+	//
+	// 原因：母本自 12-03 起上游持续 409「模型维护中」，旧名保留路由也出不了片；
+	// 用户要求「三个名字都可用」，所以把旧名一并导到唯一在跑的 flash 档。
+	// 对外价格不变（三个名字都是 ¥4.8/次），客户账单不受影响。
+	// 回滚：上游母本恢复后，把这一行改回 T3Seedance25Model，并把能力表的
+	// 素材上限同步改回 30/10/10（两处必须成对改，只改一处会放行超额素材）。
+	T3Seedance25Model:      T3Seedance25FlashModel,
 	T3Seedance25FlashModel: T3Seedance25FlashModel,
+	// 特惠壳必须显式映射到 flash：不配这一行会退回「名字即上游」的恒等逻辑，
+	// 上游收到 T3-seedance-2.5-特惠 会直接 404（上游没有这个商品名）。
+	T3Seedance25TehuiModel: T3Seedance25FlashModel,
 	T1Seedance25Model:      T1Seedance25Model,
 	T5Seedance25Model:      T5Seedance25Model,
 	Seedance20FastM5Model:  Seedance20FastM5Model,
@@ -347,12 +380,15 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MaxVideos:   wan30MaxReferenceVideos,
 		MaxAudios:   wan30MaxReferenceAudios,
 	},
+	// T3-seedance-2.5（旧名）：2026-12-05 起实际执行落 flash，素材上限必须与
+	// flash 一致（10/5/5）。若仍写母本的 30/10/10，客户传第 11 张图时我们放行、
+	// 上游拒单 —— 客户付了钱拿不到片。母本恢复后与映射表成对改回。
 	T3Seedance25Model: {
 		Resolutions:       t3Resolutions,
 		DefaultResolution: t3DefaultResolution,
-		MaxImages:         30,
-		MaxVideos:         10,
-		MaxAudios:         10,
+		MaxImages:         10,
+		MaxVideos:         5,
+		MaxAudios:         5,
 		MinSeconds:        4,
 		MaxSeconds:        30,
 	},
@@ -361,6 +397,18 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 	// 客户传 11 张图时我们放行、上游拒单。
 	// 没有档位差价（固定按次 ¥4.8），所以不配 SizeRatios。
 	T3Seedance25FlashModel: {
+		Resolutions:       t3FlashResolutions,
+		DefaultResolution: t3FlashDefaultResolution,
+		MaxImages:         10,
+		MaxVideos:         5,
+		MaxAudios:         5,
+		MinSeconds:        4,
+		MaxSeconds:        30,
+	},
+	// T3-seedance-2.5-特惠：对外壳，实际执行 flash，能力边界必须与 flash 完全一致
+	// （10 图 / 5 视频 / 5 音频、720p、4–30 秒）。照抄母本的 30/10/10 会让客户
+	// 传 11 张图时我们放行、上游拒单。
+	T3Seedance25TehuiModel: {
 		Resolutions:       t3FlashResolutions,
 		DefaultResolution: t3FlashDefaultResolution,
 		MaxImages:         10,

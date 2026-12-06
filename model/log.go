@@ -285,7 +285,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 			// 保留但脱敏：客户需要看懂发生了什么，只是不能看出货源。
 			for _, key := range userLogRedactedOtherKeys {
 				if raw, ok := otherMap[key].(string); ok && raw != "" {
-					otherMap[key] = RedactUpstreamText(raw, logs[i].ModelName)
+					otherMap[key] = RedactUserLogFlash(RedactUpstreamText(raw, logs[i].ModelName))
 				}
 			}
 		}
@@ -299,9 +299,13 @@ func formatUserLogs(logs []*Log, startIdx int) {
 		//
 		// 口径：地址一律摘、供应商词一律换成「上游」（所有模型）；
 		// 上游模型名只在别名模型下替换 —— 非别名模型提到客户自己买的模型名是正常的。
-		// ModelName 已经是用户请求的源模型（条件路由改派时见 taskLogModelName），
-		// 所以这里的白名单判断天然按源模型口径走。
-		logs[i].Content = RedactUpstreamText(logs[i].Content, logs[i].ModelName)
+	// ModelName 已经是用户请求的源模型（条件路由改派时见 taskLogModelName），
+	// 所以这里的白名单判断天然按源模型口径走。
+	//
+	// 最后再走一次 RedactUserLogFlash：日志是事后可导出的记录，flash 这个档位名
+	// 一律不留下（哪怕客户买的就是 flash 档），口径见该函数注释。即时接口文案
+	// （respondTaskError / TaskModel2Dto）不受影响，仍按「客户自己买的名字不改」。
+	logs[i].Content = RedactUserLogFlash(RedactUpstreamText(logs[i].Content, logs[i].ModelName))
 		logs[i].Other = common.MapToJsonStr(otherMap)
 	}
 	assignDisplayLogIds(logs, startIdx)

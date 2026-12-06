@@ -443,6 +443,9 @@ var defaultModelPrice = map[string]float64{
 	// ⚠️ 能力与母本不同（参考素材 10 图 / 5 视频 / 5 音频），但计价类别相同：
 	// 按次一口价、不配 SizeRatios、EstimateBilling 返回 nil。
 	"T3-seedance-2.5-flash": 4.8 / USD2RMB,
+	// T3-seedance-2.5-特惠（2026-12-05 改名）：对外壳，实际执行落到 flash。
+	// 与 flash 同价 ¥4.8/次；生产价以 DB 的 options.ModelPrice 为准，这里是兜底。
+	"T3-seedance-2.5-特惠": 4.8 / USD2RMB,
 	// T1-seedance-2.5-720（MegaAI，type=64）2026-12-02 接入：
 	// 与 T3-seedance-2.5 同上游、同一套任务接口，但为**独立商品**（价格不同，不是别名）。
 	// 能力：只出 720p、4–30 秒、30 图 / 10 视 / 10 音；按次一口价对外 **¥4.5/次**
