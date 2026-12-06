@@ -260,8 +260,11 @@ func MergeT3T5SecondsWindow(base Policy, minSeconds, maxSeconds *int) (Policy, b
 //
 // 跨周期时从 1 重新开始（旧计数自动作废，不需要额外的清零任务）。
 //
-// ⚠️ 封顶只是让**计数器**不出现 11/10 这种脏值，它挡不住并发多送的那一单 ——
-// 真正防超发的是 middleware 里的「改派前原子占位」（与 kivo 同一套设计）。
+// ⚠️ 封顶只是让**计数器**不出现 16/15 这种脏值，它挡不住并发多送的单 ——
+// 与 kivo 同一套取舍：判定在 middleware（读计数）、计数在这里（受理成功后才 +1），
+// 中间没有原子占位，同一瞬间的并发请求会一起读到「还没满」。超发上界 = 那一刻
+// 的并发数；接受这个上界，是为了不让校验失败/被上游拒的单白扣运营额度。
+// 2026-12-06 审查确认：不存在「改派前原子占位」函数（旧注释曾这么写，是错的）。
 func WithT3T5Seedance25RoutedIncrement(now int64) Policy {
 	mu.RLock()
 	out := clonePolicy(current)
