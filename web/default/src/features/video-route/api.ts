@@ -208,20 +208,51 @@ export type VideoRoutePolicy = {
   /** 换货开关的目标模型（实际执行的渠道上的那个名字）。 */
   wan3_hk_wan3_tj_target_model: string
   /**
-   * 「MegaAI T3/T5 → seedance-2-5」手动改派开关（2026-12-04，默认关闭）。
+   * 「MegaAI T3-flash / T5 → seedance-2-5」手动改派开关（2026-12-04，默认关闭）。
    *
-   * 打开：`t3t5_seedance25_source_models`（T3-seedance-2.5 / T5-seedance-2.5，
-   * 渠道 33 MegaAI）的请求内部改名为 `t3t5_seedance25_target_model`
-   * （seedance-2-5，渠道 20 漫屋）执行，计费仍按客户请求的 T3/T5 按次价；
-   * 关闭（默认）：留在 MegaAI 渠道。
+   * 打开：`t3t5_seedance25_source_models`（T3-seedance-2.5-flash /
+   * T5-seedance-2.5，MegaAI 渠道）的请求（命中下面那组条件时）内部改名为
+   * `t3t5_seedance25_target_model`（seedance-2-5，渠道 20 漫屋）执行，
+   * 计费仍按客户请求的 T3-flash / T5 按次价；关闭（默认）：留在 MegaAI 渠道。
+   *
+   * ⚠️ T3 母本（T3-seedance-2.5）**不在**源清单里：2026-12-06 用户口径
+   * 「只接 T3-seedance-2.5-flash」。
    *
    * 与其它换货开关**不互斥**：这是另一个商品，勾哪个都不影响别的按钮。
    */
   t3t5_seedance25_enabled?: boolean
-  /** 本开关覆盖的源模型（对外的两个名字）。 */
+  /** 本开关覆盖的源模型（对外名字，2026-12-06 起为 flash + T5）。 */
   t3t5_seedance25_source_models?: string[]
   /** 本开关的目标模型（实际执行的渠道上的那个名字）。 */
   t3t5_seedance25_target_model?: string
+  /**
+   * T3-flash / T5 每日最多改派多少条（2026-12-06）。0 / 未配 = 不限。
+   *
+   * 计数周期按北京时间**凌晨 2 点**滚动（与豆包额度重置点同口径）。
+   * 用完即停：后续请求留在 MegaAI 原链路，不会报错、不会扣豆包额度。
+   *
+   * ⚠️ 与 kivo 那组 `seedance25_kivo_*` **各自独立**：两个商品的成本曲线
+   * 不同（按次 vs 按秒），共用一个计数器会让一边偷另一边的额度。
+   */
+  t3t5_seedance25_max_per_day?: number
+  /** 本周期已改派条数（跨周期自动归零）。 */
+  t3t5_seedance25_routed_today?: number
+  /** 本周期还能改派几条（不限时返回 0）。 */
+  t3t5_seedance25_quota_remaining?: number
+  /** 本周期配额是否已用完。 */
+  t3t5_seedance25_quota_exhausted?: boolean
+  /** 计数所属周期的日期键（YYYY-MM-DD，北京时间 2 点分界）。 */
+  t3t5_seedance25_count_day?: string
+  /** 配额恢复时刻（Unix 秒，下一个北京时间 02:00）。 */
+  t3t5_seedance25_quota_reset_at?: number
+  /**
+   * T3-flash / T5 改派时长窗口（秒，闭区间，2026-12-06）。
+   * 0 / 未配表示该侧不限。
+   *
+   * 例：`min_seconds=20` = 只把 ≥20 秒的请求送去豆包，短单留在 MegaAI。
+   */
+  t3t5_seedance25_min_seconds?: number
+  t3t5_seedance25_max_seconds?: number
   /**
    * 「seedance-2.5-kivo → seedance-2-5」手动改派开关（2026-12-04，默认关闭）。
    *
@@ -743,14 +774,14 @@ export async function setWan3GuanwangXindaluEnabled(
 }
 
 /**
- * 切换「MegaAI T3/T5 → seedance-2-5」改派开关（2026-12-04，默认关闭）。
+ * 切换「MegaAI T3-flash / T5 → seedance-2-5」改派开关（2026-12-04，默认关闭）。
  *
- * 打开：`t3t5_seedance25_source_models`（T3-seedance-2.5 / T5-seedance-2.5，
- * 渠道 33 MegaAI）的请求内部改名为 `t3t5_seedance25_target_model`
- * （seedance-2-5，渠道 20 漫屋）执行，计费仍按客户请求的 T3/T5 按次价；
- * 关闭：请求留在 MegaAI 渠道。
+ * 打开：`t3t5_seedance25_source_models`（T3-seedance-2.5-flash /
+ * T5-seedance-2.5，MegaAI 渠道）的请求内部改名为
+ * `t3t5_seedance25_target_model`（seedance-2-5，渠道 20 漫屋）执行，
+ * 计费仍按客户请求的 T3-flash / T5 按次价；关闭：请求留在 MegaAI 渠道。
  *
- * ⚠️ 与其它换货开关**不互斥**：T3/T5 是另一个商品，打开它不会关掉别的开关。
+ * ⚠️ 与其它换货开关**不互斥**：T3-flash/T5 是另一个商品，打开它不会关掉别的开关。
  *
  * 中间件会放行两类请求（留在 MegaAI）：目标模型在当前分组没有可用渠道、
  * 带参考视频或参考音频（目标链路不接音视频，静默改派会变成静默 400 / 改价）。
@@ -761,6 +792,28 @@ export async function setT3T5Seedance25Enabled(
   const res = await api.post('/api/video-route/policy/t3t5-seedance25', {
     enabled,
   })
+  return res.data.data
+}
+
+/**
+ * 保存 T3-flash / T5 改派的每日条数与时长窗口（2026-12-06）。
+ *
+ * 只传要改的字段：后端把「没传」当成「这次不动它」——
+ * 保存配置不应该顺带把开关重发一遍（那会把别人刚改的状态覆盖掉）。
+ */
+export async function setT3T5Seedance25Limits(payload: {
+  maxPerDay?: number
+  minSeconds?: number
+  maxSeconds?: number
+}): Promise<VideoRoutePolicy> {
+  const body: Record<string, number> = {}
+  if (payload.maxPerDay !== undefined) body.max_per_day = payload.maxPerDay
+  if (payload.minSeconds !== undefined) body.min_seconds = payload.minSeconds
+  if (payload.maxSeconds !== undefined) body.max_seconds = payload.maxSeconds
+  const res = await api.post(
+    '/api/video-route/policy/t3t5-seedance25',
+    body
+  )
   return res.data.data
 }
 

@@ -23,7 +23,7 @@ func TestDoubaoRouteAdminStateReportsT3T5Seedance25(t *testing.T) {
 	state := doubaoRouteAdminState()
 
 	assert.Equal(t, true, state["t3t5_seedance25_enabled"])
-	assert.Equal(t, []string{"T3-seedance-2.5", "T5-seedance-2.5"},
+	assert.Equal(t, []string{"T3-seedance-2.5-flash", "T5-seedance-2.5"},
 		state["t3t5_seedance25_source_models"])
 	assert.Equal(t, "seedance-2-5", state["t3t5_seedance25_target_model"])
 	assert.Equal(t, "cp-seedance-2.5", state["target_model"],
@@ -76,7 +76,7 @@ func TestSetT3T5Seedance25AdminSavesAndAudits(t *testing.T) {
 		},
 		func(_ *gin.Context, action string, params map[string]interface{}) {
 			audited = action
-			assert.Equal(t, []string{"T3-seedance-2.5", "T5-seedance-2.5"}, params["source_models"])
+			assert.Equal(t, []string{"T3-seedance-2.5-flash", "T5-seedance-2.5"}, params["source_models"])
 			assert.Equal(t, "seedance-2-5", params["target_model"])
 			assert.Equal(t, true, params["enabled"])
 		})

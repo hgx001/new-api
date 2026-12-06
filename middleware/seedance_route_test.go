@@ -133,6 +133,11 @@ type routeRecorder struct {
 	// 那个标记决定 controller 在任务落库后要不要扣 kivo 的每日额度
 	// （见 service.ObserveKivoSeedance25Accepted），所以必须能被断言。
 	kivoRerouted bool
+	// t3t5Rerouted 是中间件是否给这条请求打了「T3-flash/T5 改派」标记。
+	//
+	// 与 kivoRerouted 分开：两个商品的每日配额互相独立，标记也必须分开，
+	// 否则一边的受理会悄悄推进另一边的计数。
+	t3t5Rerouted bool
 }
 
 // newRouteEngine 建一个挂上条件路由中间件的引擎。
@@ -165,6 +170,7 @@ func newRouteEngine(rec *routeRecorder, middlewares ...gin.HandlerFunc) *gin.Eng
 		rec.billingSizeRatio, rec.hasBillingSize = common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSizeRatio)
 		rec.suppressTaskRatios = common.GetContextKeyBool(c, constant.ContextKeyRouteSuppressTaskRatios)
 		rec.kivoRerouted = common.GetContextKeyBool(c, constant.ContextKeyKivoSeedance25Rerouted)
+		rec.t3t5Rerouted = common.GetContextKeyBool(c, constant.ContextKeyT3T5Seedance25Rerouted)
 		c.String(200, "ok")
 	}
 	engine.POST("/v1/video/generations", handler)

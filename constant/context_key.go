@@ -83,6 +83,17 @@ const (
 	// 计数与落库在 service 层：那里才知道任务是否真的受理成功。
 	ContextKeyKivoSeedance25Rerouted ContextKey = "kivo_seedance25_rerouted"
 
+	// ContextKeyT3T5Seedance25Rerouted 是「这条请求是 T3-flash / T5 改派去豆包的」标记。
+	//
+	// 2026-12-06 用户需求：T3-flash/T5 → 豆包这条链路也同样支持「一天最多
+	// 路由 N 条」。与 kivo 那个标记**分开**：两个商品的配额各自独立，
+	// 共用一个标记会让一边的受理悄悄推进另一边的计数。
+	//
+	// 计数同样打在**上游受理成功**之后（见 controller/relay.go 里
+	// ObserveT3T5Seedance25Accepted 的调用点）：本地 400、目标无渠道、
+	// 被上游拒绝的单都不该扣运营的额度。
+	ContextKeyT3T5Seedance25Rerouted ContextKey = "t3t5_seedance25_rerouted"
+
 	// ContextKeyPromptCompressFrom / To 是提示词压缩的「原长度 → 压缩后长度」。
 	//
 	// 为什么要记下来：压缩改写了客户的创作描述，而任务照样成功、账单照收 ——

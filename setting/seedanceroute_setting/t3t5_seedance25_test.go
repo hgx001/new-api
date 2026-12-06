@@ -63,16 +63,18 @@ func TestT3T5Seedance25JSONRoundTrip(t *testing.T) {
 	assert.False(t, IsT3T5Seedance25Enabled())
 }
 
-// 源模型只认精确的 T3/T5：MegaAI 渠道上还有别的 seedance 变体，
+// 源模型只认精确的 T3-flash 与 T5：MegaAI 渠道上还有 T1 与 T3 母本等变体，
 // 用前缀/包含匹配会把没打算改派的商品一起换掉。
 func TestIsT3T5SourceModel(t *testing.T) {
-	for _, name := range []string{MegaAIT3Model, MegaAIT5Model, " T3-seedance-2.5 "} {
+	for _, name := range []string{MegaAIT3FlashModel, MegaAIT5Model, " T3-seedance-2.5-flash "} {
 		assert.True(t, IsT3T5SourceModel(name), name)
 	}
 	for _, name := range []string{
 		"",
 		"T1-seedance-2.5",
 		"T3-seedance-2.5-pro",
+		// 母本 2026-12-06 起移出源集合：它没有渠道，改派它等于让下架商品复活。
+		MegaAIT3ParentModel,
 		T3T5TargetModel,
 		"seedance2.5-特惠",
 	} {
@@ -81,5 +83,5 @@ func TestIsT3T5SourceModel(t *testing.T) {
 
 	encoded, err := common.Marshal(T3T5SourceModels())
 	require.NoError(t, err)
-	assert.JSONEq(t, `["T3-seedance-2.5","T5-seedance-2.5"]`, string(encoded))
+	assert.JSONEq(t, `["T3-seedance-2.5-flash","T5-seedance-2.5"]`, string(encoded))
 }

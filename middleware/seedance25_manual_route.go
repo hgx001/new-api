@@ -4,7 +4,7 @@ package middleware
 //
 // 一个中间件服务两个独立的开关，两者**只有目标模型相同**：
 //
-//	开关 A  T3-seedance-2.5 / T5-seedance-2.5   渠道 33 MegaAI      → seedance-2-5（漫屋 ch20）
+//	开关 A  T3-seedance-2.5-flash / T5-seedance-2.5  MegaAI        → seedance-2-5（漫屋 ch20）
 //	开关 B  seedance-2.5-kivo                   渠道 17 有赞 Wan3   → seedance-2-5（漫屋 ch20）
 //
 // 判定：源模型落在哪个开关的源模型集合里，就看**那个**开关；其它模型直接放行。
@@ -34,6 +34,7 @@ package middleware
 //	两个开关都关、源模型不属于任何开关的集合、非 application/json、
 //	/remix 路径、已被前置规则改派（计费原点已被写）、豆包链路闸门关闭、
 //	请求没带秒数（目标链路按秒下发，源链路必填，缺了无法安全改派）、
+//	**不在该源商品自己的时长窗口内**、**该源商品的当日配额已用满**、
 //	带首尾帧（目标会把 first_frame/last_frame 当参考图，等于静默错交付）、
 //	带参考视频 / 参考音频（目标链路只有纯文本 / 参考图）、
 //	素材无法安全转换（data URI 参考图等）、目标模型在当前分组没有可用渠道。
@@ -243,33 +244,35 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 			return
 		}
 
-		// ── kivo 专属闸门：时长窗口 + 每日配额（2026-12-04 用户需求）──
+		// ── 各源商品自己的闸门：时长窗口 + 每日配额 ──
 		//
-		// 用户原话：「限制一天只能路由 10 条到豆包，超过就走原路线，可以手动
-		// 设置要路由多少条；再加一个时长配置，比如选择大于 20 秒的这样。」
+		// 用户 2026-12-04 给 kivo 提的需求、2026-12-06 扩到 T3-flash/T5：
+		// 「限制一天只能路由 N 条到豆包，超过就走原路线；再加一个时长配置，
+		// 比如选择大于 20 秒的这样。」
 		//
-		// 只管 kivo（T3/T5 那颗开关没有这两个约束）：它们是有赞 Wan3 上的
-		// 按秒商品，运营按「条数/时长」调节的是往豆包送单的节奏；
-		// T3/T5 是 MegaAI 的一口价按次商品，配额口径不同，硬套会互相偷额度。
-		if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
-			if !seedanceroute_setting.KivoSeedance25SecondsAllowed(seconds) {
-				logger.LogInfo(c, fmt.Sprintf(
-					"条件路由跳过 %s 改派：%d 秒不在改派窗口（%s），保持 %s 原链路",
-					manual.label, seconds,
-					kivoSecondsWindowLabel(), sourceModel))
-				c.Next()
-				return
-			}
-			now := time.Now().Unix()
-			if seedanceroute_setting.KivoSeedance25QuotaExhausted(now) {
-				logger.LogInfo(c, fmt.Sprintf(
-					"条件路由跳过 %s 改派：今日配额已满（%d/%d 条），保持 %s 原链路",
-					manual.label,
-					seedanceroute_setting.KivoSeedance25RoutedToday(now),
-					seedanceroute_setting.KivoSeedance25MaxPerDay(), sourceModel))
-				c.Next()
-				return
-			}
+		// 两组配置**各自独立**：kivo 是有赞的按秒商品，T3-flash/T5 是 MegaAI
+		// 的按次商品，运营按「条数/时长」调节的是两条不同的成本曲线。
+		// 共用一个计数器会让两边互相偷额度，运营永远对不上账。
+		//
+		// ⚠️ 这里只判「该不该送」，**不扣额度** —— 计数打在
+		// controller/relay.go 的「任务落库成功之后」，因为「送了」的定义是
+		// 上游真接下了：校验失败（空 prompt 400）、目标无渠道、被上游内容审核
+		// 拒绝的单都不该扣运营的额度。
+		if !manualRouteSecondsAllowed(sourceModel, seconds) {
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由跳过 %s 改派：%d 秒不在改派窗口（%s），保持 %s 原链路",
+				manual.label, seconds, manualRouteWindowLabel(sourceModel), sourceModel))
+			c.Next()
+			return
+		}
+		now := time.Now().Unix()
+		if manualRouteQuotaExhausted(sourceModel, now) {
+			routed, maxPerDay := manualRouteQuotaProgress(sourceModel, now)
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由跳过 %s 改派：今日配额已满（%d/%d 条），保持 %s 原链路",
+				manual.label, routed, maxPerDay, sourceModel))
+			c.Next()
+			return
 		}
 
 		// 首尾帧不路由：目标链路会把 first_frame/last_frame 当参考图收下，
@@ -343,14 +346,19 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 			return
 		}
 
-		// 打标记：这条请求是 kivo 改派去豆包的。
+		// 打标记：这条请求是改派去豆包的（分商品各一个标记）。
 		//
 		// 计数**不在这里做** —— 这里还不知道上游会不会受理（空 prompt、
 		// 内容审核、目标渠道抖动都可能让这一条根本不产生豆包消耗）。
 		// 计在 controller/relay.go 的「任务落库成功之后」，与豆包链路接单
 		// 计数同一口径：只有真的受理了才扣运营给的额度。
+		//
+		// 两个商品各用各的标记：kivo 与 T3-flash/T5 的每日配额互相独立，
+		// 共用一个标记会让一边的受理悄悄推进另一边的计数。
 		if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
 			common.SetContextKey(c, constant.ContextKeyKivoSeedance25Rerouted, true)
+		} else if seedanceroute_setting.IsT3T5SourceModel(sourceModel) {
+			common.SetContextKey(c, constant.ContextKeyT3T5Seedance25Rerouted, true)
 		}
 
 		// ── 第二跳：seedance-2-5 → 豆包标准版 seedance-2-0（≤15 秒）──
@@ -450,11 +458,47 @@ func isManualRoutePerSecondSource(model string) bool {
 	return seedanceroute_setting.IsKivoSeedance25SourceModel(model)
 }
 
-// kivoSecondsWindowLabel 把豆包那一路的时长窗口渲染成日志/报错里的一句话。
-func kivoSecondsWindowLabel() string {
+// manualRouteWindowLabel 把某个源商品改派窗口渲染成日志里的一句话。
+//
+// 两个商品的窗口各自独立（kivo 一套、T3-flash/T5 一套），日志里必须写清
+// 是哪一套 —— 只写「不在窗口内」运营无法判断该去改哪个输入框。
+func manualRouteWindowLabel(sourceModel string) string {
+	if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+		return secondsWindowLabel(
+			seedanceroute_setting.KivoSeedance25MinSeconds(),
+			seedanceroute_setting.KivoSeedance25MaxSeconds())
+	}
 	return secondsWindowLabel(
-		seedanceroute_setting.KivoSeedance25MinSeconds(),
-		seedanceroute_setting.KivoSeedance25MaxSeconds())
+		seedanceroute_setting.T3T5Seedance25MinSeconds(),
+		seedanceroute_setting.T3T5Seedance25MaxSeconds())
+}
+
+// manualRouteSecondsAllowed 判断该源商品的请求时长是否落在它自己的窗口内。
+func manualRouteSecondsAllowed(sourceModel string, seconds int) bool {
+	if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+		return seedanceroute_setting.KivoSeedance25SecondsAllowed(seconds)
+	}
+	return seedanceroute_setting.T3T5Seedance25SecondsAllowed(seconds)
+}
+
+// manualRouteQuotaExhausted 判断该源商品本周期的每日条数是否已用满。
+//
+// 未配上限（0 = 不限）时永远返回 false —— 默认状态下这一步是零开销的。
+func manualRouteQuotaExhausted(sourceModel string, now int64) bool {
+	if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+		return seedanceroute_setting.KivoSeedance25QuotaExhausted(now)
+	}
+	return seedanceroute_setting.T3T5Seedance25QuotaExhausted(now)
+}
+
+// manualRouteQuotaProgress 返回「本周期已送 / 上限」，只给日志用。
+func manualRouteQuotaProgress(sourceModel string, now int64) (routed, maxPerDay int) {
+	if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+		return seedanceroute_setting.KivoSeedance25RoutedToday(now),
+			seedanceroute_setting.KivoSeedance25MaxPerDay()
+	}
+	return seedanceroute_setting.T3T5Seedance25RoutedToday(now),
+		seedanceroute_setting.T3T5Seedance25MaxPerDay()
 }
 
 // secondsWindowLabel 是两条改派路共用的窗口文案（闭区间语义）。

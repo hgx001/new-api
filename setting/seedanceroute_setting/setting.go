@@ -565,14 +565,20 @@ type Policy struct {
 	// ⚠️ 与 Enabled（促销族规则总开关）无关：不同商品、不同源模型。
 	Wan3RefVideoHkEnabled *bool `json:"wan3_ref_video_hk_enabled,omitempty"`
 
-	// T3T5Seedance25Enabled 是「MegaAI T3/T5 → seedance-2-5」改派开关
-	// （2026-12-04 起，默认关闭）。
+	// T3T5Seedance25Enabled 是「MegaAI T3-flash / T5 → seedance-2-5」改派开关
+	// （2026-12-04 起，默认关闭；2026-12-06 源模型收窄为 T3-flash + T5）。
 	//
-	// 打开：客户请求 T3-seedance-2.5 / T5-seedance-2.5 时，内部改名为
-	// seedance-2-5（漫屋 ch20）执行；关闭：请求留在 MegaAI 渠道（ch33）。
+	// 打开：客户请求 T3-seedance-2.5-flash / T5-seedance-2.5（且命中下面那组
+	// 时长窗口与每日条数）时，内部改名为 seedance-2-5（漫屋 ch20）执行；
+	// 关闭：请求留在 MegaAI 渠道。
 	//
-	// 计费按客户请求的源模型（T3/T5 都是 ModelPrice 按次计价，quota_type=1），
-	// 所以改派**不需要**任何倍率补偿 —— 只写 routeOriginModel 让计费口径不漂。
+	// ⚠️ T3 母本（T3-seedance-2.5）**不在**源集合里：2026-12-06 用户明确只接
+	// flash 这个名字；母本在老机既无 abilities 也无渠道，改派它等于让一个
+	// 已下线的商品悄悄复活。
+	//
+	// 计费按客户请求的源模型（T3-flash / T5 都是 ModelPrice 按次计价，
+	// quota_type=1），所以改派**不需要**任何倍率补偿 —— 只写 routeOriginModel
+	// 让计费口径不漂。
 	//
 	// 与其它开关**不互斥**：这是另一个商品，开关互不连坐；
 	// 也刻意不看 Enabled（促销族规则总开关）。
@@ -580,6 +586,39 @@ type Policy struct {
 	// 用 bool 而不是三态指针：这是**全新**开关，旧的生产 option JSON 里没有
 	// 这个字段，解析后零值 false = 不改派，升级当天线上流量逐字节不变。
 	T3T5Seedance25Enabled bool `json:"t3t5_seedance25_enabled,omitempty"`
+
+	// ─────────── T3-flash / T5 改派的条件：每日条数 + 时长窗口（2026-12-06）───────────
+	//
+	// 与 kivo 那组（Seedance25KivoMaxPerDay / MinSeconds / MaxSeconds）**同语义、
+	// 各自独立**：kivo 是有赞的按秒商品，T3-flash/T5 是 MegaAI 的按次商品，
+	// 运营按「条数/时长」调节的是两条不同的成本曲线，共用一个计数器
+	// 会让两边互相偷额度。
+	//
+	// 全部 omitempty：旧的生产 option JSON 里没有这些字段，解析后是零值 ——
+	// 0 条 / 0 秒恰好都是「不限」，升级当天行为逐字节不变。
+
+	// T3T5Seedance25MaxPerDay 是 T3-flash / T5 改派的**每日条数上限**。0 = 不限。
+	//
+	// 计数周期按**豆包额度重置点**（北京时间凌晨 2 点）滚动，不是午夜：
+	// 这条配额管的就是「往豆包送多少单」，与豆包自己换额度是同一个周期。
+	T3T5Seedance25MaxPerDay int `json:"t3t5_seedance25_max_per_day,omitempty"`
+
+	// T3T5Seedance25RoutedCount 是**本周期**已改派的条数。
+	//
+	// 与 CountDay 成对使用：读取时若 CountDay 不是当前周期，计数按 0 算
+	// （过期计数不需要写库清零，下次改派时自然被覆盖）。
+	T3T5Seedance25RoutedCount int `json:"t3t5_seedance25_routed_count,omitempty"`
+
+	// T3T5Seedance25CountDay 是 RoutedCount 所属周期的日期键（"2006-01-02"，
+	// 按北京时间 2 点分界）。空串 = 从未计数。
+	T3T5Seedance25CountDay string `json:"t3t5_seedance25_count_day,omitempty"`
+
+	// T3T5Seedance25MinSeconds / MaxSeconds 是改派的**时长窗口**（秒，闭区间）。
+	//
+	// 0 = 该侧不限。两者都 > 0 时必须 min <= max（写入口校验）。
+	// 语义：只改派 min <= 秒数 <= max 的请求，其余留在 MegaAI 原链路。
+	T3T5Seedance25MinSeconds int `json:"t3t5_seedance25_min_seconds,omitempty"`
+	T3T5Seedance25MaxSeconds int `json:"t3t5_seedance25_max_seconds,omitempty"`
 
 	// Seedance25KivoEnabled 是「seedance-2.5-kivo → seedance-2-5」改派开关
 	// （2026-12-04 起，默认关闭）。

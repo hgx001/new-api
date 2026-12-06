@@ -16,17 +16,20 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2, Repeat } from 'lucide-react'
+import { Check, Loader2, Repeat } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
-import { Switch } from '@/components/ui/switch'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 import {
   getVideoRoutePolicy,
   setT3T5Seedance25Enabled,
+  setT3T5Seedance25Limits,
   type VideoRoutePolicy,
 } from '../api'
 
@@ -34,43 +37,85 @@ type T3T5Seedance25CardProps = {
   /**
    * 当前渠道绑定的模型（逗号分隔）。
    *
-   * 只在承载源模型（T3-seedance-2.5 / T5-seedance-2.5，ch33 MegaAI）的渠道
+   * 只在承载源模型（T3-seedance-2.5-flash / T5-seedance-2.5，MegaAI）的渠道
    * 抽屉里渲染 —— 与其它路由卡同口径：在无关渠道（含目标模型所在的 ch20）
    * 里显示这个开关，会让人以为按了会动整条渠道。
    */
   channelModels: string
 }
 
+/** 这个商品可以走的两种去向，同时只有一种生效。 */
+type T3T5Target = 'source' | 'doubao'
+
+/** 切到某个去向后的 toast 文案键。用映射表而不是嵌套三元，免得读起来费劲。 */
+const TARGET_SUCCESS_KEYS: Record<T3T5Target, string> = {
+  source: 'Staying on the MegaAI channel',
+  doubao: 'Rerouted to seedance-2-5',
+}
+
 /**
- * 「MegaAI T3/T5 → seedance-2-5」手动改派开关（2026-12-04）。
+ * 「MegaAI T3-flash / T5」改派卡（2026-12-04 起，2026-12-06 加条件）。
  *
- * 一个开关 = T3/T5 这两个商品由谁来跑：
+ * 一个商品名只有一条链路在跑，可选两种去向：
  *
- *	打开：T3-seedance-2.5 / T5-seedance-2.5 的请求内部改名为
- *	       seedance-2-5（渠道 20 漫屋 ArcReel）执行；
- *	关闭（默认）：留在 MegaAI 渠道（ch33）。
+ *	source：留在 MegaAI 渠道执行，默认；
+ *	doubao：改派到 seedance-2-5（ch20 漫屋 ArcReel）。
  *
- * 三点必须写在卡片上，否则运营会误判：
- *  1. 计费不变 —— 客户买的还是 T3/T5 那个名字，就按那个按次价收；
- *  2. 与其它换货开关**不互斥**（另一个商品），不是二选一；
- *  3. 两类请求自动留在 MegaAI：目标模型没可用渠道、带参考视频/音频。
+ * 条件区只显示**当前生效去向**的条件，标题里直接写目标模型名 ——
+ * 与 seedance-2.5-kivo 卡同一套交互（2026-12-05 用户反馈：两颗并排开关
+ * 会让人分不清「下面那组条数/时长」到底约束的是哪一个目标）。
+ *
+ * 条件（2026-12-06 用户需求：「并且可以选择条件」）：
+ *  - 每日最多改派条数（0 / 空 = 不限）；
+ *  - 只改派 min–max 秒的请求（两侧都可空）。
+ *
+ * 三点必须留在卡片上，否则运营会误判：
+ *  1. 计费不变 —— 客户买的还是 T3-flash / T5 那个名字，就按那个按次价收；
+ *  2. 与 kivo、与其它换货开关**互不影响**（别的商品，只是目标相同）；
+ *  3. 三类请求自动留在 MegaAI：目标模型没可用渠道、带参考视频/音频、
+ *     参考图超过目标上限。
  */
 export function T3T5Seedance25Card(props: T3T5Seedance25CardProps) {
   const { t } = useTranslation()
   const [policy, setPolicy] = useState<VideoRoutePolicy | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  // 三个输入框的草稿值：与「已保存值」分开存 ——
+  // 改到一半还没点保存时，卡片不能显示成「已改」。
+  const [maxPerDayInput, setMaxPerDayInput] = useState('')
+  const [minSecondsInput, setMinSecondsInput] = useState('')
+  const [maxSecondsInput, setMaxSecondsInput] = useState('')
+
+  const applyLimits = useCallback((next: VideoRoutePolicy) => {
+    setMaxPerDayInput(
+      (next.t3t5_seedance25_max_per_day ?? 0) > 0
+        ? String(next.t3t5_seedance25_max_per_day)
+        : ''
+    )
+    setMinSecondsInput(
+      (next.t3t5_seedance25_min_seconds ?? 0) > 0
+        ? String(next.t3t5_seedance25_min_seconds)
+        : ''
+    )
+    setMaxSecondsInput(
+      (next.t3t5_seedance25_max_seconds ?? 0) > 0
+        ? String(next.t3t5_seedance25_max_seconds)
+        : ''
+    )
+  }, [])
 
   const load = useCallback(async () => {
     try {
-      setPolicy(await getVideoRoutePolicy())
+      const next = await getVideoRoutePolicy()
+      setPolicy(next)
+      applyLimits(next)
     } catch {
       // 拉不到就不显示这张卡：与其显示一个不知道状态的开关，不如不显示。
       setPolicy(null)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [applyLimits])
 
   useEffect(() => {
     void load()
@@ -93,18 +138,18 @@ export function T3T5Seedance25Card(props: T3T5Seedance25CardProps) {
     return sourceModels.some((model) => models.includes(model))
   }, [props.channelModels, sourceModels])
 
-  const handleToggle = useCallback(
-    async (nextOn: boolean) => {
+  /** 切换去向：一次请求表达「这条路通不通」，不动输入框里的草稿。 */
+  const handleSelect = useCallback(
+    async (next: T3T5Target, current: T3T5Target) => {
+      if (busy || next === current) return
       setBusy(true)
       try {
-        setPolicy(await setT3T5Seedance25Enabled(nextOn))
-        toast.success(
-          t(
-            nextOn
-              ? 'Rerouted to seedance-2-5'
-              : 'Staying on the MegaAI channel'
-          )
-        )
+        const updated = await setT3T5Seedance25Enabled(next === 'doubao')
+        setPolicy(updated)
+        // 刻意**不**调 applyLimits：切换去向不该动输入框草稿 ——
+        // 运营先填好 15 条 / 25 秒、再去切去向，数字会被后端当前值覆盖成空，
+        // 接着点保存提交的就是 0（2026-12-05 线上实测踩到）。
+        toast.success(t(TARGET_SUCCESS_KEYS[next]))
       } catch (error) {
         toast.error(
           (error as { response?: { data?: { message?: string } } })?.response
@@ -114,85 +159,396 @@ export function T3T5Seedance25Card(props: T3T5Seedance25CardProps) {
         setBusy(false)
       }
     },
-    [t]
+    [busy, t]
   )
+
+  /**
+   * 保存每日条数与时长窗口。
+   *
+   * 与去向开关分开提交：这个按钮表达「这天送多少条 / 哪几档时长」，
+   * 去向表达「这条路通不通」。合成一个请求会让「改额度」顺带拨开关。
+   *
+   * 空值 = 不限（0）。清空输入框再保存即取消该侧限制。
+   */
+  const handleLimitsSave = useCallback(async () => {
+    const parse = (raw: string): number | null => {
+      const trimmed = raw.trim()
+      if (trimmed === '') return 0
+      const value = Number(trimmed)
+      if (!Number.isInteger(value) || value < 0) return null
+      return value
+    }
+    const maxPerDay = parse(maxPerDayInput)
+    const minSeconds = parse(minSecondsInput)
+    const maxSeconds = parse(maxSecondsInput)
+    if (maxPerDay === null || minSeconds === null || maxSeconds === null) {
+      toast.error(
+        t('Enter a non-negative integer, or leave it empty for no limit')
+      )
+      return
+    }
+    if (minSeconds > 0 && maxSeconds > 0 && minSeconds > maxSeconds) {
+      toast.error(t('Minimum seconds must not exceed maximum seconds'))
+      return
+    }
+
+    setBusy(true)
+    try {
+      const next = await setT3T5Seedance25Limits({
+        maxPerDay,
+        minSeconds,
+        maxSeconds,
+      })
+      setPolicy(next)
+      applyLimits(next)
+      toast.success(t('Reroute limits saved'))
+    } catch (error) {
+      toast.error(
+        (error as { response?: { data?: { message?: string } } })?.response
+          ?.data?.message ?? t('Failed to update routing policy')
+      )
+    } finally {
+      setBusy(false)
+    }
+  }, [applyLimits, maxPerDayInput, maxSecondsInput, minSecondsInput, t])
 
   if (loading || !policy || !isRelevant) {
     return null
   }
 
-  const on = Boolean(policy.t3t5_seedance25_enabled)
-  const sourceLabel = sourceModels.join(' / ')
-  const toneClasses = on
-    ? 'border-emerald-500/40 bg-emerald-500/[0.05]'
-    : 'border-slate-500/40 bg-slate-500/[0.05]'
-  const toneText = on ? 'text-emerald-600' : 'text-slate-600'
-  const detail = on
-    ? t(
-        'Requests to {{source}} run on {{target}}; customers are still billed for {{source}}',
-        { source: sourceLabel, target: targetModel }
-      )
-    : t(
-        'Requests to {{source}} stay on the MegaAI channel; turn on to run them on {{target}}',
-        { source: sourceLabel, target: targetModel }
-      )
+  const active: T3T5Target = policy.t3t5_seedance25_enabled
+    ? 'doubao'
+    : 'source'
+
+  const maxPerDayValue = policy.t3t5_seedance25_max_per_day ?? 0
+  const routedToday = policy.t3t5_seedance25_routed_today ?? 0
+  const quotaRemaining = policy.t3t5_seedance25_quota_remaining ?? 0
+  const quotaExhausted = Boolean(policy.t3t5_seedance25_quota_exhausted)
+
+  const windowMin = policy.t3t5_seedance25_min_seconds ?? 0
+  const windowMax = policy.t3t5_seedance25_max_seconds ?? 0
+
+  /** 时长窗口的一句话摘要：两边界都没配就说「不限」。 */
+  const windowSummary = (minSeconds: number, maxSeconds: number): string => {
+    if (minSeconds > 0 && maxSeconds > 0) {
+      return t('{{min}}–{{max}} seconds', { min: minSeconds, max: maxSeconds })
+    }
+    if (minSeconds > 0) {
+      return t('At least {{min}} seconds', { min: minSeconds })
+    }
+    if (maxSeconds > 0) {
+      return t('At most {{max}} seconds', { max: maxSeconds })
+    }
+    return t('No duration limit')
+  }
+
+  const doubaoSummary = [
+    windowSummary(windowMin, windowMax),
+    maxPerDayValue > 0
+      ? t('Max {{max}} per day', { max: maxPerDayValue })
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  const activeTargetName =
+    active === 'doubao' ? targetModel : t('the MegaAI channel')
+
+  const options: Array<{
+    key: T3T5Target
+    title: string
+    subtitle: string
+    summary: string
+  }> = [
+    {
+      key: 'source',
+      title: t('Stay on the MegaAI channel'),
+      subtitle: t('MegaAI, the default link'),
+      summary: t('No extra limits'),
+    },
+    {
+      key: 'doubao',
+      title: t('Reroute to {{target}}', { target: targetModel }),
+      subtitle: t('Doubao / ArcReel'),
+      summary: doubaoSummary,
+    },
+  ]
 
   return (
-    <div className={cn('rounded-lg border p-3 transition-colors', toneClasses)}>
-      <div className='flex items-start justify-between gap-4'>
+    <div className='border-border/60 bg-card/40 rounded-lg border p-3'>
+      {/* 头部：这个卡管的是谁、现在走到哪 */}
+      <div className='flex items-start justify-between gap-3'>
         <div className='flex min-w-0 items-start gap-2'>
-          <span className={cn('mt-0.5 shrink-0', toneText)}>
+          <span className='text-muted-foreground mt-0.5 shrink-0'>
             <Repeat className='h-4 w-4' />
           </span>
           <div className='min-w-0'>
             <h4 className='text-foreground text-sm font-semibold'>
-              {t('MegaAI T3/T5 → seedance-2-5 reroute')}
+              {t('MegaAI T3-flash / T5 reroute target')}
             </h4>
             <p className='text-muted-foreground mt-0.5 text-xs leading-relaxed'>
-              {detail}
+              {t(
+                'Source models {{source}}; customers are still billed for what they requested',
+                { source: sourceModels.join(' / ') }
+              )}
             </p>
           </div>
         </div>
+        <span
+          className={cn(
+            'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap',
+            active === 'source'
+              ? 'bg-slate-500/15 text-slate-600'
+              : 'bg-emerald-500/15 text-emerald-600'
+          )}
+        >
+          {active === 'source'
+            ? t('Effective now: MegaAI channel')
+            : t('Effective now: {{target}}', { target: activeTargetName })}
+        </span>
+      </div>
 
-        <div className='flex shrink-0 items-center gap-2'>
-          <span
-            className={cn('text-xs font-semibold whitespace-nowrap', toneText)}
-          >
-            {t(
-              on ? 'Rerouted to seedance-2-5' : 'Staying on the MegaAI channel'
-            )}
+      {/* 去向二选一：一个商品只有一条链路在跑 */}
+      <div className='mt-3'>
+        <div className='flex items-baseline justify-between gap-2'>
+          <span className='text-foreground flex items-center gap-1.5 text-xs font-semibold'>
+            <span className='bg-muted text-muted-foreground flex h-4 w-4 items-center justify-center rounded-full text-[10px]'>
+              1
+            </span>
+            {t('Where should these requests run?')}
           </span>
-          <Switch
-            checked={on}
-            disabled={busy}
-            onCheckedChange={handleToggle}
-            className='h-6! w-11! data-checked:bg-emerald-600! data-[size=default]:h-6! data-[size=default]:w-11!'
-            aria-label={t('MegaAI T3/T5 → seedance-2-5 reroute')}
-          />
-          {busy ? (
-            <Loader2 className='text-muted-foreground h-3.5 w-3.5 animate-spin' />
-          ) : null}
+          <span className='text-muted-foreground text-[11px]'>
+            {t('One target at a time; switching takes effect immediately.')}
+          </span>
+        </div>
+        <div
+          role='radiogroup'
+          aria-label={t('Where should these requests run?')}
+          className='mt-2 grid gap-2 sm:grid-cols-2'
+        >
+          {options.map((option) => {
+            const selected = option.key === active
+            return (
+              <button
+                key={option.key}
+                type='button'
+                role='radio'
+                aria-checked={selected}
+                disabled={busy}
+                onClick={() => void handleSelect(option.key, active)}
+                className={cn(
+                  'rounded-md border p-2.5 text-left transition-colors',
+                  'focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none',
+                  selected
+                    ? 'border-emerald-500/50 bg-emerald-500/[0.08]'
+                    : 'border-border/60 hover:border-border hover:bg-muted/40',
+                  busy ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                )}
+              >
+                <div className='flex items-start gap-1.5'>
+                  <span
+                    className={cn(
+                      'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border',
+                      selected
+                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        : 'border-muted-foreground/40'
+                    )}
+                  >
+                    {selected ? <Check className='h-2.5 w-2.5' /> : null}
+                  </span>
+                  <div className='min-w-0'>
+                    <div
+                      className={cn(
+                        'text-xs leading-tight font-semibold',
+                        selected ? 'text-emerald-700' : 'text-foreground'
+                      )}
+                    >
+                      {option.title}
+                    </div>
+                    <div className='text-muted-foreground mt-0.5 text-[11px] leading-tight'>
+                      {option.subtitle}
+                    </div>
+                  </div>
+                </div>
+                {/* 未生效那一路的已配置条件也露出来一行，避免「看不见就等于没了」 */}
+                <div className='text-muted-foreground mt-1.5 text-[11px] leading-tight'>
+                  {option.summary}
+                </div>
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      {/* 抽屉是表单，保存才生效；这个开关是即时 POST。不写清楚，
-          运营按完开关会再去找保存按钮。 */}
-      <p className='text-muted-foreground mt-2 text-[11px]'>
-        {t('Takes effect immediately. No need to save.')}
-      </p>
-      <p className='text-muted-foreground mt-1 text-[11px]'>
-        {t(
-          'Pricing is unchanged: customers are still billed for the model they requested.'
-        )}
-      </p>
-      <p className='text-muted-foreground mt-1 text-[11px]'>
-        {t('Independent of other reroute switches: it applies only to T3/T5.')}
-      </p>
-      <p className='text-muted-foreground mt-1 text-[11px]'>
-        {t(
-          'Requests carrying a reference video or audio, or when the target has no available channel, stay on the MegaAI channel.'
-        )}
-      </p>
+      {/* 条件区：只显示当前去向的条件，标题写清对谁生效 */}
+      <div className='border-border/50 bg-muted/20 mt-3 rounded-md border p-2.5'>
+        <div className='flex items-center gap-1.5'>
+          <span className='bg-muted text-muted-foreground flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px]'>
+            2
+          </span>
+          <span className='text-foreground text-xs font-semibold'>
+            {active === 'source'
+              ? t('Conditions by target (not active while rerouting is off)')
+              : t('Conditions that apply only to {{target}}', {
+                  target: activeTargetName,
+                })}
+          </span>
+        </div>
+
+        {active === 'source' ? (
+          <div className='text-muted-foreground mt-1.5 text-[11px] leading-relaxed'>
+            <div>
+              {targetModel}: {doubaoSummary}
+            </div>
+          </div>
+        ) : null}
+
+        {active === 'doubao' ? (
+          <>
+            <div className='mt-2 flex flex-wrap items-end gap-x-6 gap-y-3'>
+              <div>
+                <Label
+                  htmlFor='t3t5-seedance25-max-per-day'
+                  className='text-foreground text-xs font-semibold'
+                >
+                  {t('Max reroutes per day')}
+                </Label>
+                <p className='text-muted-foreground mt-0.5 text-[11px]'>
+                  {t('Leave empty for no limit')}
+                </p>
+                <Input
+                  id='t3t5-seedance25-max-per-day'
+                  type='number'
+                  min={0}
+                  step={1}
+                  inputMode='numeric'
+                  value={maxPerDayInput}
+                  disabled={busy}
+                  onChange={(event) => setMaxPerDayInput(event.target.value)}
+                  placeholder={t('No limit')}
+                  className='mt-1 h-8 w-24'
+                />
+              </div>
+
+              <div>
+                <Label
+                  htmlFor='t3t5-seedance25-min-seconds'
+                  className='text-foreground text-xs font-semibold'
+                >
+                  {t('Only reroute videos of at least (seconds)')}
+                </Label>
+                <p className='text-muted-foreground mt-0.5 text-[11px]'>
+                  {t('Empty means no lower bound')}
+                </p>
+                <Input
+                  id='t3t5-seedance25-min-seconds'
+                  type='number'
+                  min={0}
+                  step={1}
+                  inputMode='numeric'
+                  value={minSecondsInput}
+                  disabled={busy}
+                  onChange={(event) => setMinSecondsInput(event.target.value)}
+                  placeholder={t('No limit')}
+                  className='mt-1 h-8 w-24'
+                />
+              </div>
+
+              <div>
+                <Label
+                  htmlFor='t3t5-seedance25-max-seconds'
+                  className='text-foreground text-xs font-semibold'
+                >
+                  {t('Only reroute videos of at most (seconds)')}
+                </Label>
+                <p className='text-muted-foreground mt-0.5 text-[11px]'>
+                  {t('Empty means no upper bound')}
+                </p>
+                <Input
+                  id='t3t5-seedance25-max-seconds'
+                  type='number'
+                  min={0}
+                  step={1}
+                  inputMode='numeric'
+                  value={maxSecondsInput}
+                  disabled={busy}
+                  onChange={(event) => setMaxSecondsInput(event.target.value)}
+                  placeholder={t('No limit')}
+                  className='mt-1 h-8 w-24'
+                />
+              </div>
+
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                disabled={busy}
+                onClick={() => void handleLimitsSave()}
+              >
+                {busy ? <Loader2 className='h-3.5 w-3.5 animate-spin' /> : null}
+                {t('Save')}
+              </Button>
+            </div>
+
+            {/* 已送/剩余：运营判断「今天还能不能再送」的唯一依据。
+                计数周期是北京时间凌晨 2 点（与豆包额度重置同点），
+                不写清楚会让运营在 0-2 点之间误判。 */}
+            {maxPerDayValue > 0 ? (
+              <p
+                className={cn(
+                  'mt-2 text-[11px]',
+                  quotaExhausted ? 'text-amber-600' : 'text-muted-foreground'
+                )}
+              >
+                {quotaExhausted
+                  ? t(
+                      'Daily quota used up ({{routed}}/{{max}}); requests stay on the MegaAI channel until 02:00 Beijing time',
+                      { routed: routedToday, max: maxPerDayValue }
+                    )
+                  : t('Rerouted {{routed}}/{{max}} today, {{remaining}} left', {
+                      routed: routedToday,
+                      max: maxPerDayValue,
+                      remaining: quotaRemaining,
+                    })}
+              </p>
+            ) : null}
+            <p className='text-muted-foreground mt-1 text-[11px] leading-relaxed'>
+              {t(
+                'Requests outside the duration window, or after the daily quota is used up, stay on the MegaAI channel.'
+              )}
+            </p>
+            <p className='text-muted-foreground mt-1 text-[11px] leading-relaxed'>
+              {t(
+                'The daily counter resets at 02:00 Beijing time, the same moment Doubao restores its own quota.'
+              )}
+            </p>
+            <p className='text-muted-foreground mt-1 text-[11px] leading-relaxed'>
+              {t(
+                'Requests carrying a reference video or audio, more than 10 reference images, or when the target has no available channel, stay on the MegaAI channel.'
+              )}
+            </p>
+          </>
+        ) : null}
+      </div>
+
+      {/* 底部固定说明：三件运营最容易误判的事，与去向无关 */}
+      <ul className='text-muted-foreground mt-2 space-y-0.5 text-[11px] leading-relaxed'>
+        <li>
+          {t(
+            'Pricing is unchanged: customers are still billed for the model they requested.'
+          )}
+        </li>
+        <li>
+          {t(
+            'Independent of other reroute switches: it applies only to T3-flash / T5.'
+          )}
+        </li>
+        <li>
+          {t(
+            'Routing changes take effect immediately; the limits above take effect after you press Save.'
+          )}
+        </li>
+      </ul>
     </div>
   )
 }

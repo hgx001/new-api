@@ -30,7 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const t3t5Seedance25Body = `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5","ratio":"9:16"}`
+const t3t5Seedance25Body = `{"model":"T3-seedance-2.5-flash","prompt":"a cat","seconds":"5","ratio":"9:16"}`
 
 const kivoSeedance25Body = `{"model":"seedance-2.5-kivo","prompt":"a cat","seconds":"5","ratio":"9:16"}`
 
@@ -101,8 +101,8 @@ func TestT3T5Seedance25RewritesT3(t *testing.T) {
 	assert.Equal(t, "a cat", decoded["prompt"], "提示词不能被动")
 	assert.Equal(t, "5", decoded["seconds"], "时长原样保留，不吸附")
 	assert.Equal(t, "9:16", decoded["ratio"], "画幅原样保留")
-	assert.Equal(t, seedanceroute_setting.MegaAIT3Model, rec.originModel,
-		"计费原点必须是客户请求的 T3-seedance-2.5")
+	assert.Equal(t, seedanceroute_setting.MegaAIT3FlashModel, rec.originModel,
+		"计费原点必须是客户请求的 T3-seedance-2.5-flash")
 }
 
 func TestT3T5Seedance25RewritesT5(t *testing.T) {
@@ -116,12 +116,17 @@ func TestT3T5Seedance25RewritesT5(t *testing.T) {
 	assert.Equal(t, seedanceroute_setting.MegaAIT5Model, rec.originModel)
 }
 
-// 只命中 T3/T5：其余模型（含目标自身与促销族）一个字都不改。
+// 只命中 T3-flash / T5：其余模型（含目标自身、T3 母本、促销族）一个字都不改。
+//
+// T3 母本（T3-seedance-2.5）是 2026-12-06 特意移出源集合的：它在老机既无
+// abilities 也无渠道，接着它改派等于让一个已下线的商品悄悄复活。
 func TestT3T5Seedance25IgnoresOtherModels(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)
 
-	for _, modelName := range []string{"T1-seedance-2.5", "seedance-2-5", "seedance2.5-特惠"} {
+	for _, modelName := range []string{
+		"T1-seedance-2.5", "seedance-2-5", "seedance2.5-特惠", "T3-seedance-2.5",
+	} {
 		body := `{"model":"` + modelName + `","prompt":"a cat","seconds":"5"}`
 		rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
 		assert.Equal(t, body, rec.body, modelName+" 不该被改派")
@@ -144,7 +149,7 @@ func TestT3T5Seedance25SkipsReferenceVideo(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)
 
-	body := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+	body := `{"model":"T3-seedance-2.5-flash","prompt":"a cat","seconds":"5",` +
 		`"media":[{"type":"reference_video","url":"https://example.com/a.mp4"}]}`
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
 
@@ -211,7 +216,7 @@ func TestT3T5Seedance25LiftsReferenceImages(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)
 
-	body := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+	body := `{"model":"T3-seedance-2.5-flash","prompt":"a cat","seconds":"5",` +
 		`"metadata":{"media":[{"type":"reference_image","url":"https://example.com/a.png"},` +
 		`{"type":"reference_image","url":"https://example.com/b.png"}]}}`
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
@@ -229,7 +234,7 @@ func TestT3T5Seedance25SkipsFrameMedia(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)
 
-	body := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+	body := `{"model":"T3-seedance-2.5-flash","prompt":"a cat","seconds":"5",` +
 		`"media":[{"type":"first_frame","url":"https://example.com/a.png"}]}`
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
 
@@ -242,7 +247,7 @@ func TestT3T5Seedance25SkipsWithoutSeconds(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)
 
-	body := `{"model":"T3-seedance-2.5","prompt":"a cat"}`
+	body := `{"model":"T3-seedance-2.5-flash","prompt":"a cat"}`
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", body)
 
 	assert.Equal(t, body, rec.body, "缺秒数必须留在原链路")
@@ -283,12 +288,12 @@ func TestT3T5Seedance25SkipsTooManyReferenceImages(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)
 
-	over := buildReferenceImageBody(t, "T3-seedance-2.5", seedance25TargetMaxReferenceImages+1)
+	over := buildReferenceImageBody(t, "T3-seedance-2.5-flash", seedance25TargetMaxReferenceImages+1)
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", over)
 	assert.Equal(t, over, rec.body, "超限必须留在 MegaAI")
 	assert.Empty(t, rec.originModel)
 
-	exact := buildReferenceImageBody(t, "T3-seedance-2.5", seedance25TargetMaxReferenceImages)
+	exact := buildReferenceImageBody(t, "T3-seedance-2.5-flash", seedance25TargetMaxReferenceImages)
 	rec = runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", exact)
 	decoded := decodeBody(t, rec.body)
 	assert.Equal(t, seedanceroute_setting.T3T5TargetModel, decoded["model"])
@@ -314,7 +319,7 @@ func TestT3T5Seedance25NormalizesMediaTypeAliases(t *testing.T) {
 	setT3T5Seedance25(t, true)
 	stubChannelAvailable(t, true)
 
-	imageBody := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+	imageBody := `{"model":"T3-seedance-2.5-flash","prompt":"a cat","seconds":"5",` +
 		`"media":[{"type":"image","url":"https://example.com/a.png"}]}`
 	rec := runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", imageBody)
 	decoded := decodeBody(t, rec.body)
@@ -323,7 +328,7 @@ func TestT3T5Seedance25NormalizesMediaTypeAliases(t *testing.T) {
 	require.True(t, ok, "type=image 必须被归一成参考图搬走")
 	assert.Len(t, images, 1)
 
-	videoBody := `{"model":"T3-seedance-2.5","prompt":"a cat","seconds":"5",` +
+	videoBody := `{"model":"T3-seedance-2.5-flash","prompt":"a cat","seconds":"5",` +
 		`"media":[{"type":"video","url":"https://example.com/a.mp4"}]}`
 	rec = runSeedance25ManualRoute(t, "/v1/video/generations", "application/json", videoBody)
 	assert.Equal(t, videoBody, rec.body, "type=video 必须留在 MegaAI，不能静默丢素材")

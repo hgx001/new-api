@@ -652,6 +652,15 @@ func RelayTask(c *gin.Context) {
 		if isKivoSeedance25Rerouted(c) {
 			service.ObserveKivoSeedance25Accepted()
 		}
+
+		// T3-flash / T5 改派的每日条数计数（2026-12-06 用户需求）。
+		//
+		// 与 kivo 同口径、各算各的额度：标记由 middleware/seedance25_manual_route.go
+		// 在改写成功后写入，计数只有在这里（任务落库之后）才发生 ——
+		// 「送了」= 上游真接下了，本地 400 与被上游拒绝的单不扣运营额度。
+		if isT3T5Seedance25Rerouted(c) {
+			service.ObserveT3T5Seedance25Accepted()
+		}
 	}
 
 	if taskErr != nil {
@@ -774,6 +783,19 @@ func shouldRetryTaskRelay(c *gin.Context, channelId int, taskErr *dto.TaskError,
 // 只有打上标记的请求才计入 kivo 的每日条数上限（促销族改派不占这个额度）。
 func isKivoSeedance25Rerouted(c *gin.Context) bool {
 	value, ok := common.GetContextKey(c, constant.ContextKeyKivoSeedance25Rerouted)
+	if !ok {
+		return false
+	}
+	rerouted, _ := value.(bool)
+	return rerouted
+}
+
+// isT3T5Seedance25Rerouted 判断「这条请求是 T3-flash / T5 改派去豆包的」。
+//
+// 标记由 middleware/seedance25_manual_route.go 在请求体改写成功后写入；
+// 只有打上标记的请求才计入 T3/T5 的每日条数上限（kivo 与促销族改派不占这个额度）。
+func isT3T5Seedance25Rerouted(c *gin.Context) bool {
+	value, ok := common.GetContextKey(c, constant.ContextKeyT3T5Seedance25Rerouted)
 	if !ok {
 		return false
 	}
