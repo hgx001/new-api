@@ -360,7 +360,27 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   落到 `seedance-2-0`（满血档开关统一控制），计费原点不变。
 - 不满足条件的请求（窗口外 / 配额满 / 带参考音视频 / 参考图 >10 /
   目标无渠道 / 带首尾帧）一律留在 MegaAI 原链路 —— 所以**源模型必须自己有渠道**，
-  否则这些请求会变成 503。老机 flash 在 ch33 ✅，新机 flash 目前没有路由。
+  否则这些请求会变成 503。两台现在都有：老机 ch33、新机 ch34（见下表）。
+
+**落地状态（2026-12-06 生效，两台同 SHA `7f5ffe546`）**
+
+| 项 | 老机 api.heibaidao.cn | 新机 api2.heibaidao.cn |
+|---|---|---|
+| 源商品渠道 | ch33 MegaAI（flash + T5） | ch34 MegaAI（本轮补上 flash，models id 121 + abilities + `channels.models`） |
+| 目标渠道 | ch20 漫屋 `seedance-2-5` | ch20 漫屋 `seedance-2-5`（同日补路由） |
+| T3/T5 开关 | 开：每日 15 条 + ≥25 秒 | 开：每日 15 条 + ≥25 秒 |
+| kivo 开关 | 开：每日 15 条 + ≥25 秒（12-04 起） | 开：每日 15 条 + ≥25 秒（本轮打开） |
+| 按次价 `ModelPrice` | 0.6575342465753424（¥4.80/次） | 同日补同值 |
+
+两条操作口径（踩过就别再踩）：
+
+- **改开关只能走 admin 接口**（`POST /api/video-route/policy/{t3t5-seedance25,seedance25-kivo}`，
+  请求体 `{enabled,max_per_day,min_seconds}`），**不要直改 `options` 表的 JSON**：
+  进程内还有一份 Options 缓存，直改要等重启才生效。
+- access token 鉴权**必须同时带 `New-Api-User: <用户 id>`**，少了它 token 再对也报
+  401「New-Api-User header not provided」。
+- 两组计数各自独立但**抢的是同一条豆包额度**（ch20）：kivo 15 + T3/T5 15，
+  最坏一天 30 条打到同一批额度上；要收口先调 `max_per_day`，别指望一边满额连带拦住另一边。
 
 ## 有赞 magi-2：按分辨率按条计费、缺省 1080p（2026-11-25）
 
