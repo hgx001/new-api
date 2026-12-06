@@ -258,6 +258,54 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if taskErr := validatePerCallFixedTier(req); taskErr != nil {
 		return taskErr
 	}
+	// wan3.0-video-px 固定 720P：显式 480P / 1080P 必须 400（2026-12-06 上架口径）。
+	// 与按次档同一条规矩：静默改档 =「付了一个档的钱拿到另一个档的片」。
+	if taskErr := validateWan30PxExplicitResolution(req, info); taskErr != nil {
+		return taskErr
+	}
+	return nil
+}
+
+// validateWan30PxExplicitResolution 校验直连 px 的请求显式要的分辨率。
+//
+// px 对外**固定 720P、¥4.5/条**（2026-12-06 老板口径）：上游 480P 成本 ¥3/条、
+// 1080P ¥4.5/条，单一售价下 480P 亏 1.5、1080P 毛利归零 —— 两档都不卖。
+// 显式要 480P / 1080P 必须 400：静默升 480P 是「收贵档的钱」、静默降 1080P
+// 是「降清晰度」，都比明确报错更伤信任。
+//
+// ⚠️ **改派来的请求不拦**：促销族（seedance2.5-特惠）常驻改派到 px 执行时，
+// RouteOriginModel 是源模型 —— 源模型层的 validatePromoResolutionForModel
+// 已把 1080P 拒掉、480P 升 720P 是特惠的既有交付语义，不能在这里二次拒绝
+// 把老客户的 480P 特惠单打挂。只有客户直接买 px（origin 为空或等于自身）才卡。
+func validateWan30PxExplicitResolution(req relaycommon.TaskSubmitReq, info *relaycommon.RelayInfo) *dto.TaskError {
+	if !isWan30PxModel(req.Model) {
+		return nil
+	}
+	if info != nil {
+		if origin := strings.TrimSpace(info.RouteOriginModel); origin != "" && origin != req.Model {
+			return nil
+		}
+	}
+	rejected := func(raw string) *dto.TaskError {
+		return service.TaskErrorWrapperLocal(
+			errors.Errorf("分辨率 %q 不受支持：该模型固定 720P 交付（¥4.5/条），请把分辨率改为 720P 或不传",
+				strings.TrimSpace(raw)),
+			"invalid_resolution", http.StatusBadRequest)
+	}
+	candidates := []string{req.Resolution}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["resolution"].(string); ok {
+			candidates = append(candidates, raw)
+		}
+	}
+	for _, raw := range candidates {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		if normalized := normalizeResolution(raw); normalized != "" && normalized != wan30PxDefaultResolution {
+			return rejected(raw)
+		}
+	}
 	return nil
 }
 
@@ -1050,6 +1098,18 @@ func normalizeResolutionForModel(model, resolution string) string {
 		switch resolution {
 		case perCallFixedResolution:
 			return perCallFixedResolution
+		default:
+			return ""
+		}
+	}
+	// wan3.0-video-px：2026-12-06 起对外**固定 720P、¥4.5/条**单档在售。
+	// 显式 480P / 1080P 由 validateWan30PxExplicitResolution 400（480P 静默
+	// 升档会掩盖「上游目录哪天改价」的口径漂移，1080P 静默降档是降清晰度）；
+	// 这里只负责把不认识的写法引到缺省档。
+	if isWan30PxModel(model) {
+		switch resolution {
+		case wan30PxDefaultResolution:
+			return wan30PxDefaultResolution
 		default:
 			return ""
 		}
@@ -2345,7 +2405,8 @@ func buildKivoRequestBody(
 // 要点：
 //   - 时长字段只发 **seconds**（文档说 seconds / duration 都收，但同时传必须一致；
 //     只发一个就不存在「上游认哪个」的不确定性，与 hk-wan3 同形）；
-//   - resolution 下发**小写**（480p / 720p / 1080p，文档示例即小写）；
+//   - resolution 下发**小写**且恒为 720p（2026-12-06 起固定单档，见
+//     wan30PxResolutions / validateWan30PxExplicitResolution）；
 //   - 素材统一走 media（reference_image / reference_video / reference_audio /
 //     first_frame），与 hk-wan3 一致；
 //   - **成片音轨显式开**：上游 `audio` 默认 true，但业务口径是必须有声，
@@ -2357,7 +2418,7 @@ func buildWan30PxRequestBody(
 ) ([]byte, error) {
 	resolution := strings.ToLower(resolveResolutionForModel(req, req.Model))
 	if resolution == "" {
-		// 理论上到不了：分辨率已归一为 480P/720P/1080P。
+		// 理论上到不了：分辨率已归一为 720P（px 固定单档）。
 		// 真到了说明调用顺序被人改坏了 —— 明确报错，不要发一个上游不认的档位。
 		return nil, errors.Errorf("wan3.0-video-px 无法推导合法分辨率：resolution=%q", req.Resolution)
 	}
@@ -2478,7 +2539,8 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		resolution := resolveResolutionForModel(req, modelName)
 		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
 	}
-	// wan3.0-video-px：上游「按条 + 分辨率档」（480P ¥3 / 720P ¥3.5 / 1080P ¥4.5 每条），
+	// wan3.0-video-px：上架商品（2026-12-06 起）「按条 + 固定 720P」，
+	// ModelPrice ¥4.5/条（0.6164383561643836 USD），倍率恒 1 ——
 	// 与时长、参考素材都无关。
 	//
 	// ⚠️ 但这里的 modelName 是**请求体里的**模型名。促销族常驻改派后它是 px，
@@ -2497,7 +2559,7 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 				"size":    resolutionRatioForModel(origin, originResolution),
 			}
 		}
-		// 直连 px（本站不单卖，未配 ModelPrice 时在价格阶段就 400）：按条只报 size。
+		// 直连 px（上架商品，ModelPrice ¥4.5/条 固定 720P）：按条只报 size（恒 1）。
 		resolution := resolveResolutionForModel(req, modelName)
 		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
 	}

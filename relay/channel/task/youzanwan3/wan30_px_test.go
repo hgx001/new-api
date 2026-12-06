@@ -11,20 +11,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// wan3.0-video-px（2026-12-05 接入，促销族常驻执行链路）的契约照上游
+// wan3.0-video-px（2026-12-05 接入，2026-12-06 上架为独立商品）的契约照上游
 // api.youzan666.vip/docs + /api/pricing：
 //   - 时长 2–30 整数秒，缺省 5；
-//   - 分辨率 480p / 720p / 1080p，缺省 720p；
+//   - 对外**固定 720P**（¥4.5/条），显式 480P / 1080P 由校验 400；
 //   - 画幅 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / **adaptive**，缺省 16:9；
 //   - 素材 10 图 / 5 视频 / 5 音频、合计 20；**只支持首帧、不支持尾帧**；
-//   - **按条计费**：480P ¥3 / 720P ¥3.5 / 1080P ¥4.5，与时长无关。
+//   - **按条计费**：ModelPrice ¥4.5/条（0.6164383561643836 USD），
+//     size 倍率恒 1，与时长无关。
 //
-// 这组测试钉住五件容易回退的事：
+// 这组测试钉住六件容易回退的事：
 //  1. 时长下界是 2 秒（不是 hk-wan3 的 4 秒、也不是标准版的 10 秒）；
-//  2. 三档分辨率都放行，缺省 720P；
+//  2. 分辨率固定 720P：不传落 720P，显式 480P / 1080P 被 Validate 400；
 //  3. 画幅认 adaptive（不是 hk / mw 的 auto）；
 //  4. 尾帧必须拒、首帧必须放、参考音视频不能被老闸门拦掉；
-//  5. 计费口径：直连按条（只有 size），改派来的按源模型（seconds + size）。
+//  5. 计费口径：直连按条（size=1、无 seconds），改派来的按源模型（seconds + size）；
+//  6. 改派来的请求不做 px 的分辨率硬校验（特惠的 480P 升档语义保留）。
 
 func TestWan30PxDurationBounds(t *testing.T) {
 	cases := []struct {
@@ -55,22 +57,83 @@ func TestWan30PxDurationBounds(t *testing.T) {
 	}
 }
 
-// TestWan30PxKeepsAllThreeResolutions 480P 是最便宜的一档（上游 ¥3/条），
-// 静默升到 720P 就是「客户要便宜档、我们按贵档收」。
-func TestWan30PxKeepsAllThreeResolutions(t *testing.T) {
+// TestWan30PxResolutionFixedTo720P 上架后只卖 720P：
+// 不传 / 乱写落缺省 720P；显式 480P / 1080P 由 validateWan30PxExplicitResolution 400。
+func TestWan30PxResolutionFixedTo720P(t *testing.T) {
 	cases := []struct {
 		raw  string
 		want string
 	}{
-		{"480P", "480P"},
 		{"720P", "720P"},
-		{"1080p", "1080P"},
-		{"", "720P"},   // 文档缺省 720p
-		{"4K", "720P"}, // 不认的档位 → 缺省
+		{"720p", "720P"},
+		{"", "720P"},   // 缺省
+		{"4K", "720P"}, // 不认的档位 → 缺省（显示层语义）
 	}
 	for _, tc := range cases {
 		req := relaycommon.TaskSubmitReq{Model: wan30PxModel, Resolution: tc.raw}
 		assert.Equal(t, tc.want, resolveResolutionForModel(req, req.Model), "resolution=%q", tc.raw)
+	}
+}
+
+// TestWan30PxExplicitOtherResolutionRejected 直连 px 显式要 480P / 1080P
+// 必须 400：固定档商品「传了别的档还给片」等于价格口径失控。
+func TestWan30PxExplicitOtherResolutionRejected(t *testing.T) {
+	cases := []struct {
+		name  string
+		req   relaycommon.TaskSubmitReq
+		meta  map[string]interface{}
+		valid bool
+	}{
+		{
+			name:  "显式 480P 拒",
+			req:   relaycommon.TaskSubmitReq{Model: wan30PxModel, Resolution: "480P"},
+			valid: false,
+		},
+		{
+			name:  "显式 1080P 拒（metadata 写法同拒）",
+			req:   relaycommon.TaskSubmitReq{Model: wan30PxModel, Resolution: "1080p"},
+			valid: false,
+		},
+		{
+			name:  "metadata 里藏 1080P 同样拒",
+			req:   relaycommon.TaskSubmitReq{Model: wan30PxModel, Metadata: map[string]interface{}{"resolution": "1080P"}},
+			valid: false,
+		},
+		{
+			name:  "显式 720P 放行",
+			req:   relaycommon.TaskSubmitReq{Model: wan30PxModel, Resolution: "720P"},
+			valid: true,
+		},
+		{
+			name:  "不传分辨率放行（落缺省 720P）",
+			req:   relaycommon.TaskSubmitReq{Model: wan30PxModel},
+			valid: true,
+		},
+		{
+			name:  "乱写（4K）不拦：resolve 落缺省 720P，与全站口径一致",
+			req:   relaycommon.TaskSubmitReq{Model: wan30PxModel, Resolution: "4K"},
+			valid: true,
+		},
+		{
+			name:  "改派来的请求不拦（特惠的 480P 升档语义保留）",
+			req:   relaycommon.TaskSubmitReq{Model: wan30PxModel, Resolution: "480P"},
+			valid: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var info *relaycommon.RelayInfo
+			if tc.name == "改派来的请求不拦（特惠的 480P 升档语义保留）" {
+				info = &relaycommon.RelayInfo{RouteOriginModel: "seedance2.5-特惠"}
+			}
+			taskErr := validateWan30PxExplicitResolution(tc.req, info)
+			if tc.valid {
+				assert.Nil(t, taskErr)
+			} else {
+				require.NotNil(t, taskErr, "必须 400")
+				assert.Equal(t, 400, taskErr.StatusCode)
+			}
+		})
 	}
 }
 
@@ -143,8 +206,8 @@ func TestWan30PxRequestBodyShape(t *testing.T) {
 	require.NotNil(t, parsed["media"])
 }
 
-// TestWan30PxBillingIsPerCall 直连 px 时按条计费：只报 size 倍率，
-// **绝不带 seconds** —— 带了会把 ¥3.5 一条乘成 ¥3.5×秒数。
+// TestWan30PxBillingIsPerCall 直连 px 时按条计费：只报 size 倍率（固定 720P → 恒 1），
+// **绝不带 seconds** —— 带了会把 ¥4.5 一条乘成 ¥4.5×秒数。
 func TestWan30PxBillingIsPerCall(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	adaptor := &TaskAdaptor{}
@@ -155,16 +218,12 @@ func TestWan30PxBillingIsPerCall(t *testing.T) {
 		return adaptor.EstimateBilling(c, &relaycommon.RelayInfo{OriginModelName: wan30PxModel})
 	}
 
-	got := billing(relaycommon.TaskSubmitReq{Model: wan30PxModel, Duration: 10, Resolution: "480P"})
-	assert.InDelta(t, 1.0, got["size"], 1e-9)
+	got := billing(relaycommon.TaskSubmitReq{Model: wan30PxModel, Duration: 10})
+	assert.InDelta(t, 1.0, got["size"], 1e-9, "固定 720P 单档 → 倍率恒 1")
 	assert.NotContains(t, got, "seconds", "按条计费不能带秒数")
 
 	got = billing(relaycommon.TaskSubmitReq{Model: wan30PxModel, Duration: 10, Resolution: "720P"})
-	assert.InDelta(t, 3.5/3.0, got["size"], 1e-6)
-	assert.NotContains(t, got, "seconds")
-
-	got = billing(relaycommon.TaskSubmitReq{Model: wan30PxModel, Duration: 10, Resolution: "1080P"})
-	assert.InDelta(t, 4.5/3.0, got["size"], 1e-6)
+	assert.InDelta(t, 1.0, got["size"], 1e-6)
 	assert.NotContains(t, got, "seconds")
 }
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/QuantumNous/new-api/relay/channel/task/youzanwan3"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
+	"github.com/QuantumNous/new-api/setting/youzanwan3_setting"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -197,4 +198,28 @@ func TestLowestPricedTierPicksCheapest(t *testing.T) {
 	})
 	assert.Equal(t, "1080P", resolution)
 	assert.Equal(t, 0.25, price)
+}
+
+// TestWan30PxPinnedByFixedPrices 锁定 wan3.0-video-px 的钉价链路（2026-12-06 上架）：
+//
+//	对外 ¥4.5/条、固定 720P —— 售价是老板给的承诺价，不能跟着上游成本浮动。
+//
+// FixedPrices 缺了 px（或键写错）时，同步任务会用上游成本（720P ¥3.5/条）
+// 改写 ModelPrice，对外报价静默缩水 ¥1 且无任何痕迹 —— 这正是 FixedPrices
+// 存在的理由。基准档推导（lowestPricedTier）必须落在 720P/4.5，
+// 让 ratios = {"720P": 1.0} 与 ModelPrice = 4.5/7.3 逐位一致。
+func TestWan30PxPinnedByFixedPrices(t *testing.T) {
+	tiers := youzanwan3_setting.Get().FixedPrices["wan3.0-video-px"]
+	require.NotNil(t, tiers, "FixedPrices 必须钉住 wan3.0-video-px，否则同步任务会用上游成本改价")
+	assert.Equal(t, 4.5, tiers["720P"], "售价 ¥4.5/条（2026-12-06 老板口径）")
+	_, has480 := tiers["480P"]
+	_, has1080 := tiers["1080P"]
+	assert.False(t, has480 && tiers["480P"] > 0, "480P 不卖：卖 4.5 亏 1.5")
+	assert.False(t, has1080 && tiers["1080P"] > 0, "1080P 不卖：毛利归零")
+
+	baseResolution, basePrice := lowestPricedTier(tiers)
+	assert.Equal(t, "720P", baseResolution)
+	assert.Equal(t, 4.5, basePrice)
+	assert.InDelta(t, 4.5/7.3, basePrice/ratio_setting.USD2RMB, 1e-12,
+		"ModelPrice 落库值 = 4.5 / USD2RMB，与 ratio_setting 的换算口径一致")
 }
