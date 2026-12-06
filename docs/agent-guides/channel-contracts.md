@@ -353,6 +353,13 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   同口径（北京时间 02:00 滚动），手动重开开关 = 计数归零；
   计数打在受理成功之后（`service.ObserveT3T5Seedance25Accepted`），
   路由层只打 `ContextKeyT3T5Seedance25Rerouted`。
+- **改派前在途占位**（2026-12-06 审查补丁，kivo 同款）：判定在路由层、+1 在受理
+  之后，两者之间的窗口原本没有任何互斥 —— 同一瞬间的 N 条请求会一起读到
+  「还没满」全部放行，闸门在批量提交下失效。现在改派前先
+  `Reserve*Seedance25Slot`（进程内计数，不落库），请求结束一律
+  `Release*Seedance25Slot`，闸门实际口径 = **routed + inflight >= max**。
+  被挡板拦下（带参考音视频 / 参考图超限 / 目标无渠道 / 改写失败）的请求
+  会**立即**释放，不占着额度。占位不参与计数，受理后仍照常 +1。
 - **时长窗口** `t3t5_seedance25_min_seconds` / `max_seconds`（闭区间，0 = 不限）。
 - 与 kivo 那组 `seedance25_kivo_*` **各自独立**（按次 vs 按秒，成本曲线不同）：
   一边满额不许连坐另一边；两颗开关也不互斥（不同商品，只是目标相同）。

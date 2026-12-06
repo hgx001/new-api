@@ -326,8 +326,39 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 		// 差价），但计费必须按客户买的那一档算 —— 所以先把原始档位记下来。
 		originalTier := sourceResolutionTier(body)
 
+		// ── 原子占位（2026-12-06 审查发现超发后补）──
+		//
+		// 上面那次 manualRouteQuotaExhausted 只是「明显已满」的便宜早退；
+		// 真正保证不超发的是这里的占位：读计数与占槽在 setting 层同一把锁里完成，
+		// 并发 N 条时只有 max - routed 条能拿到槽位。
+		//
+		// 占位放在这里而不是更早：前面那些挡板（首尾帧 / 参考音视频 / 参考图超限 /
+		// 目标无渠道）注定不改派的请求不该压着槽位，否则会把能送的单挡在门外。
+		// 成功送出去的要占着槽位直到请求结束 —— 那时计数才 +1（受理之后），
+		// 中间这段空窗正是超发的来源。
+		if !manualRouteReserveSlot(sourceModel, now) {
+			spent := manualRouteQuotaSpent(sourceModel, now)
+			_, maxPerDay := manualRouteQuotaProgress(sourceModel, now)
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由跳过 %s 改派：今日配额已满（已送+在途 %d/%d 条），保持 %s 原链路",
+				manual.label, spent, maxPerDay, sourceModel))
+			c.Next()
+			return
+		}
+		// 释放必须成对且只释放一次：改写失败要在**进入下游之前**释放（那条请求
+		// 走的是源链路，不该压着豆包槽位）；正常改派则等 c.Next() 跑完再释放。
+		slotReleased := false
+		releaseSlot := func() {
+			if !slotReleased {
+				slotReleased = true
+				manualRouteReleaseSlot(sourceModel)
+			}
+		}
+		defer releaseSlot()
+
 		rewritten, ok := rewriteBodyForDoubaoWithDuration(c, body, seedanceroute_setting.Policy{}, targetModel, seconds)
 		if !ok {
+			releaseSlot()
 			logger.LogInfo(c, fmt.Sprintf(
 				"条件路由跳过 %s 改派：请求体无法安全转成目标契约，保持 %s 原链路", manual.label, sourceModel))
 			c.Next()
@@ -342,6 +373,8 @@ func Seedance25ManualRoute() gin.HandlerFunc {
 		}
 
 		if !applyRewrittenBody(c, rewritten, sourceModel) {
+			// 改写没落地 = 这条请求仍走源链路，槽位要立刻还回去。
+			releaseSlot()
 			c.Next()
 			return
 		}
@@ -499,6 +532,43 @@ func manualRouteQuotaProgress(sourceModel string, now int64) (routed, maxPerDay 
 	}
 	return seedanceroute_setting.T3T5Seedance25RoutedToday(now),
 		seedanceroute_setting.T3T5Seedance25MaxPerDay()
+}
+
+// manualRouteReserveSlot 是「判定 + 占位」的原子版本（2026-12-06 审查发现超发后补）。
+//
+// 为什么需要它：上面的 manualRouteQuotaExhausted 只**读**计数，真正 +1 发生在
+// 任务落库之后（service.Observe*）。两条读之间没有任何互斥 —— 同一瞬间进来的
+// N 条请求会一起读到「还没满」而全部送出去，15 条/天的闸门在批量提交下失效。
+// 这里在读计数后立刻占一个在途槽（进程内、不落库），把「判定→送单」这段窗口
+// 收成原子的：闸门的实际口径 = routed + inflight >= max。
+//
+// 占位要在所有其它闸门都过了之后再占（见调用点）：早占会让「带参考视频」
+// 这类注定不改派的请求也压着槽位，把能送的单挡在门外。
+//
+// 返回 false 表示本周期已满，调用方应放行原请求（留在源链路）。
+func manualRouteReserveSlot(sourceModel string, now int64) bool {
+	if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+		return seedanceroute_setting.ReserveKivoSeedance25Slot(now)
+	}
+	return seedanceroute_setting.ReserveT3T5Seedance25Slot(now)
+}
+
+// manualRouteReleaseSlot 释放 manualRouteReserveSlot 占的槽位（必须成对调用）。
+func manualRouteReleaseSlot(sourceModel string) {
+	if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+		seedanceroute_setting.ReleaseKivoSeedance25Slot()
+		return
+	}
+	seedanceroute_setting.ReleaseT3T5Seedance25Slot()
+}
+
+// manualRouteQuotaSpent 返回「已送 + 在途」，只给日志用。
+func manualRouteQuotaSpent(sourceModel string, now int64) (spent int) {
+	routed, _ := manualRouteQuotaProgress(sourceModel, now)
+	if seedanceroute_setting.IsKivoSeedance25SourceModel(sourceModel) {
+		return routed + seedanceroute_setting.KivoSeedance25Inflight()
+	}
+	return routed + seedanceroute_setting.T3T5Seedance25Inflight()
 }
 
 // secondsWindowLabel 是两条改派路共用的窗口文案（闭区间语义）。
