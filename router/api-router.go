@@ -210,10 +210,12 @@ func SetApiRouter(router *gin.Engine) {
 			// 计费仍按客户请求的 hk-wan3；关闭 = 留在 hk-wan3。
 			videoRouteAdmin.POST("/policy/wan3-hk-wan3-tj", controller.SetWan3HkWan3TjAdmin)
 
-			// MegaAI T3/T5 → seedance-2-5 的手动改派开关（2026-12-04，默认关闭）：
-			// 打开 = T3-seedance-2.5 / T5-seedance-2.5（渠道 33 MegaAI）的请求
-			// 改派 seedance-2-5（渠道 20 漫屋），计费仍按客户请求的 T3/T5 按次价；
-			// 关闭 = 留在 MegaAI。与其它换货开关不互斥（不同商品）。
+			// MegaAI T3/T5 → seedance-2-5 的手动改派开关（2026-12-04，默认关闭；2026-12-06 加条件）：
+			// 源商品只有 T3-seedance-2.5-flash 与 T5-seedance-2.5（渠道 33 MegaAI）；
+			// 母本 T3-seedance-2.5 刻意不收（老机已无渠道，收进来等于让下线商品复活）。
+			// 打开 = 命中时长窗口且当日配额未满的请求改派 seedance-2-5（渠道 20 漫屋），
+			// 计费仍按客户请求的 T3/T5 按次价；条件不满足则留在 MegaAI（故源模型必须自己有渠道）。
+			// 与 kivo 开关各自独立计数，互不偷额度；与其它换货开关不互斥（不同商品）。
 			videoRouteAdmin.POST("/policy/t3t5-seedance25", controller.SetT3T5Seedance25Admin)
 
 			// seedance-2.5-kivo → seedance-2-5 的手动改派开关（2026-12-04，默认关闭）：
