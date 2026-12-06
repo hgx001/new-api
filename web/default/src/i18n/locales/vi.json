@@ -5807,6 +5807,18 @@
     "Zero retention": "Không lưu dữ liệu",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "This server model is not available right now": "Mẫu máy chủ này hiện không khả dụng",
+    "No server model can be ordered at the moment": "Hiện không thể đặt mua bất kỳ mẫu máy chủ nào",
+    "Machines are prepared by hand, so sales are paused until the next batch is ready. Please contact the admin to confirm when the model you want can be delivered.": "Máy được chuẩn bị thủ công nên việc bán tạm dừng cho đến khi lô tiếp theo sẵn sàng. Vui lòng liên hệ quản trị viên để biết khi nào mẫu bạn muốn có thể bàn giao.",
+    "Nothing has been charged. Your configuration is kept, and you can place the order once sales resume.": "Chưa bị trừ bất kỳ khoản phí nào. Cấu hình của bạn được giữ lại và bạn có thể đặt hàng khi việc bán được mở lại.",
+    "Got it": "Đã hiểu",
+    "Sales paused": "Đã tạm dừng bán",
+    "Sales resumed": "Đã mở lại bán",
+    "Failed to update the sales switch": "Cập nhật công tắc bán hàng thất bại",
+    "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "Đang tạm dừng bán: mọi mẫu đều hiển thị thông báo không khả dụng khi khách nhấn thanh toán",
+    "Sales are open: customers can place orders normally": "Đang mở bán: khách có thể đặt hàng bình thường",
+    "Resume sales": "Mở lại bán",
+    "Pause sales": "Tạm dừng bán"
   }
 }

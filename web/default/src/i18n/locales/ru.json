@@ -5807,6 +5807,18 @@
     "Zero retention": "Без хранения данных",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "This server model is not available right now": "Эта модель сервера сейчас недоступна",
+    "No server model can be ordered at the moment": "Сейчас нельзя заказать ни одну модель сервера",
+    "Machines are prepared by hand, so sales are paused until the next batch is ready. Please contact the admin to confirm when the model you want can be delivered.": "Машины готовятся вручную, поэтому продажи приостановлены до готовности следующей партии. Свяжитесь с админом, чтобы узнать, когда нужная модель будет доступна.",
+    "Nothing has been charged. Your configuration is kept, and you can place the order once sales resume.": "Оплата не производилась. Ваша конфигурация сохранена, и вы сможете оформить заказ после возобновления продаж.",
+    "Got it": "Понятно",
+    "Sales paused": "Продажи приостановлены",
+    "Sales resumed": "Продажи возобновлены",
+    "Failed to update the sales switch": "Не удалось изменить переключатель продаж",
+    "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "Продажи приостановлены: при попытке оплаты все модели показывают уведомление о недоступности",
+    "Sales are open: customers can place orders normally": "Продажи открыты: клиенты могут оформлять заказы как обычно",
+    "Resume sales": "Возобновить продажи",
+    "Pause sales": "Приостановить продажи"
   }
 }

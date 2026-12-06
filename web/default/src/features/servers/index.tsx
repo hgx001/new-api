@@ -31,15 +31,19 @@ import { toast } from 'sonner'
 
 import { PublicLayout } from '@/components/layout'
 import { Footer } from '@/components/layout/components/footer'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { ROLE } from '@/lib/roles'
+import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-import { newRequestId, quoteServer } from './api'
+import { newRequestId, quoteServer, ServerApiError } from './api'
 import { BillingPanel } from './components/billing-panel'
 import { CheckoutDialog } from './components/checkout-dialog'
 import { ConfigSection } from './components/config-section'
 import { InstanceConsole } from './components/instance-console'
 import { PasswordDialog } from './components/password-dialog'
+import { PurchasePausedDialog } from './components/purchase-paused-dialog'
 import { ResourceNotice } from './components/resource-notice'
 import { ServerHero } from './components/server-hero'
 import { WeChatContactDialog } from './components/wechat-contact-dialog'
@@ -62,6 +66,8 @@ import {
   useServerOrderStatus,
   useServerOrders,
   useServerPayMethods,
+  useServerPurchaseStatus,
+  useSetServerPurchaseStatus,
 } from './hooks/use-servers'
 import { localizedServerError } from './lib/errors'
 import { defaultConfigFor } from './lib/pricing'
@@ -159,6 +165,8 @@ export function ServersContent({
   // 「资源紧张」引导：微信弹窗与收银台的轻确认门槛
   const [contactOpen, setContactOpen] = useState(false)
   const [contactConfirmed, setContactConfirmed] = useState(false)
+  // 停售提示：所有型号点「支付」都只弹这一屏
+  const [purchasePausedOpen, setPurchasePausedOpen] = useState(false)
 
   const instancesQuery = useServerInstances(isAuthenticated)
   const servers = instancesQuery.data?.items ?? []
@@ -167,6 +175,12 @@ export function ServersContent({
   const payMethods = payMethodsQuery.data?.methods ?? []
   const ordersQuery = useServerOrders(isAuthenticated)
   const actions = useServerActions()
+  // 售卖总闸门：默认按「可售」处理，真实的停售状态以后端为准 ——
+  // 拿不到状态时让请求打到后端，由后端给出同一句提示，不会出现两套口径。
+  const purchaseStatusQuery = useServerPurchaseStatus()
+  const purchasePaused = purchaseStatusQuery.data?.purchasePaused === true
+  const purchaseSwitch = useSetServerPurchaseStatus()
+  const isAdmin = Boolean(auth.user?.role && auth.user.role >= ROLE.ADMIN)
   // 实例运维操作（开关机/重启/续费/释放/改密）与控制台共用一份实现
   const instanceActions = useInstanceActions()
 
@@ -291,6 +305,14 @@ export function ServersContent({
    *     支付完成后在同一个弹窗里展示凭据。
    */
   const handlePay = useCallback(async () => {
+    // 停售期间不往后走：连下单请求都不发，避免客户看到「余额不足」
+    // 「参数错误」这类更让人困惑的失败，也避免在库里留下半张订单。
+    // 后端还有同样的闸门，这里只是把体验挡在前面，不是唯一防线。
+    if (purchasePaused) {
+      setPurchasePausedOpen(true)
+      return
+    }
+
     setPaying(true)
     try {
       const result = await actions.purchase.mutateAsync({
@@ -323,6 +345,12 @@ export function ServersContent({
         )
       )
     } catch (error) {
+      // 服务端闸门比前端新（刚被管理员关掉）：同样给出这一句，
+      // 而不是把「purchase_paused」翻译成一句泛泛的失败。
+      if (error instanceof ServerApiError && error.code === 'purchase_paused') {
+        setPurchasePausedOpen(true)
+        return
+      }
       toast.error(localizedServerError(error, t))
     } finally {
       setPaying(false)
@@ -332,6 +360,7 @@ export function ServersContent({
     actions.purchase,
     checkoutRequestId,
     config,
+    purchasePaused,
     selectedMethod,
     t,
   ])
@@ -357,6 +386,24 @@ export function ServersContent({
       80
     )
   }, [])
+
+  /**
+   * 管理员切闸门。
+   *
+   * 到货就恢复、卖完就停 —— 这不该是一个发版动作。切换后本地缓存立刻
+   * 更新，管理员自己刷新页面也能看到同样的状态。
+   */
+  const handleTogglePurchase = useCallback(
+    async (paused: boolean) => {
+      try {
+        await purchaseSwitch.mutateAsync(paused)
+        toast.success(paused ? t('Sales paused') : t('Sales resumed'))
+      } catch {
+        toast.error(t('Failed to update the sales switch'))
+      }
+    },
+    [purchaseSwitch, t]
+  )
 
   const handlePasswordSubmit = useCallback(
     async (password: string) => {
@@ -387,6 +434,41 @@ export function ServersContent({
       <div className='bg-[#f5f9f7]'>
         {/* 主区 */}
         <section className='mx-auto max-w-6xl px-4 py-10 md:py-14'>
+          {/* 管理员专属：停售开关。客户看不到这一条 —— 对他们来说
+              「有没有货」只需要在点支付时知道一次。 */}
+          {isAdmin && (
+            <div
+              className={cn(
+                'mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3',
+                purchasePaused
+                  ? 'border-[#f0d9a8] bg-[#fffaf0]'
+                  : 'border-border/70 bg-muted/40'
+              )}
+            >
+              <span
+                className={cn(
+                  'text-xs leading-relaxed',
+                  purchasePaused ? 'text-[#8a6a3a]' : 'text-muted-foreground'
+                )}
+              >
+                {purchasePaused
+                  ? t(
+                      'Sales are paused: every model shows the unavailable notice when a customer tries to pay'
+                    )
+                  : t('Sales are open: customers can place orders normally')}
+              </span>
+              <Button
+                size='sm'
+                variant='outline'
+                disabled={purchaseSwitch.isPending}
+                onClick={() => void handleTogglePurchase(!purchasePaused)}
+                className='shrink-0 rounded-lg'
+              >
+                {purchasePaused ? t('Resume sales') : t('Pause sales')}
+              </Button>
+            </div>
+          )}
+
           {/* 资源由人工排期：在选配置之前就告知，避免用户挑完一轮
               到收银台才发现要先联系管理员。 */}
           <ResourceNotice
@@ -533,6 +615,12 @@ export function ServersContent({
         onOpenChange={setContactOpen}
         configSummary={configSummary}
         onConfirmed={() => setContactConfirmed(true)}
+      />
+
+      <PurchasePausedDialog
+        open={purchasePausedOpen}
+        onOpenChange={setPurchasePausedOpen}
+        onContact={() => setContactOpen(true)}
       />
 
       <PasswordDialog

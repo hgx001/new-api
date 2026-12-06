@@ -5807,6 +5807,18 @@
     "Zero retention": "Zero retention",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "This server model is not available right now": "This server model is not available right now",
+    "No server model can be ordered at the moment": "No server model can be ordered at the moment",
+    "Machines are prepared by hand, so sales are paused until the next batch is ready. Please contact the admin to confirm when the model you want can be delivered.": "Machines are prepared by hand, so sales are paused until the next batch is ready. Please contact the admin to confirm when the model you want can be delivered.",
+    "Nothing has been charged. Your configuration is kept, and you can place the order once sales resume.": "Nothing has been charged. Your configuration is kept, and you can place the order once sales resume.",
+    "Got it": "Got it",
+    "Sales paused": "Sales paused",
+    "Sales resumed": "Sales resumed",
+    "Failed to update the sales switch": "Failed to update the sales switch",
+    "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "Sales are paused: every model shows the unavailable notice when a customer tries to pay",
+    "Sales are open: customers can place orders normally": "Sales are open: customers can place orders normally",
+    "Resume sales": "Resume sales",
+    "Pause sales": "Pause sales"
   }
 }

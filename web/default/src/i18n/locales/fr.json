@@ -5807,6 +5807,18 @@
     "Zero retention": "Aucune rétention",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "This server model is not available right now": "Ce modèle de serveur n'est pas disponible pour le moment",
+    "No server model can be ordered at the moment": "Aucun modèle de serveur ne peut être commandé actuellement",
+    "Machines are prepared by hand, so sales are paused until the next batch is ready. Please contact the admin to confirm when the model you want can be delivered.": "Les machines sont préparées manuellement ; la vente est suspendue jusqu'à ce que le prochain lot soit prêt. Contactez l'admin pour savoir quand le modèle souhaité pourra être livré.",
+    "Nothing has been charged. Your configuration is kept, and you can place the order once sales resume.": "Aucun montant n'a été débité. Votre configuration est conservée et vous pourrez commander dès la reprise des ventes.",
+    "Got it": "Compris",
+    "Sales paused": "Ventes suspendues",
+    "Sales resumed": "Ventes reprises",
+    "Failed to update the sales switch": "Échec de la mise à jour de l'interrupteur de vente",
+    "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "Ventes suspendues : chaque modèle affiche l'avis d'indisponibilité lorsqu'un client tente de payer",
+    "Sales are open: customers can place orders normally": "Ventes ouvertes : les clients peuvent commander normalement",
+    "Resume sales": "Reprendre les ventes",
+    "Pause sales": "Suspendre les ventes"
   }
 }

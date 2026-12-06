@@ -5807,6 +5807,18 @@
     "Zero retention": "データ保持なし",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "This server model is not available right now": "このサーバー機種は現在ご利用いただけません",
+    "No server model can be ordered at the moment": "現在、すべての機種で受注を停止しています",
+    "Machines are prepared by hand, so sales are paused until the next batch is ready. Please contact the admin to confirm when the model you want can be delivered.": "機器は手作業で準備しているため、次のロットの準備が整うまで販売を停止しています。ご希望の機種の納品時期については管理者にお問い合わせください。",
+    "Nothing has been charged. Your configuration is kept, and you can place the order once sales resume.": "料金は発生していません。選択した構成は保持され、販売再開後にそのまま注文できます。",
+    "Got it": "了解しました",
+    "Sales paused": "販売を停止しました",
+    "Sales resumed": "販売を再開しました",
+    "Failed to update the sales switch": "販売スイッチの更新に失敗しました。しばらくしてから再試行してください。",
+    "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "販売停止中：お客様が「支払う」を押すと、すべての機種で「このサーバー機種は現在ご利用いただけません」と表示されます",
+    "Sales are open: customers can place orders normally": "通常販売中：お客様は通常どおり注文できます",
+    "Resume sales": "販売を再開",
+    "Pause sales": "販売を停止"
   }
 }

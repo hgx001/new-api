@@ -117,6 +117,16 @@ func serverWalletSnapshot(userId int) gin.H {
 // 返回的 data 里 pay_mode 告诉前端该怎么走：balance 直接展示凭据，
 // alipay 需要整页跳转去支付宝。
 func PurchaseServer(c *gin.Context) {
+	// 停售闸门放在最前面，连参数校验都不做：停售期间客户不该看到
+	// 「参数错误」「余额不足」这类别的失败 —— 他只会以为自己填错了。
+	//
+	// 只拦新购，不拦续费（/instances/:id/renew）与已下单的支付：
+	// 已经买到机器的客户该续就续，已经付过钱的订单该生效就生效。
+	if setting.ServerPurchasePaused() {
+		serverError(c, "purchase_paused", "暂无此型号服务器可以使用")
+		return
+	}
+
 	userId := c.GetInt("id")
 	var req serverPurchaseRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -375,6 +385,42 @@ func GetServerOrders(c *gin.Context) {
 		return
 	}
 	common.ApiSuccess(c, gin.H{"items": orders})
+}
+
+// SetServerPurchaseSwitch 开关云服务器售卖（管理员）。
+//
+// 停售是运营动作，不是发版动作：机器到货后要在几分钟内恢复售卖，
+// 不该等一轮构建。所以这里只改一个 option，内存里的开关立刻跟着变。
+//
+// paused 用指针：{} 这种没有字段的请求不能被当成「恢复售卖」——
+// 少传一个字段就把停售打开了，是事故级的默认值。
+func SetServerPurchaseSwitch(c *gin.Context) {
+	var req struct {
+		Paused *bool `json:"paused"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Paused == nil {
+		serverError(c, "invalid_config", "参数错误")
+		return
+	}
+
+	value := "false"
+	state := "open"
+	if *req.Paused {
+		value = "true"
+		state = "paused"
+	}
+	if err := model.UpdateOption(setting.ServerPurchaseOptionKey, value); err != nil {
+		common.SysError("failed to update server purchase switch: " + err.Error())
+		serverError(c, "server_error", "保存失败，请稍后重试")
+		return
+	}
+
+	recordManageAudit(c, "server.purchase_switch", map[string]interface{}{
+		"state": state,
+	})
+	common.ApiSuccess(c, gin.H{
+		"purchase_paused": setting.ServerPurchasePaused(),
+	})
 }
 
 func parseServerInstanceId(c *gin.Context) (int, bool) {

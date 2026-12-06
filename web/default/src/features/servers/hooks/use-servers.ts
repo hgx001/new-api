@@ -28,6 +28,7 @@ import {
   getServerProvisionSummary,
   getServerMetrics,
   getServerOrderStatus,
+  getServerPurchaseStatus,
   listServerInstances,
   listServerOrders,
   listServerPayMethods,
@@ -38,6 +39,7 @@ import {
   renewServer,
   requestServerAlipayPay,
   resetServerPassword,
+  setServerPurchaseStatus,
   startServer,
   stopServer,
   type PurchaseResult,
@@ -55,6 +57,34 @@ export const serverKeys = {
   orderStatus: (tradeNo: string) => ['server-order-status', tradeNo] as const,
   provisionOrders: ['server-provision-orders'] as const,
   provisionSummary: ['server-provision-summary'] as const,
+  purchaseStatus: ['server-purchase-status'] as const,
+}
+
+/**
+ * 售卖总闸门。
+ *
+ * 30 秒轮询一次：管理员可能在另一台设备上恢复了售卖，用户不该因为
+ * 抱着一个旧页面而一直看到「停售」。默认值取「停售」—— 接口挂了的时候
+ * 宁可让客户去找管理员，也不要放他去填一张没人能交付的订单。
+ */
+export function useServerPurchaseStatus() {
+  return useQuery({
+    queryKey: serverKeys.purchaseStatus,
+    queryFn: getServerPurchaseStatus,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+  })
+}
+
+/** 管理员切换售卖闸门（停售 / 恢复）。 */
+export function useSetServerPurchaseStatus() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (paused: boolean) => setServerPurchaseStatus(paused),
+    onSuccess: (result) => {
+      queryClient.setQueryData(serverKeys.purchaseStatus, result)
+    },
+  })
 }
 
 /**

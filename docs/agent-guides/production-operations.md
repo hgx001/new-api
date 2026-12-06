@@ -80,6 +80,16 @@
   - 暂存图床本身不可用（未配置漫屋渠道）时**降级放行**原 URL，不阻断用户请求。
   - data URL（base64 内联）不转存，数据已随请求体到达。
 
+## 云服务器售卖闸门（`/servers`，2026-12-06）
+
+- 机器是人工排期装机，**卖完一批就整体停售**：目录、报价、挑配置全部照常（客户仍能看到型号与价格），只有点「支付」时才回 `code=purchase_paused` + 「暂无此型号服务器可以使用」。停售期不拦续费与已下单的支付。
+- 存储：`options['server_purchase.paused']`（`setting/server_purchase.go` 注册为 `server_purchase` 模块）。**默认值 true**——新部署、漏配、option 行被删都落到「卖不出去」，不接没人能交付的单。
+- 切换入口（二选一，都即时生效、不需要发版）：
+  - 后台 `/servers` 页面管理员可见的横幅按钮（`Resume sales` / `Pause sales`）；
+  - `POST /api/server/provisioning/purchase-switch`，body `{"paused":true|false}`，`AdminAuth`；**空 body / `paused:null` 会被拒**，不许把停售打开。
+- 前端同时看 `GET /api/server/catalog` 的 `purchase_paused` 字段做前置拦截，后端仍硬拦（前端只是省掉一次注定失败的请求）。两边文案同源，不会出现两套说法。
+- 停售期间给客户唯一的出口是「联系管理员」（复用微信弹窗），不要把页面锁死：客户要先知道「我要的那台多少钱」才好去问库存。
+
 ## 运维记录边界
 
 固定渠道ID、某日账号数/余额/Token时间、支付订单号、容器磁盘快照和逐秒复盘不再放入口文档。日志、DB与脚本可直接定位的普通故障不另存一份“永久经验”；保留的是会丢数据、重复扣费、错误结算或泄露凭据的条件与护栏。

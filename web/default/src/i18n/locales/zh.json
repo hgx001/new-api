@@ -5807,6 +5807,18 @@
     "Zero retention": "零数据保留",
     "Zhipu": "智谱",
     "Zhipu V4": "智谱 V4",
-    "Zoom": "缩放"
+    "Zoom": "缩放",
+    "This server model is not available right now": "暂无此型号服务器可以使用",
+    "No server model can be ordered at the moment": "当前所有服务器型号均已暂停接单",
+    "Machines are prepared by hand, so sales are paused until the next batch is ready. Please contact the admin to confirm when the model you want can be delivered.": "机器由人工装机排期，本批库存交付完毕前暂停售卖。请联系管理员确认你要的型号何时可以交付。",
+    "Nothing has been charged. Your configuration is kept, and you can place the order once sales resume.": "本次未扣任何费用，你选的配置会保留，恢复售卖后可直接下单。",
+    "Got it": "知道了",
+    "Sales paused": "已暂停售卖",
+    "Sales resumed": "已恢复售卖",
+    "Failed to update the sales switch": "售卖开关更新失败，请稍后重试",
+    "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "当前已停售：客户点「支付」时，所有型号都会看到「暂无此型号服务器可以使用」",
+    "Sales are open: customers can place orders normally": "当前正常售卖：客户可以正常下单",
+    "Resume sales": "恢复售卖",
+    "Pause sales": "暂停售卖"
   }
 }

@@ -58,6 +58,7 @@ export type ServerErrorCode =
   | 'payment_method_invalid'
   | 'payment_not_configured'
   | 'payment_launch_failed'
+  | 'purchase_paused'
   | 'server_error'
 
 export class ServerApiError extends Error {
@@ -116,6 +117,8 @@ export function serverErrorMessageKey(error: unknown): string | null {
       return 'Online payment is not configured yet'
     case 'payment_launch_failed':
       return 'Failed to open the payment page'
+    case 'purchase_paused':
+      return 'This server model is not available right now'
     default:
       return null
   }
@@ -223,6 +226,38 @@ export async function quoteServer(
   return unwrap<ServerQuoteResult>(
     api.post('/api/server/quote', configBody(config), WRITE_OPTIONS)
   )
+}
+
+/**
+ * 售卖总闸门（停售 / 正常）。
+ *
+ * 目录内容前端仍用本地常量渲染（与后端常量由测试对齐），这里只取
+ * `purchase_paused` 这一个字段 —— 它决定「支付」是下单还是提示停售。
+ */
+export interface ServerPurchaseStatus {
+  purchasePaused: boolean
+}
+
+/** 是否停售（公开接口，与价格目录同一个请求）。 */
+export async function getServerPurchaseStatus(): Promise<ServerPurchaseStatus> {
+  const envelope = await unwrap<{ purchase_paused?: boolean }>(
+    api.get('/api/server/catalog')
+  )
+  return { purchasePaused: envelope?.purchase_paused === true }
+}
+
+/** 管理员切换售卖闸门，返回切换后的状态。 */
+export async function setServerPurchaseStatus(
+  paused: boolean
+): Promise<ServerPurchaseStatus> {
+  const envelope = await unwrap<{ purchase_paused?: boolean }>(
+    api.post(
+      '/api/server/provisioning/purchase-switch',
+      { paused },
+      WRITE_OPTIONS
+    )
+  )
+  return { purchasePaused: envelope?.purchase_paused === true }
 }
 
 /** 可用的支付方式（余额 + 第三方渠道） */

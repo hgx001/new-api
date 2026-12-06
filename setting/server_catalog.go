@@ -524,13 +524,19 @@ type ServerCatalog struct {
 	Plans      []ServerPlan      `json:"plans"`
 	Bandwidths []ServerBandwidth `json:"bandwidths"`
 	Durations  []ServerDuration  `json:"durations"`
+	// PurchasePaused 是售卖总闸门（见 server_purchase.go）。
+	//
+	// 目录本身不随停售变短：客户还能挑配置、看价格，只是点「支付」会被拦。
+	// 前端据此把支付按钮换成提示，避免让客户填完一整个收银台才被告知没货。
+	PurchasePaused bool `json:"purchase_paused"`
 }
 
 func GetServerCatalog() ServerCatalog {
 	return ServerCatalog{
-		Regions:    ServerRegions,
-		Plans:      ServerPlans,
-		Bandwidths: ServerBandwidths,
-		Durations:  ServerDurations,
+		Regions:        ServerRegions,
+		Plans:          ServerPlans,
+		Bandwidths:     ServerBandwidths,
+		Durations:      ServerDurations,
+		PurchasePaused: ServerPurchasePaused(),
 	}
 }

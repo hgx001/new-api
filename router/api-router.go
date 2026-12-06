@@ -85,6 +85,8 @@ func SetApiRouter(router *gin.Engine) {
 			serverProvisionRoute.GET("/orders", controller.GetServerProvisionOrders)
 			serverProvisionRoute.GET("/summary", controller.GetServerProvisionSummary)
 			serverProvisionRoute.POST("/assign", middleware.CriticalRateLimit(), controller.AssignServerOrder)
+			// 售卖总闸门（停售 / 恢复）：库存到货后由管理员即时切换，不必发版。
+			serverProvisionRoute.POST("/purchase-switch", middleware.CriticalRateLimit(), controller.SetServerPurchaseSwitch)
 		}
 		// 云服务器订单的支付回调：无需登录（支付宝服务器调用），但必须 RSA2 验签。
 		apiRouter.POST("/server/pay/alipay/notify", middleware.PaymentNotifyRateLimit(), anonymousRequestBodyLimit, controller.ServerAlipayNotify)
