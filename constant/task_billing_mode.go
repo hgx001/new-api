@@ -51,10 +51,65 @@ import "strings"
 // ⚠️ 进这个名单的**前提**是 adaptor 的 EstimateBilling 不再返回任何倍率：
 // 两边不一致会静默错价（名单说按次、adaptor 给了 seconds → 本函数只负责
 // 挡倍率合并与差额结算，改不回来那笔 ¥4.0 × 30 秒的预扣）。
+//
+// ⚠️ 2026-12-07 补登 MegaAI 渠道的按次档（T3-flash / T5 / T1 / ak）：
+//
+//	这几个商品一直都是「按次一口价」（上游只出 720p、时长 4–30 秒，
+//	售价与时长无关），但此前**不在**本名单里 —— 它们只靠 megabyai adaptor
+//	自己 EstimateBilling 返回 nil 来保证不被乘倍率。
+//
+//	那层保护是**单点**：只要将来有任何一条路由规则为它们补了
+//	ContextKeyRouteBillingSeconds（改派链路补秒数的通用机制），
+//	applyRouteBillingSeconds 会因为 IsTaskPerCallModel 判 false 而**照补**，
+//	于是 ¥4.8 一口价被乘成 ¥4.8 × 30 = ¥144 —— 超收 30 倍，且没有任何报错，
+//	只能靠客户投诉 + 对账发现。
+//
+//	现状核对（2026-12-07）：
+//	  - 手动改派（middleware/seedance25_manual_route.go）用的是**另一套**
+//	    显式分支 isManualRoutePerSecondSource（kivo 按秒、其余按次），
+//	    不依赖本名单 → 当前**没有**正在发生的错价；
+//	  - 但 relay_task.go 的三道防线（mergeEstimatedRatios /
+//	    applyRouteBillingSeconds / applyBillingRatios / resolveSubmitQuota）
+//	    全部走本名单 → 补一个不漏的兜底，否则「改派目标换了」就会静默错价。
+//
+//	所以这里补登：让「按次一口价」这件事在**判据层**有单一真相源，
+//	而不是散落在各 adaptor 的 EstimateBilling 里各自保证。
 var TaskPerCallModels = map[string]bool{
 	// 豆包官网 Seedance 2.5 Flash：2026-11-23 用户口径「¥4/条、支持 4–30 秒」，
 	// 售价与时长解耦（4 秒与 30 秒同价）。
 	"seedance-2-5-flash": true,
+
+	// ── MegaAI 渠道（type=64）的按次一口价档 ──
+	//
+	// 全部只出 720p、时长 4–30 秒，售价与时长/分辨率无关。
+	// 对外价见 setting/ratio_setting/model_ratio.go（ModelPrice）：
+	//   T3-seedance-2.5-flash  ¥4.80/次（上游 ¥3.8）
+	//   T5-seedance-2.5        ¥7.00/次（上游 ¥5.5）
+	//   T1-seedance-2.5-720    ¥4.50/次
+	//   ak-seedance2.5         ¥5.00/次（米粒 API，type=72）
+	//
+	// ⚠️ T3-seedance-2.5（母本）**不列**：它已被 flash 取代（上游 12-03 起
+	// 返回 409「模型维护中」），且母本不是任何改派开关的源模型。
+	"T3-seedance-2.5-flash": true,
+	"T5-seedance-2.5":       true,
+	"T1-seedance-2.5-720":   true,
+	"ak-seedance2.5":        true,
+
+	// T3-seedance-2.5-特惠：对外「特惠」壳，实际执行落到 flash（见
+	// megabyai/constants.go::T3Seedance25TehuiModel），同价同口径按次。
+	// 三个名字（T3-seedance-2.5 / -特惠 / -flash）都对外可调，判据必须一起覆盖。
+	"T3-seedance-2.5-特惠": true,
+
+	// wan3.0-video-px：有赞 Wan3 渠道的「按条 + 固定 720P」商品
+	// （2026-12-06 上架，对外 ¥4.50/条，不随时长/画幅变化）。
+	// ⚠️ 它在 youzanwan3 adaptor 里**直连**时 EstimateBilling 返回 {"size": 1}
+	//（倍率恒 1，等价于不乘），所以直连路径本来就安全；
+	// 但改派路径（促销族 → px）会按源模型口径补 seconds + size ——
+	// 那条路径下 px 是**目标**不是计费口径，计费口径仍是源模型（按秒），
+	// 不受本名单影响。
+	// 补登的价值：px 直连时若将来有人给 EstimateBilling 加了 seconds，
+	// 本名单能挡住「¥4.5/条 × 30 秒 = ¥135」的超收。
+	"wan3.0-video-px": true,
 }
 
 // IsTaskPerCallModel 判断模型是否按「次」计费。

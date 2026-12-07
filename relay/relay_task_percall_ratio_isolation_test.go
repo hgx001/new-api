@@ -257,3 +257,120 @@ func TestPerCallBilling_MotherAndHuoDongTakeDifferentPaths(t *testing.T) {
 	assert.Equal(t, 308219, perCall.PriceData.Quota, "活动版按次：¥4.5/次")
 	assert.Equal(t, 13698*30, perSecond.PriceData.Quota, "母本按秒：¥0.20×30 = ¥6.00")
 }
+
+// ── MegaAI 渠道按次档的倍率隔离（2026-12-07 补登 constant.TaskPerCallModels）──
+//
+// 事故背景：生产报「预扣 ¥3.8 vs 应收 ¥4.8」，追查后发现 T3-flash / T5 / T1 / ak
+// 这些**按次一口价**商品此前不在 constant.TaskPerCallModels 里 —— 它们只靠
+// megabyai adaptor 自己 EstimateBilling 返回 nil 来保证不被乘倍率。
+//
+// 那层保护是**单点**：只要有任何一条路由规则为它们补了 ContextKeyRouteBillingSeconds
+// （改派链路补秒数的通用机制），applyRouteBillingSeconds 就会照补，
+// ¥4.8 一口价被乘成 ¥4.8 × 30 = ¥144 —— **超收 30 倍且无任何报错**。
+//
+// 下面这组用例锁死「按次档在任何倍率来源下都不被乘」的完整链路。
+
+// ① 判据层：MegaAI 按次档必须被识别为按次计费。
+func TestPerCallBilling_MegaAITiersRecognizedAsPerCall(t *testing.T) {
+	for _, model := range []string{
+		"T3-seedance-2.5-flash",
+		"T3-seedance-2.5-特惠",
+		"T5-seedance-2.5",
+		"T1-seedance-2.5-720",
+		"ak-seedance2.5",
+		"wan3.0-video-px",
+	} {
+		info := newRouteBillingInfo("seedance-2-5", model, nil)
+		require.True(t, isPerCallBilling(info),
+			"%s 是按次一口价档，判据必须判按次", model)
+	}
+}
+
+// ② 合并阶段：目标 adaptor 返回 seconds 时，按次档必须原样拒绝。
+//
+// 金额换算：¥4.8/次 → 0.6575342465753424 USD × 500000 = 328767.123… → 328767。
+func TestPerCallBilling_MegaAITiersRejectAdaptorRatios(t *testing.T) {
+	for _, model := range []string{
+		"T3-seedance-2.5-flash",
+		"T5-seedance-2.5",
+		"T1-seedance-2.5-720",
+		"ak-seedance2.5",
+	} {
+		info := newRouteBillingInfo("seedance-2-5", model, nil)
+		info.PriceData.Quota = 328767
+		info.PriceData.UsePrice = true
+
+		// 模拟目标 adaptor（漫屋 seedance-2-5 按秒链路）返回的倍率。
+		mergeEstimatedRatios(info, map[string]float64{"seconds": 30, "size": 1.0})
+
+		assert.Empty(t, info.PriceData.OtherRatios,
+			"%s 不能接受 adaptor 返回的任何倍率", model)
+		assert.Equal(t, 328767, info.PriceData.Quota,
+			"%s 的预扣额度必须等于 ModelPrice 本身（¥4.8/次）", model)
+	}
+}
+
+// ③ 应用阶段：倍率**已经进来了**时（改派补秒数），按次档仍必须拦住。
+//
+// 这一步是补登名单的**核心价值**：改动前 IsTaskPerCallModel 判 false →
+// applyBillingRatios 会把 ¥4.8 乘成 ¥144。
+func TestPerCallBilling_MegaAITiersApplyStepRejectsRatios(t *testing.T) {
+	for _, model := range []string{
+		"T3-seedance-2.5-flash",
+		"T5-seedance-2.5",
+		"T1-seedance-2.5-720",
+		"ak-seedance2.5",
+	} {
+		info := newRouteBillingInfo("seedance-2-5", model, nil)
+		info.PriceData.Quota = 328767
+
+		// 模拟「applyRouteBillingSeconds 已经补了秒数」的状态。
+		info.PriceData.AddOtherRatio("seconds", 30)
+
+		applyBillingRatios(info)
+
+		assert.Equal(t, 328767, info.PriceData.Quota,
+			"%s 的应用倍率步骤必须独立拦住：¥4.8 不能被乘成 ¥144", model)
+		assert.NotEqual(t, 328767*30, info.PriceData.Quota, "%s 不能收 ¥144（30 倍）", model)
+	}
+}
+
+// ④ 提交后重算：按次档的额度不得被上游回执里的倍率改写。
+func TestPerCallBilling_MegaAITiersSkipSubmitRecalculation(t *testing.T) {
+	for _, model := range []string{
+		"T3-seedance-2.5-flash",
+		"T5-seedance-2.5",
+		"T1-seedance-2.5-720",
+		"ak-seedance2.5",
+	} {
+		info := newRouteBillingInfo("seedance-2-5", model, nil)
+		info.PriceData.Quota = 328767
+
+		quota := resolveSubmitQuota(info, map[string]float64{"seconds": 30})
+
+		assert.Equal(t, 328767, quota,
+			"%s 的额度必须是 ModelPrice 本身，不能被提交后的倍率重算改写", model)
+		assert.NotEqual(t, 328767/30, quota,
+			"%s 不能因为残留的 seconds=30 把基础额度除掉 30 倍", model)
+	}
+}
+
+// ⑤ 反向守卫：kivo（按秒）不能被这次补登误伤。
+//
+// 这是补登名单里**最重要**的一条 —— 按秒档被误判成按次会少收钱：
+// kivo 30 秒应收 ¥7.5（¥0.25/秒），判成按次后只收 ¥0.25（少收 29 秒的钱）。
+// 生产台账已逐条核验过（30s=¥7.5 / 26s=¥6.5 / 18s=¥4.5 / 8s=¥2.0）。
+func TestPerSecondBilling_KivoNotAffectedByMegaAIPerCallRegistration(t *testing.T) {
+	info := newRouteBillingInfo("seedance-2-5", "seedance-2.5-kivo", nil)
+	info.PriceData.Quota = 17123 // ¥0.25/秒 的基础额度（17123 × 30 = ¥7.5）
+
+	require.False(t, isPerCallBilling(info),
+		"kivo 是按秒档，不能被 MegaAI 按次名单带偏（否则少收 29 秒的钱）")
+
+	mergeEstimatedRatios(info, map[string]float64{"seconds": 30, "size": 1.0})
+	applyBillingRatios(info)
+
+	require.Equal(t, 30.0, info.PriceData.OtherRatios["seconds"], "kivo 照常接受秒数倍率")
+	assert.Equal(t, 17123*30, info.PriceData.Quota,
+		"kivo 30 秒 = 17123 × 30 = ¥7.50，行为不能变")
+}

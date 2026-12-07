@@ -106,3 +106,60 @@ func TestIsTaskPerCallModel_AgreesWithCapabilityGroup(t *testing.T) {
 		IsTaskPerCallModel(Seedance25HuoDongModel),
 		"两个判据对能力组成员必须给出相同结论")
 }
+
+// MegaAI 渠道的按次一口价档必须在统一判据里被识别（2026-12-07 补登）。
+//
+// 背景：T3-flash / T5 / T1 / ak 一直是「按次一口价」（只出 720p，
+// 售价与时长无关），但此前不在 TaskPerCallModels 里 —— 它们只靠
+// megabyai adaptor 自己 EstimateBilling 返回 nil 来保证不被乘倍率。
+// 那层保护是**单点**：只要将来有任何一条路由规则为它们补了
+// ContextKeyRouteBillingSeconds，applyRouteBillingSeconds 就会照补，
+// ¥4.8 一口价被乘成 ¥4.8 × 30 = ¥144（超收 30 倍，无报错）。
+func TestIsTaskPerCallModel_MegaAIPerCallTiers(t *testing.T) {
+	for _, model := range []string{
+		"T3-seedance-2.5-flash", // ¥4.80/次（上游 ¥3.8）
+		"T3-seedance-2.5-特惠",    // 对外壳，实际执行落 flash，同价
+		"T5-seedance-2.5",       // ¥7.00/次（上游 ¥5.5）
+		"T1-seedance-2.5-720",   // ¥4.50/次
+		"ak-seedance2.5",        // ¥5.00/次（米粒 API，type=72）
+	} {
+		require.True(t, IsTaskPerCallModel(model),
+			"%s 是按次一口价档，必须被识别为按次计费", model)
+		require.True(t, IsTaskPerCallModel("  "+model+"  "),
+			"%s 首尾空格仍应命中", model)
+	}
+}
+
+// wan3.0-video-px：有赞 Wan3 的「按条 + 固定 720P」商品（¥4.50/条）。
+func TestIsTaskPerCallModel_Wan30Px(t *testing.T) {
+	require.True(t, IsTaskPerCallModel("wan3.0-video-px"),
+		"px 是按条固定价商品，必须被识别为按次计费")
+}
+
+// 按次名单不能把按秒档带偏 —— 这一条比正向用例更重要。
+//
+// 按秒档被误判成按次的后果是「少收钱」：seedance-2.5-kivo 30 秒
+// 应收 ¥7.5（¥0.25/秒），判成按次后只收 ¥0.25（少收 29 秒的钱）。
+// 生产台账已逐条核验过 kivo 的实扣额（30s=¥7.5 / 26s=¥6.5 / 18s=¥4.5），
+// 这条用例是防止补登时误伤。
+func TestIsTaskPerCallModel_PerSecondTiersNotAffected(t *testing.T) {
+	for _, model := range []string{
+		"seedance-2.5-kivo",  // ¥0.25/秒起（三档分辨率）
+		"seedance2.5-特惠",     // 族内母本，按秒
+		"hk-wan3",            // ¥0.168/秒起
+		"wan3.0-video",       // ¥0.23/秒
+		"wan3.0-video-prime", // 按秒分档
+		"seedance-2-0",       // 按秒
+		"seedance-2.5",       // 按秒
+	} {
+		require.False(t, IsTaskPerCallModel(model),
+			"%s 是按秒档，被误判成按次就会少收钱", model)
+	}
+}
+
+// T3-seedance-2.5（母本）不是按次档 —— 它已被 flash 取代，
+// 且上游 12-03 起返回 409「模型维护中」。
+func TestIsTaskPerCallModel_T3MotherNotPerCall(t *testing.T) {
+	assert.False(t, IsTaskPerCallModel("T3-seedance-2.5"),
+		"T3 母本不在按次名单里（已被 flash 取代）")
+}
