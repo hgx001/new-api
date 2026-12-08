@@ -710,6 +710,12 @@ func respondTaskError(c *gin.Context, taskErr *dto.TaskError) {
 	taskErr.Message = model.RedactUpstreamText(taskErr.Message, redactModel)
 	// 地址对所有模型一律摘：地址是最硬的渠道证据，客户拿到就能直接访问上游。
 	taskErr.Message = model.RedactUpstreamAddress(taskErr.Message)
+	// 内部改派线路代号（"T3 线路提交失败：…"）换成中性表述
+	//（2026-12-08 老板口径）—— 提交失败时这一句是客户直接看到的。
+	taskErr.Message = model.RedactInternalRouteShell(taskErr.Message)
+	// 网络层错误码（net::ERR_HTTP2_PROTOCOL_ERROR 等）也遮掉：
+	// 客户看到的是「提交失败」，不需要知道我们用的是什么传输层。
+	taskErr.Message = model.RedactNetworkError(taskErr.Message)
 	c.JSON(taskErr.StatusCode, taskErr)
 }
 

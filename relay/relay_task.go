@@ -740,7 +740,16 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 	// 文案脱敏对**所有模型**生效（老板口径：有渠道的直接说「上游」）：
 	// 地址一律摘掉，供应商词（youzan / aliyun / dashscope …）一律换成「上游」。
 	// 上游模型名只在别名模型下替换 —— 非别名模型提到客户自己买的模型名是正常的。
-	out.FailReason = model.RedactUpstreamText(out.FailReason, task.PublicModelName())
+	//
+	// 内部改派线路代号（"T3 线路生成失败：…" / "改派线路产物物化失败：…"）
+	// 与网络层错误码（net::ERR_HTTP2_PROTOCOL_ERROR …）也一并换成中性表述
+	//（2026-12-08 老板口径）。
+	//
+	// 为什么必须在这里也做一次：任务失败原因是**客户直接可见**的字段
+	// （客户在自己任务列表里看 fail_reason）。生产实测 tasks 表里
+	// fail_reason = "T3 线路生成失败：…" / "改派线路产物物化失败：…"，
+	// 不脱敏就等于把内部调度代号递到客户手上。
+	out.FailReason = model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(out.FailReason, task.PublicModelName())))
 	redactAliasTaskUpstream(out, task)
 	// 模型名单独兜一层，不受别名白名单约束：条件路由改派过就必须换回源模型名，
 	// 哪怕目标模型不是别名（规则一 → seedance-2-5 就不在白名单里）。
@@ -854,7 +863,7 @@ func redactAliasTaskUpstream(out *dto.TaskDto, task *model.Task) {
 	// fail_reason：上游失败文案脱敏 —— 字样换成中性词，上游地址整个摘掉。
 	// 交付地址已改走本站代理，文案里再留一个上游地址没有任何用途。
 	// 基于 out.FailReason（已在入口摘过一遍地址），不是 task.FailReason。
-	out.FailReason = model.RedactUpstreamText(out.FailReason, origin)
+	out.FailReason = model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(out.FailReason, origin)))
 	// data：上游原始回执整体不给下游 —— 里面有上游任务号、上游成本和上游地址，
 	// 都不是下游该知道的；前端只用 data 渲染 Suno 音频片段，视频任务不依赖它。
 	out.Data = nil
@@ -988,7 +997,7 @@ func redactAliasOpenAIVideo(task *model.Task, raw []byte) []byte {
 		// 上游回执里只有提交时的快照（真正的原因在 fail_reason），失败原因在这里补上，
 		// 否则客户端只会看到一个永远停在 queued 的任务。
 		video.Error = &dto.OpenAIVideoError{
-			Message: model.RedactUpstreamText(task.FailReason, origin),
+			Message: model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(task.FailReason, origin))),
 		}
 	}
 	encoded, err := common.Marshal(video)
@@ -1025,7 +1034,7 @@ func replaceOpenAIVideoModel(raw []byte, publicModel string) []byte {
 		changed = true
 	}
 	if video.Error != nil && video.Error.Message != "" {
-		redacted := model.RedactUpstreamText(video.Error.Message, publicModel)
+		redacted := model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(video.Error.Message, publicModel)))
 		if redacted != video.Error.Message {
 			video.Error.Message = redacted
 			changed = true

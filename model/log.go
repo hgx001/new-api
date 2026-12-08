@@ -285,7 +285,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 			// 保留但脱敏：客户需要看懂发生了什么，只是不能看出货源。
 			for _, key := range userLogRedactedOtherKeys {
 				if raw, ok := otherMap[key].(string); ok && raw != "" {
-					otherMap[key] = RedactUserLogFlash(RedactUpstreamText(raw, logs[i].ModelName))
+					otherMap[key] = RedactNetworkError(RedactUserLogFlash(RedactInternalRouteShell(RedactUpstreamText(raw, logs[i].ModelName))))
 				}
 			}
 		}
@@ -305,7 +305,16 @@ func formatUserLogs(logs []*Log, startIdx int) {
 	// 最后再走一次 RedactUserLogFlash：日志是事后可导出的记录，flash 这个档位名
 	// 一律不留下（哪怕客户买的就是 flash 档），口径见该函数注释。即时接口文案
 	// （respondTaskError / TaskModel2Dto）不受影响，仍按「客户自己买的名字不改」。
-	logs[i].Content = RedactUserLogFlash(RedactUpstreamText(logs[i].Content, logs[i].ModelName))
+	//
+	// 再走一次 RedactInternalRouteShell：摘掉「T3 线路」「改派线路」「原线路」
+	// 这类内部改派线路代号（2026-12-08 老板口径）。生产实测 logs.id=37804 的
+	// other.reason 就是 "T3 线路生成失败：…" —— 不摘就把内部调度代号给了客户。
+	//
+	// 最后再走一次 RedactNetworkError：摘掉 net::ERR_HTTP2_PROTOCOL_ERROR 这类
+	// 网络层错误码（2026-12-08 老板口径）。生产实测 logs.id=36626 的 reason 是
+	// "改派线路产物物化失败：net::ERR_HTTP2_PROTOCOL_ERROR" —— 光摘线路代号
+	// 不够，剩下的错误码仍然暴露我们的传输层实现。
+	logs[i].Content = RedactNetworkError(RedactInternalRouteShell(RedactUserLogFlash(RedactUpstreamText(logs[i].Content, logs[i].ModelName))))
 		logs[i].Other = common.MapToJsonStr(otherMap)
 	}
 	assignDisplayLogIds(logs, startIdx)
@@ -661,6 +670,16 @@ func GetAllLogs(logType int, startTimestamp int64, endTimestamp int64, modelName
 	if tx, err = applyLogModelNameFilter(tx, modelName); err != nil {
 		return nil, 0, err
 	}
+	// 内部改派线路的记录不显示在管理员用量日志页（2026-12-08 老板口径）。
+	//
+	// 为什么不按模型名单独筛：这批模型名（T3/T5/kivo）本身就是客户请求的
+	// 源模型名，生产上 189 条里 138 条是真实客户单（token 188 arcreel）。
+	// 只在「令牌属于管理员账号」时才排除，真实客户账目一条不丢。
+	//
+	// 详见 model/log_internal_route_redact.go 的口径说明。
+	if tx, err = applyInternalRouteLogFilter(tx, true); err != nil {
+		return nil, 0, err
+	}
 	if tx, err = applyExplicitLogTextFilter(tx, "logs.username", username); err != nil {
 		return nil, 0, err
 	}
@@ -786,6 +805,15 @@ func GetUserLogs(userId int, logType int, startTimestamp int64, endTimestamp int
 	tx = tx.Where("logs.token_name <> ?", operatorCostLedgerTokenName)
 	tx = tx.Where("logs.content NOT LIKE ?", operatorCostLedgerContentPrefix+"%")
 
+	// 内部改派线路的记录同样不给客户看。
+	//
+	// 为什么这里也要加：管理员账号在客户日志页里也能看到自己的记录
+	// （GetUserLogs 按 user_id 过滤，admin 的日志在自己的名下）。
+	// 真实客户不受影响 —— 客户令牌不属于管理员账号。
+	if tx, err = applyInternalRouteLogFilter(tx, true); err != nil {
+		return nil, 0, err
+	}
+
 	if tx, err = applyLogModelNameFilter(tx, modelName); err != nil {
 		return nil, 0, err
 	}
@@ -858,6 +886,17 @@ func SumUsedQuota(logType int, startTimestamp int64, endTimestamp int64, modelNa
 		return stat, err
 	}
 	if rpmTpmQuery, err = applyLogModelNameFilter(rpmTpmQuery, modelName); err != nil {
+		return stat, err
+	}
+	// 内部改派线路的记录不计入统计 —— 与列表（GetAllLogs / GetUserLogs）
+	// 同一口径。否则会出现「列表少了记录、统计金额却没变」的鬼故事。
+	//
+	// 这里用**裸列名**（不带表前缀）：SumUsedQuota 走 LOG_DB.Table("logs")，
+	// 前缀写法在部分数据库上会报「表别名不存在」。
+	if tx, err = applyInternalRouteLogFilter(tx, false); err != nil {
+		return stat, err
+	}
+	if rpmTpmQuery, err = applyInternalRouteLogFilter(rpmTpmQuery, false); err != nil {
 		return stat, err
 	}
 	if channel != 0 {
