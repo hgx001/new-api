@@ -229,7 +229,12 @@ func GetServerInstanceMetrics(c *gin.Context) {
 		serverErrorFrom(c, err)
 		return
 	}
-	common.ApiSuccess(c, model.BuildServerMetrics(instance, common.GetTimestamp(), 12))
+	metrics, err := model.ReadServerMetrics(instance, common.GetTimestamp())
+	if err != nil {
+		serverErrorFrom(c, err)
+		return
+	}
+	common.ApiSuccess(c, metrics)
 }
 
 // GetServerInstanceEvents 返回实例的操作记录（开关机、改密、续费、释放）。

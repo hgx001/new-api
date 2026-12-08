@@ -1056,7 +1056,10 @@ function InstanceDetails({
     releaseValue = t('Not counting yet')
   }
 
-  const metricsQuery = useServerMetrics(server.id, tab === 'monitor')
+  const metricsQuery = useServerMetrics(
+    server.id,
+    tab === 'monitor' || tab === 'storage'
+  )
   const metrics = metricsQuery.data ?? emptyMetrics(server)
 
   const tabs = [
@@ -1285,62 +1288,76 @@ function InstanceDetails({
 
           {tab === 'monitor' && (
             <>
-              <Panel title={t('Resource usage')}>
-                <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>
-                  <MetricBar
-                    label={t('CPU')}
-                    value={metrics.cpu.at(-1)?.value ?? 0}
-                  />
-                  <MetricBar
-                    label={t('Memory')}
-                    value={metrics.memory.at(-1)?.value ?? 0}
-                  />
-                  <MetricBar
-                    label={t('Disk')}
-                    value={metrics.disk}
-                    tone={metrics.disk > 85 ? 'danger' : 'default'}
-                  />
-                  {/* 没买显卡就没有 GPU 指标：显示一根 0% 的柱子会让人以为
-                      这张卡是空闲的，而不是「这台机器根本没有卡」 */}
-                  {server.spec.gpu && (
-                    <MetricBar
-                      label={t('GPU')}
-                      value={metrics.gpu}
-                      tone={metrics.gpu > 90 ? 'warning' : 'default'}
-                    />
-                  )}
-                  <MetricBar
-                    label={t('Temperature')}
-                    value={metrics.temperature}
-                    max={100}
-                    unit='°C'
-                  />
-                  <MetricBar
-                    label={t('Network')}
-                    value={metrics.network.at(-1)?.value ?? 0}
-                    max={Math.max(1, metrics.bandwidth_mbps)}
-                    unit=' Mbps'
-                  />
-                </div>
-                {metricsQuery.isFetching && (
-                  <p className='text-muted-foreground mt-3 text-[11px]'>
-                    {t('Refreshing metrics...')}
+              {!metrics.available && (
+                <Panel title={t('Monitoring')}>
+                  <p className='text-muted-foreground text-sm'>
+                    {t('No data')}
                   </p>
-                )}
-              </Panel>
+                </Panel>
+              )}
+              {metrics.available && (
+                <>
+                  <Panel title={t('Resource usage')}>
+                    <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-3'>
+                      <MetricBar
+                        label={t('CPU')}
+                        value={metrics.cpu.at(-1)?.value ?? 0}
+                      />
+                      <MetricBar
+                        label={t('Memory')}
+                        value={metrics.memory.at(-1)?.value ?? 0}
+                      />
+                      <MetricBar
+                        label={t('Disk')}
+                        value={metrics.disk}
+                        tone={(metrics.disk ?? 0) > 85 ? 'danger' : 'default'}
+                      />
+                      {/* 没买显卡就没有 GPU 指标：显示一根 0% 的柱子会让人以为
+                      这张卡是空闲的，而不是「这台机器根本没有卡」 */}
+                      {server.spec.gpu && (
+                        <MetricBar
+                          label={t('GPU')}
+                          value={metrics.gpu}
+                          tone={(metrics.gpu ?? 0) > 90 ? 'warning' : 'default'}
+                        />
+                      )}
+                      <MetricBar
+                        label={t('Temperature')}
+                        value={metrics.temperature}
+                        max={100}
+                        unit='°C'
+                      />
+                      <MetricBar
+                        label={t('Network')}
+                        value={metrics.network.at(-1)?.value ?? 0}
+                        max={Math.max(1, metrics.bandwidth_mbps)}
+                        unit=' Mbps'
+                      />
+                    </div>
+                    {metricsQuery.isFetching && (
+                      <p className='text-muted-foreground mt-3 text-[11px]'>
+                        {t('Refreshing metrics...')}
+                      </p>
+                    )}
+                  </Panel>
 
-              <Panel title={t('Last 24 hours')}>
-                <div className='grid gap-3 lg:grid-cols-2'>
-                  <MetricChart title={t('CPU')} points={metrics.cpu} />
-                  <MetricChart title={t('Memory')} points={metrics.memory} />
-                  <MetricChart
-                    title={t('Network')}
-                    points={metrics.network}
-                    unit=' Mbps'
-                    color='#1677ff'
-                  />
-                </div>
-              </Panel>
+                  <Panel title={t('Last 24 hours')}>
+                    <div className='grid gap-3 lg:grid-cols-2'>
+                      <MetricChart title={t('CPU')} points={metrics.cpu} />
+                      <MetricChart
+                        title={t('Memory')}
+                        points={metrics.memory}
+                      />
+                      <MetricChart
+                        title={t('Network')}
+                        points={metrics.network}
+                        unit=' Mbps'
+                        color='#1677ff'
+                      />
+                    </div>
+                  </Panel>
+                </>
+              )}
             </>
           )}
 
@@ -1406,7 +1423,14 @@ function InstanceDetails({
                     value={`${server.spec.data_disk} GB NVMe`}
                   />
                 )}
-                <InfoRow label={t('Disk usage')} value={`${metrics.disk}%`} />
+                <InfoRow
+                  label={t('Disk usage')}
+                  value={
+                    metrics.available && metrics.disk != null
+                      ? `${metrics.disk.toFixed(1)}%`
+                      : t('No data')
+                  }
+                />
                 <InfoRow
                   label={t('Automatic snapshots')}
                   value={t('Enabled, daily')}

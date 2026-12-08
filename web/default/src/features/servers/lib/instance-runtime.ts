@@ -126,5 +126,6 @@ export function emptyMetrics(instance: ServerInstance): ServerMetrics {
     range: '24h',
     generated_at: 0,
     status: instance.status,
+    available: false,
   }
 }

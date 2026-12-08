@@ -41,7 +41,7 @@ interface MetricChartProps {
  *   1. recharts 的 ResponsiveContainer 依赖 DOM 测量，SSR 渲染不出曲线，
  *      我们的组件测试是 node:test + renderToStaticMarkup，自绘 SVG 才能被断言；
  *   2. 面板里只有一条折线 + 一个面积填充，recharts 的体积与配置成本不划算；
- *   3. 曲线数据是确定性生成的，自绘不会引入 hydration 不一致。
+ *   3. 用采样时间定位，采集中断时不连接曲线。
  */
 export function MetricChart({
   title,
@@ -62,8 +62,7 @@ export function MetricChart({
     ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length)
     : 0
 
-  // 全 0（停机实例）时不画线，否则会退化成一条贴底的横线，看着像「有负载」
-  const isFlat = peak === 0
+  const isFlat = points.length === 0
   const step =
     points.length > 1 ? (width - padding * 2) / (points.length - 1) : 0
   const scale = (value: number) => {
@@ -71,17 +70,39 @@ export function MetricChart({
     return height - padding - ratio * (height - padding * 2)
   }
 
+  const firstTimestamp = points[0]?.timestamp
+  const lastTimestamp = points.at(-1)?.timestamp
   const line = points
     .map((point, index) => {
-      const x = padding + index * step
+      let x = padding + index * step
+      if (
+        firstTimestamp != null &&
+        lastTimestamp != null &&
+        point.timestamp != null &&
+        lastTimestamp > firstTimestamp
+      ) {
+        x =
+          padding +
+          ((point.timestamp - firstTimestamp) /
+            (lastTimestamp - firstTimestamp)) *
+            (width - padding * 2)
+      }
       const y = scale(point.value)
-      return `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
+      const previous = points[index - 1]?.timestamp
+      const disconnected =
+        previous != null &&
+        point.timestamp != null &&
+        point.timestamp - previous > 120
+      return `${index === 0 || disconnected ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
     })
     .join(' ')
-  const area = points.length
-    ? `${line} L${(padding + (points.length - 1) * step).toFixed(1)} ${height - padding} L${padding} ${height - padding} Z`
-    : ''
-
+  const timeLabel = (point: ServerMetricPoint | undefined) => {
+    if (!point?.timestamp) return point?.label ?? ''
+    return new Date(point.timestamp * 1000).toLocaleTimeString(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
   return (
     <div className='border-border/70 rounded-xl border p-4'>
       <div className='flex items-baseline justify-between gap-3'>
@@ -106,15 +127,8 @@ export function MetricChart({
         aria-label={title}
         preserveAspectRatio='none'
       >
-        <defs>
-          <linearGradient id={`fill-${title}`} x1='0' y1='0' x2='0' y2='1'>
-            <stop offset='0%' stopColor={color} stopOpacity='0.28' />
-            <stop offset='100%' stopColor={color} stopOpacity='0.02' />
-          </linearGradient>
-        </defs>
         {!isFlat && (
-          <>
-            <path d={area} fill={`url(#fill-${title})`} />
+          <g>
             <path
               d={line}
               fill='none'
@@ -124,7 +138,15 @@ export function MetricChart({
               strokeLinejoin='round'
               vectorEffect='non-scaling-stroke'
             />
-          </>
+            {points.length === 1 && (
+              <circle
+                cx={padding}
+                cy={scale(points[0].value)}
+                r='2'
+                fill={color}
+              />
+            )}
+          </g>
         )}
         {isFlat && (
           <line
@@ -140,8 +162,8 @@ export function MetricChart({
       </svg>
 
       <div className='text-muted-foreground mt-1 flex justify-between text-[10px]'>
-        <span>{points.at(0)?.label ?? ''}</span>
-        <span>{points.at(-1)?.label ?? ''}</span>
+        <span>{timeLabel(points.at(0))}</span>
+        <span>{timeLabel(points.at(-1))}</span>
       </div>
     </div>
   )
@@ -162,12 +184,13 @@ export function MetricBar({
   tone,
 }: {
   label: string
-  value: number
+  value: number | null
   max?: number
   unit?: string
   tone?: 'default' | 'warning' | 'danger'
 }) {
-  const ratio = max > 0 ? Math.min(100, (value / max) * 100) : 0
+  const ratio =
+    max > 0 && value != null ? Math.min(100, (value / max) * 100) : 0
   // 用查表而不是嵌套三元：三种色调的映射一眼能看完，
   // 嵌套三元在这个文件里已经触发过 lint 规则
   const toneClass = cn(
@@ -179,8 +202,7 @@ export function MetricBar({
       <div className='flex items-baseline justify-between gap-2'>
         <span className='text-muted-foreground text-xs'>{label}</span>
         <span className='text-foreground text-xs font-medium'>
-          {value}
-          {unit}
+          {value == null ? '—' : `${value.toFixed(1)}${unit}`}
         </span>
       </div>
       <div className='bg-muted mt-1.5 h-1.5 overflow-hidden rounded-full'>

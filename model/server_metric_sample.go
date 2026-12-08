@@ -1,0 +1,95 @@
+package model
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"math"
+	"time"
+
+	"gorm.io/gorm/clause"
+)
+
+// ServerMetricCredential binds an ingestion credential to exactly one instance.
+// Only a SHA-256 digest is stored; rotating it immediately invalidates the old key.
+type ServerMetricCredential struct {
+	InstanceId int    `gorm:"primaryKey"`
+	TokenHash  string `gorm:"uniqueIndex;type:varchar(64);not null"`
+}
+
+type ServerMetricSample struct {
+	InstanceId  int   `gorm:"primaryKey"`
+	Minute      int64 `gorm:"primaryKey"`
+	CPU         *float64
+	Memory      *float64
+	Disk        *float64
+	GPU         *float64
+	Temperature *float64
+	Network     *float64
+}
+
+func RotateServerMetricCredential(instanceId int) (string, error) {
+	var instance ServerInstance
+	if err := DB.First(&instance, instanceId).Error; err != nil {
+		return "", err
+	}
+	if instance.Status != ServerInstanceStatusRunning {
+		return "", ErrServerInstanceNotActive
+	}
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(raw[:])
+	hash := sha256.Sum256([]byte(token))
+	row := ServerMetricCredential{InstanceId: instanceId, TokenHash: hex.EncodeToString(hash[:])}
+	err := DB.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "instance_id"}}, DoUpdates: clause.AssignmentColumns([]string{"token_hash"})}).Create(&row).Error
+	return token, err
+}
+
+func RecordServerMetricSample(token string, sample ServerMetricSample, now int64) error {
+	if len(token) != 64 {
+		return errors.New("invalid credential")
+	}
+	hash := sha256.Sum256([]byte(token))
+	var credential ServerMetricCredential
+	if err := DB.Where("token_hash = ?", hex.EncodeToString(hash[:])).First(&credential).Error; err != nil {
+		return errors.New("invalid credential")
+	}
+	var instance ServerInstance
+	if err := DB.First(&instance, credential.InstanceId).Error; err != nil {
+		return err
+	}
+	if instance.Status != ServerInstanceStatusRunning || instance.ExpireAt <= now {
+		return ErrServerInstanceNotActive
+	}
+	for _, metric := range []struct {
+		value *float64
+		max   float64
+	}{{sample.CPU, 100}, {sample.Memory, 100}, {sample.Disk, 100}, {sample.GPU, 100}, {sample.Temperature, 200}, {sample.Network, 1000000}} {
+		if metric.value != nil && (math.IsNaN(*metric.value) || math.IsInf(*metric.value, 0) || *metric.value < 0 || *metric.value > metric.max) {
+			return errors.New("invalid metric")
+		}
+	}
+	if sample.CPU == nil || sample.Memory == nil || sample.Disk == nil || sample.Network == nil {
+		return errors.New("missing required metric")
+	}
+	sample.InstanceId = credential.InstanceId
+	sample.Minute = now / 60
+	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&sample).Error; err != nil {
+		return err
+	}
+	// Bound retained data independently per instance; old credentials cannot write another instance.
+	return DB.Where("instance_id = ? AND minute < ?", credential.InstanceId, (now-25*3600)/60).Delete(&ServerMetricSample{}).Error
+}
+
+func ReadServerMetricSamples(instanceId int, now int64) ([]ServerMetricSample, error) {
+	var samples []ServerMetricSample
+	err := DB.Where("instance_id = ? AND minute >= ? AND minute <= ?", instanceId, (now-24*3600)/60, now/60).Order("minute asc").Find(&samples).Error
+	return samples, err
+}
+
+func ServerMetricSampleTime(sample ServerMetricSample) time.Time {
+	return time.Unix(sample.Minute*60, 0)
+}

@@ -305,45 +305,6 @@ func TestSetServerInstancePowerRejectsExpired(t *testing.T) {
 	require.ErrorIs(t, err, ErrServerInstanceExpired)
 }
 
-func TestBuildServerMetricsMatchesSpecAndStatus(t *testing.T) {
-	truncateTables(t)
-	user := createServerTestUser(t, 500_000_000)
-
-	liteQuote := serverTestQuote(t, liteServerConfig("24h"))
-	_, lite := purchaseActiveServer(t, user.Id, liteServerConfig("24h"), liteQuote)
-
-	now := common.GetTimestamp()
-	metrics := BuildServerMetrics(lite, now, 12)
-	assert.False(t, metrics.HasGPU, "无显卡规格不能出现 GPU 使用率")
-	assert.Zero(t, metrics.GPU)
-	assert.Equal(t, 5, metrics.BandwidthMbps)
-	for _, point := range metrics.Network {
-		assert.LessOrEqual(t, point.Value, float64(5), "网络吞吐不能超过所购带宽")
-		assert.GreaterOrEqual(t, point.Value, 0.0)
-	}
-	assert.Len(t, metrics.CPU, 12)
-
-	// 同一 5 分钟窗口内重复读取必须完全一致（不能每次刷新都跳）。
-	assert.Equal(t, metrics, BuildServerMetrics(lite, now, 12))
-
-	gpuQuote := serverTestQuote(t, gpuServerConfig("24h"))
-	_, gpuInstance := purchaseActiveServer(t, user.Id, gpuServerConfig("24h"), gpuQuote)
-	gpuMetrics := BuildServerMetrics(gpuInstance, now, 12)
-	assert.True(t, gpuMetrics.HasGPU)
-	assert.Greater(t, gpuMetrics.GPU, 0.0)
-
-	// 停机后除磁盘占用外全部归零。
-	_, err := SetServerInstancePower(user.Id, gpuInstance.Id, false)
-	require.NoError(t, err)
-	require.NoError(t, DB.Where("id = ?", gpuInstance.Id).First(gpuInstance).Error)
-	stoppedMetrics := BuildServerMetrics(gpuInstance, now, 12)
-	assert.Zero(t, stoppedMetrics.GPU)
-	assert.Equal(t, 26.0, stoppedMetrics.Temperature)
-	for _, point := range stoppedMetrics.CPU {
-		assert.Zero(t, point.Value)
-	}
-}
-
 func TestResetServerInstancePasswordStoresCiphertext(t *testing.T) {
 	truncateTables(t)
 	user := createServerTestUser(t, 100_000_000)

@@ -46,6 +46,7 @@ func SetApiRouter(router *gin.Engine) {
 		// 节点 agent 内部接口：专用 Bearer 令牌鉴权，不复用 AdminAuth。
 		apiRouter.GET("/vpn/node/manifest", controller.VpnNodeManifest)
 		apiRouter.POST("/vpn/node/connections", anonymousRequestBodyLimit, controller.VpnNodeConnections)
+		apiRouter.POST("/server/metrics/report", anonymousRequestBodyLimit, controller.ReportServerMetrics)
 		apiRouter.GET("/notice", controller.GetNotice)
 		apiRouter.GET("/user-agreement", controller.GetUserAgreement)
 		apiRouter.GET("/privacy-policy", controller.GetPrivacyPolicy)
@@ -84,6 +85,7 @@ func SetApiRouter(router *gin.Engine) {
 		{
 			serverProvisionRoute.GET("/orders", controller.GetServerProvisionOrders)
 			serverProvisionRoute.GET("/summary", controller.GetServerProvisionSummary)
+			serverProvisionRoute.POST("/instances/:id/metrics-credential", middleware.CriticalRateLimit(), controller.RotateServerMetricsCredential)
 			serverProvisionRoute.POST("/assign", middleware.CriticalRateLimit(), controller.AssignServerOrder)
 			// 售卖总闸门（停售 / 恢复）：库存到货后由管理员即时切换，不必发版。
 			serverProvisionRoute.POST("/purchase-switch", middleware.CriticalRateLimit(), controller.SetServerPurchaseSwitch)

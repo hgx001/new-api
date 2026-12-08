@@ -307,6 +307,8 @@ func migrateDB() error {
 		&ServerOrder{},
 		&ServerInstance{},
 		&ServerInstanceEvent{},
+		&ServerMetricCredential{},
+		&ServerMetricSample{},
 	)
 	if err != nil {
 		return err

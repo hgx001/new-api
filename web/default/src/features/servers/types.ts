@@ -402,21 +402,23 @@ export interface ServerInstance {
 export interface ServerMetricPoint {
   label: string
   value: number
+  timestamp?: number
 }
 
-/** 服务端下发的监控数据（与实例规格自洽：无卡不出 GPU、网络不超带宽） */
+/** 服务端下发的实际监控数据。 */
 export interface ServerMetrics {
   cpu: ServerMetricPoint[]
   memory: ServerMetricPoint[]
   network: ServerMetricPoint[]
-  disk: number
-  gpu: number
-  temperature: number
+  disk: number | null
+  gpu: number | null
+  temperature: number | null
   has_gpu: boolean
   bandwidth_mbps: number
   range: string
   generated_at: number
   status: ServerStatus
+  available: boolean
 }
 
 export interface ServerInstanceEvent {
