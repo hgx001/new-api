@@ -16,7 +16,8 @@ func TestServerMetricsAreBoundToInstanceAndExpire(t *testing.T) {
 	token, err := RotateServerMetricCredential(a.Id)
 	require.NoError(t, err)
 	value := 42.0
-	sample := ServerMetricSample{InstanceId: b.Id, CPU: &value, Memory: &value, Disk: &value, Network: &value}
+	zero := 0.0
+	sample := ServerMetricSample{InstanceId: b.Id, CPU: &value, Memory: &value, Disk: &value, Network: &value, GPU: &zero}
 	require.Error(t, RecordServerMetricSample("wrong", sample, now))
 	bad := 101.0
 	invalid := sample
@@ -25,6 +26,9 @@ func TestServerMetricsAreBoundToInstanceAndExpire(t *testing.T) {
 	require.NoError(t, RecordServerMetricSample(token, sample, now))
 	require.NoError(t, RecordServerMetricSample(token, sample, now))
 	require.NoError(t, RecordServerMetricSample(token, sample, now+60))
+	withoutGPU := sample
+	withoutGPU.GPU = nil
+	require.NoError(t, RecordServerMetricSample(token, withoutGPU, now+120))
 	samples, err := ReadServerMetricSamples(a.Id, now+60)
 	require.NoError(t, err)
 	assert.Len(t, samples, 2)
@@ -33,11 +37,18 @@ func TestServerMetricsAreBoundToInstanceAndExpire(t *testing.T) {
 	require.True(t, got.Available)
 	require.Len(t, got.CPU, 1)
 	assert.Equal(t, value, got.CPU[0].Value)
+	require.Len(t, got.GPUHistory, 1)
+	assert.Equal(t, 0.0, got.GPUHistory[0].Value)
+	assert.Equal(t, now/60*60, got.GPUHistory[0].Timestamp)
+	history, err := ReadServerMetrics(&a, now+120)
+	require.NoError(t, err)
+	assert.Len(t, history.GPUHistory, 2, "缺失 GPU 采样不能当成 0")
 	other, err := ReadServerMetrics(&b, now)
 	require.NoError(t, err)
 	assert.False(t, other.Available)
 	assert.Empty(t, other.CPU)
-	stale, err := ReadServerMetrics(&a, now+240)
+	assert.Empty(t, other.GPUHistory)
+	stale, err := ReadServerMetrics(&a, now+360)
 	require.NoError(t, err)
 	assert.False(t, stale.Available)
 	assert.Nil(t, stale.Disk)

@@ -15,6 +15,7 @@ type ServerMetrics struct {
 	CPU           []ServerMetricPoint `json:"cpu"`
 	Memory        []ServerMetricPoint `json:"memory"`
 	Network       []ServerMetricPoint `json:"network"`
+	GPUHistory    []ServerMetricPoint `json:"gpu_history"`
 	Disk          *float64            `json:"disk"`
 	GPU           *float64            `json:"gpu"`
 	Temperature   *float64            `json:"temperature"`
@@ -31,7 +32,7 @@ func ReadServerMetrics(instance *ServerInstance, now int64) (ServerMetrics, erro
 	if instance.Spec != "" {
 		_ = common.UnmarshalJsonStr(instance.Spec, &spec)
 	}
-	metrics := ServerMetrics{CPU: []ServerMetricPoint{}, Memory: []ServerMetricPoint{}, Network: []ServerMetricPoint{}, HasGPU: spec.GPU != nil, BandwidthMbps: instance.Mbps, Range: "24h", Status: instance.Status}
+	metrics := ServerMetrics{CPU: []ServerMetricPoint{}, Memory: []ServerMetricPoint{}, Network: []ServerMetricPoint{}, GPUHistory: []ServerMetricPoint{}, HasGPU: spec.GPU != nil, BandwidthMbps: instance.Mbps, Range: "24h", Status: instance.Status}
 	samples, err := ReadServerMetricSamples(instance.Id, now)
 	if err != nil {
 		return metrics, err
@@ -47,6 +48,9 @@ func ReadServerMetrics(instance *ServerInstance, now int64) (ServerMetrics, erro
 		}
 		if sample.Network != nil {
 			metrics.Network = append(metrics.Network, ServerMetricPoint{label, *sample.Network, stamp})
+		}
+		if sample.GPU != nil {
+			metrics.GPUHistory = append(metrics.GPUHistory, ServerMetricPoint{label, *sample.GPU, stamp})
 		}
 	}
 	if len(samples) > 0 {

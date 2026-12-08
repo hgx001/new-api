@@ -1344,6 +1344,12 @@ function InstanceDetails({
                   <Panel title={t('Last 24 hours')}>
                     <div className='grid gap-3 lg:grid-cols-2'>
                       <MetricChart title={t('CPU')} points={metrics.cpu} />
+                      {server.spec.gpu && (
+                        <MetricChart
+                          title={t('GPU')}
+                          points={metrics.gpu_history ?? []}
+                        />
+                      )}
                       <MetricChart
                         title={t('Memory')}
                         points={metrics.memory}

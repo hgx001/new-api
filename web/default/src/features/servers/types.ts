@@ -410,6 +410,7 @@ export interface ServerMetrics {
   cpu: ServerMetricPoint[]
   memory: ServerMetricPoint[]
   network: ServerMetricPoint[]
+  gpu_history?: ServerMetricPoint[]
   disk: number | null
   gpu: number | null
   temperature: number | null
