@@ -90,6 +90,41 @@
 - 前端同时看 `GET /api/server/catalog` 的 `purchase_paused` 字段做前置拦截，后端仍硬拦（前端只是省掉一次注定失败的请求）。两边文案同源，不会出现两套说法。
 - 停售期间给客户唯一的出口是「联系管理员」（复用微信弹窗），不要把页面锁死：客户要先知道「我要的那台多少钱」才好去问库存。
 
+## arcmedia 参考素材域名证书（2026-12-08 换证事故）
+
+`arcmedia.heibaidao.cn` 是 ArcReel 参考素材的 CDN 域名（回源 COS），用 **TrustAsia C1 DV Free 免费证书，有效期只有 3 个月**。证书一过期，**所有带参考图的视频单全挂**：上游（H3/SeetaCloud 网关、new-api `downloadMedia`）拉图时 TLS 校验失败，报 `x509: certificate has expired`，new-api 侧表现为 400 `invalid_reference_image`，整单不建单。
+
+**判断是不是这个故障**：worker 日志里出现 `invalid_reference_image ... tls: failed to verify certificate` 且时间点与证书过期时间吻合 → 就是它。**与 GPU 租约无关**（`REQUIRE_GPU_LEASE=0` + `GPU_LEASE_SHADOW=1`，缺租约只写影子日志）。
+
+### 两个账号、两个密钥，别搞混
+
+| 归属 | 账号 UIN | 持有什么 | 用途 |
+|---|---|---|---|
+| DNS / SSL | `100046072329` | `heibaidao.cn` 的 DNSPod 解析、SSL 证书服务 | **申请**证书（免费 DV 的 `DNS_AUTO` 要求域名解析与证书同账号） |
+| CDN | `100052386731` | `arcmedia.heibaidao.cn` 这个 CDN 域名、COS 桶 | **托管并部署**证书到 CDN |
+
+密钥来源：DNS 账号密钥属主另行提供（不入仓库）；CDN 账号密钥在 ArcReel 的 `.env`（`ARCREEL_COS_SECRET_ID/KEY`）。**仓库与聊天里都不存明文**，用环境变量传给脚本。
+
+### 换证流程（脚本已就绪）
+
+```bash
+export TC_DNS_SECRET_ID=... TC_DNS_SECRET_KEY=...   # DNS/SSL 账号
+export TC_CDN_SECRET_ID=... TC_CDN_SECRET_KEY=...   # CDN 账号
+python3 scripts/rotate-arcmedia-cert.py --status    # 只读，先看现状
+python3 scripts/rotate-arcmedia-cert.py             # 申请→签发→上传→部署→公网验证
+```
+
+原理链：DNS 账号 `ApplyCertificate`（`DNS_AUTO`，腾讯云自动写 `_dnsauth.arcmedia` TXT）→ 等 CA 签发（1~5 分钟）→ 下载 nginx 包拼 fullchain PEM → **上传到 CDN 账号**拿 `CertId` → `UpdateDomainConfig` 部署到域名（其余开关保持原值：`Http2=on`、`TLSv1.2/1.3`、`Hsts=off`）。
+
+### 两个必须避开的坑
+
+- **别拿在用证书做续费试验**：`ApplyCertificate` 传 `OldCertificateId` 会真的签出**重复证书**并占用账号免费额度。2026-12-08 实测踩到：误对 `heibaidao.cn` 在用证书发起续费，删 TXT 后它反而验证通过变成「已颁发」且**无法取消**（`CertificateNotFoundOrCantCancel`），最后只能确认 `BoundResource` 为空后 `DeleteCertificate` 手动删掉。脚本刻意不传该参数。
+- **托管续期跨账号不通**：`DescribeHostCdnInstanceList` 在 DNS 账号下返回空列表（证书和 CDN 域名不在同一账号），且托管要主账号去控制台授权 `SSL_QCSLinkedRoleInReplaceLoadCertificate`。**结论：这个域名无法靠托管自动续期**，只能到期前手动跑脚本。到期时间盯 `certExpireTime`：2026-12-08 换的这张到期 **2027-03-08 19:59:59**。
+
+### 兜底：不要只靠 HEAD 判可达
+
+ArcReel 的 `lib/media_cdn.py::_ref_media_reachable_url` 目前**只按 HTTP 状态码**判断可达；TLS 失败时拿不到状态码，函数会保留原 CDN URL（不换键），坏地址照样流入上游。**TLS 层故障必须靠换证书解决**，HEAD 探测救不了。
+
 ## 运维记录边界
 
 固定渠道ID、某日账号数/余额/Token时间、支付订单号、容器磁盘快照和逐秒复盘不再放入口文档。日志、DB与脚本可直接定位的普通故障不另存一份“永久经验”；保留的是会丢数据、重复扣费、错误结算或泄露凭据的条件与护栏。
