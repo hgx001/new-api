@@ -125,6 +125,22 @@ python3 scripts/rotate-arcmedia-cert.py             # 申请→签发→上传�
 
 ArcReel 的 `lib/media_cdn.py::_ref_media_reachable_url` 目前**只按 HTTP 状态码**判断可达；TLS 失败时拿不到状态码，函数会保留原 CDN URL（不换键），坏地址照样流入上游。**TLS 层故障必须靠换证书解决**，HEAD 探测救不了。
 
+## 模型改名/新上架：代码就绪 ≠ 客户能调（2026-12-08 实踩）
+
+新增或改名一个对外模型名，要**三处同时**到位，缺一处客户就是调不通：
+
+| 层 | 位置 | 漏了会怎样 |
+|---|---|---|
+| 代码 | `megabyaiUpstreamModels` 映射 / 能力表 / `constant.TaskPerCallModels` / `model/pricing.go` 广场白名单 | 映射漏了 → 上游 404；能力表漏了 → 素材超限被上游拒；计费名单漏了 → 按次价被再乘秒数 |
+| 数据面 | `models` 目录行 / `abilities` 路由 / `channels.models` 公开清单 / `options.ModelPrice` | **客户调了直接被拒**：`分组 default 下模型 X 无可用渠道（distributor）` |
+| 文档 | `docs/agent-guides/channel-contracts.md` 的能力表 | 下一个接手的人按旧契约判断 |
+
+2026-12-08 实例：`T3-seedance-2.5-特惠` 的代码侧在 2026-12-05（提交 `3e0a05021`）就全做完了，但两台生产机的 `models` / `abilities` / `ModelPrice` 里一直没有这个名字 —— 客户调它会直接吃「无可用渠道」，而代码侧测试全绿、看不出问题。补上架走 `scripts/prod-onboard-t3-seedance25-tehui-20261208.sql`（幂等，渠道号自动定位）+ `scripts/prod-price-t3-tehui-20261208.py`。
+
+**为什么容易漏**：`abilities` 是 `channels.models` × group 的笛卡尔积，改 `channels.models` 不会自动同步路由行；`ModelPrice` 存在 `options` 里且进程内有缓存，直改 DB 不刷缓存、要重启才生效（所以定价一律走 admin 接口 `PUT /api/option/`）。
+
+**验证口径**：别用「代码跑通」当验收。用**必然被本地闸门拦下**的非法参数做零成本探针 —— 1080p（该模型只支持 720p）、3 秒（只支持 4–30）、11 张图（只收 10 张）。返回 `invalid_resolution` / `invalid_duration` / `invalid_input_reference` 就证明路由选中目标渠道、且能力边界生效，同时**不触达上游、不扣费**。
+
 ## 运维记录边界
 
 固定渠道ID、某日账号数/余额/Token时间、支付订单号、容器磁盘快照和逐秒复盘不再放入口文档。日志、DB与脚本可直接定位的普通故障不另存一份“永久经验”；保留的是会丢数据、重复扣费、错误结算或泄露凭据的条件与护栏。
