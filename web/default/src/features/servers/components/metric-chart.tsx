@@ -57,7 +57,7 @@ export function MetricChart({
   const padding = 6
 
   const values = points.map((point) => point.value)
-  const peak = values.length ? Math.max(...values) : 0
+  const peak = values.length ? Math.round(Math.max(...values) * 10) / 10 : 0
   const average = values.length
     ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length)
     : 0
