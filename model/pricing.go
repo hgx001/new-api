@@ -433,7 +433,7 @@ func isAllowedPricingModel(name string) bool {
 	//   语音识别 asr-1.0 按音频时长计费，对客户 ¥0.5/小时（上游 ¥2.50/小时）；
 	//   同步 TTS speech-2.8-hd / speech-2.8-turbo 按输入字符数计费。
 	// 三者都走 /v1/audio/*，不能与文本模型的前缀规则共用，必须逐字精确匹配。
-	if name == "asr-1.0" {
+	if name == "asr-1.0" || name == "qwen-audio-3.1-asr-flash" || name == "qwen3-asr-flash" {
 		return true
 	}
 	if name == "speech-2.8-hd" || name == "speech-2.8-turbo" {

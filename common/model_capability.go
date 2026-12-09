@@ -53,6 +53,9 @@ func ParseModelCapability(raw string) (ModelCapability, bool) {
 // video so names such as h3-image are not captured by a video pattern.
 func DetectModelCapability(modelName string, endpoints []constant.EndpointType) ModelCapability {
 	name := strings.TrimSpace(modelName)
+	if slices.Contains(endpoints, constant.EndpointTypeAudioTranscription) {
+		return ModelCapabilityAudio
+	}
 	if slices.Contains(endpoints, constant.EndpointTypeImageGeneration) {
 		return ModelCapabilityImage
 	}
