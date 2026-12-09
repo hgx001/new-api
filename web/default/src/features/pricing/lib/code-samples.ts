@@ -834,6 +834,40 @@ export function buildImageSample(lang: Lang, ctx: SampleContext): string {
   ].join('\n')
 }
 
+function buildTranscriptionSample(lang: Lang, ctx: SampleContext): string {
+  const url = `${ctx.baseUrl}${ctx.endpointPath}`
+  if (lang === 'curl') {
+    return [
+      `curl ${url} \\`,
+      `  -H "Authorization: Bearer $${ctx.apiKeyEnv}" \\`,
+      `  -F "model=${ctx.modelName}" \\`,
+      '  -F "file=@audio.wav"',
+    ].join('\n')
+  }
+  if (lang === 'python') {
+    return [
+      'import os',
+      'from openai import OpenAI',
+      '',
+      `client = OpenAI(base_url="${ctx.baseUrl}/v1", api_key=os.environ["${ctx.apiKeyEnv}"])`,
+      'with open("audio.wav", "rb") as audio:',
+      `    result = client.audio.transcriptions.create(model="${ctx.modelName}", file=audio)`,
+      'print(result.text)',
+    ].join('\n')
+  }
+  return [
+    "import fs from 'node:fs'",
+    "import OpenAI from 'openai'",
+    '',
+    `const client = new OpenAI({ baseURL: '${ctx.baseUrl}/v1', apiKey: process.env.${ctx.apiKeyEnv} })`,
+    'const result = await client.audio.transcriptions.create({',
+    `  model: '${ctx.modelName}',`,
+    "  file: fs.createReadStream('audio.wav'),",
+    '})',
+    'console.log(result.text)',
+  ].join('\n')
+}
+
 export function buildSample(
   lang: Lang,
   endpointType: string,
@@ -846,5 +880,8 @@ export function buildSample(
   }
   if (endpointType === 'image-generation') return buildImageSample(lang, ctx)
   if (endpointType === 'openai-video') return buildVideoSample(lang, ctx)
+  if (endpointType === 'audio-transcription') {
+    return buildTranscriptionSample(lang, ctx)
+  }
   return buildChatSample(lang, ctx)
 }

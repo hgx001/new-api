@@ -44,6 +44,25 @@ import {
 
 const VIDEO_LANGS: Lang[] = ['curl', 'python', 'javascript', 'typescript']
 
+describe('audio transcription samples', () => {
+  test('use multipart uploads for all supported languages', () => {
+    for (const lang of VIDEO_LANGS) {
+      const sample = buildSample(lang, 'audio-transcription', {
+        baseUrl: 'https://api.example.com',
+        apiKeyEnv: 'NEW_API_KEY',
+        modelName: 'qwen3-asr-flash',
+        endpointType: 'audio-transcription',
+        endpointPath: '/v1/audio/transcriptions',
+      })
+      assert.match(sample, /audio\.wav/)
+      assert.match(sample, /qwen3-asr-flash/)
+      assert.doesNotMatch(sample, /chat\.completions|application\/json/)
+      if (lang === 'curl') assert.match(sample, /\/v1\/audio\/transcriptions/)
+      else assert.match(sample, /audio\.transcriptions\.create/)
+    }
+  })
+})
+
 function videoSample(modelName: string, lang: Lang): string {
   return buildSample(lang, 'openai-video', {
     baseUrl: 'https://api.example.com',
