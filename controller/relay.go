@@ -716,6 +716,10 @@ func respondTaskError(c *gin.Context, taskErr *dto.TaskError) {
 	// 网络层错误码（net::ERR_HTTP2_PROTOCOL_ERROR 等）也遮掉：
 	// 客户看到的是「提交失败」，不需要知道我们用的是什么传输层。
 	taskErr.Message = model.RedactNetworkError(taskErr.Message)
+	// 上游平台展示名（"TikTok 远端为图生视频链路…"）同样不出出口（2026-12-09）：
+	// Worker / ArcReel 的拒绝文案会直接写平台名，白标站点不能让客户看到上游是谁。
+	// 只在出口删词，AutoBan / 重试判定读到的仍是原文。
+	taskErr.Message = model.RedactUpstreamPlatformWords(taskErr.Message)
 	c.JSON(taskErr.StatusCode, taskErr)
 }
 

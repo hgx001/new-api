@@ -285,7 +285,7 @@ func formatUserLogs(logs []*Log, startIdx int) {
 			// 保留但脱敏：客户需要看懂发生了什么，只是不能看出货源。
 			for _, key := range userLogRedactedOtherKeys {
 				if raw, ok := otherMap[key].(string); ok && raw != "" {
-					otherMap[key] = RedactNetworkError(RedactUserLogFlash(RedactInternalRouteShell(RedactUpstreamText(raw, logs[i].ModelName))))
+					otherMap[key] = RedactUpstreamPlatformWords(RedactNetworkError(RedactUserLogFlash(RedactInternalRouteShell(RedactUpstreamText(raw, logs[i].ModelName)))))
 				}
 			}
 		}
@@ -314,7 +314,11 @@ func formatUserLogs(logs []*Log, startIdx int) {
 	// 网络层错误码（2026-12-08 老板口径）。生产实测 logs.id=36626 的 reason 是
 	// "改派线路产物物化失败：net::ERR_HTTP2_PROTOCOL_ERROR" —— 光摘线路代号
 	// 不够，剩下的错误码仍然暴露我们的传输层实现。
-	logs[i].Content = RedactNetworkError(RedactInternalRouteShell(RedactUserLogFlash(RedactUpstreamText(logs[i].Content, logs[i].ModelName))))
+	//
+	// 最外层再走 RedactUpstreamPlatformWords：删掉 "TikTok" 这类上游平台展示名
+	//（2026-12-09 老板口径）。只删客户日志出口，数据库与管理员面（GetAllLogs）
+	// 保留原文供排障。
+	logs[i].Content = RedactUpstreamPlatformWords(RedactNetworkError(RedactInternalRouteShell(RedactUserLogFlash(RedactUpstreamText(logs[i].Content, logs[i].ModelName)))))
 		logs[i].Other = common.MapToJsonStr(otherMap)
 	}
 	assignDisplayLogIds(logs, startIdx)

@@ -95,6 +95,11 @@ const ReasonUpstreamFailure = "上游生成失败（未提供具体原因），�
 
 // NormalizeFailureReason 将空原因或上游未给出的通用占位原因统一为内容审核不通过。
 // 保留上游返回的任何具体错误信息不变。
+//
+// ⚠️ 平台名**不在这里删**（2026-12-09 原则「开发排查要知道，只是用户看不到」）：
+// 这里写的是 tasks.fail_reason，数据库与管理员面要保留原文；
+// 对客户可见的出口（客户日志 / 任务 DTO / OpenAI 视频响应 / respondTaskError）
+// 自己调 model.RedactUpstreamPlatformWords。
 func NormalizeFailureReason(reason string) string {
 	trimmed := strings.TrimSpace(reason)
 	if trimmed == "" {

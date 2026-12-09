@@ -749,7 +749,7 @@ func TaskModel2Dto(task *model.Task) *dto.TaskDto {
 	// （客户在自己任务列表里看 fail_reason）。生产实测 tasks 表里
 	// fail_reason = "T3 线路生成失败：…" / "改派线路产物物化失败：…"，
 	// 不脱敏就等于把内部调度代号递到客户手上。
-	out.FailReason = model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(out.FailReason, task.PublicModelName())))
+	out.FailReason = model.RedactUpstreamPlatformWords(model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(out.FailReason, task.PublicModelName()))))
 	redactAliasTaskUpstream(out, task)
 	// 模型名单独兜一层，不受别名白名单约束：条件路由改派过就必须换回源模型名，
 	// 哪怕目标模型不是别名（规则一 → seedance-2-5 就不在白名单里）。
@@ -997,7 +997,7 @@ func redactAliasOpenAIVideo(task *model.Task, raw []byte) []byte {
 		// 上游回执里只有提交时的快照（真正的原因在 fail_reason），失败原因在这里补上，
 		// 否则客户端只会看到一个永远停在 queued 的任务。
 		video.Error = &dto.OpenAIVideoError{
-			Message: model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(task.FailReason, origin))),
+			Message: model.RedactUpstreamPlatformWords(model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(task.FailReason, origin)))),
 		}
 	}
 	encoded, err := common.Marshal(video)
@@ -1034,7 +1034,7 @@ func replaceOpenAIVideoModel(raw []byte, publicModel string) []byte {
 		changed = true
 	}
 	if video.Error != nil && video.Error.Message != "" {
-		redacted := model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(video.Error.Message, publicModel)))
+		redacted := model.RedactUpstreamPlatformWords(model.RedactNetworkError(model.RedactInternalRouteShell(model.RedactUpstreamText(video.Error.Message, publicModel))))
 		if redacted != video.Error.Message {
 			video.Error.Message = redacted
 			changed = true
