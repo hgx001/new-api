@@ -4,7 +4,10 @@ import "github.com/QuantumNous/new-api/constant"
 
 // GetEndpointTypesByChannelType 获取渠道最优先端点类型（所有的渠道都支持 OpenAI 端点）
 func GetEndpointTypesByChannelType(channelType int, modelName string) []constant.EndpointType {
-	if channelType == constant.ChannelTypeAli && (modelName == "qwen-audio-3.1-asr-flash" || modelName == "qwen3-asr-flash") {
+	// 阿里语音：公开名只有 qwen3-asr-flash（2026-12-09 用户决定，原公开名
+	// qwen-audio-3.1-asr-flash 退役），渠道 model_mapping 把它转上游
+	// qwen-audio-3.1-asr-flash。这里判的是**公开名**。
+	if channelType == constant.ChannelTypeAli && modelName == "qwen3-asr-flash" {
 		return []constant.EndpointType{constant.EndpointTypeAudioTranscription}
 	}
 	var endpointTypes []constant.EndpointType

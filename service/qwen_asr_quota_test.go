@@ -15,14 +15,18 @@ import (
 func TestQwenASRChargesExpectedQuota(t *testing.T) {
 	// Price=7.3 CNY/USD; 500000 quota/USD. The upstream fixture is the
 	// verified six-second response, and final quota rounds to whole units.
+	// 2026-12-09 用户决定：公开名统一为 qwen3-asr-flash（渠道 model_mapping 转
+	// 上游 qwen-audio-3.1-asr-flash），计费沿用 qwen3-asr-flash 的价
+	// （ModelRatio 0.0132/7.3*500 = ¥13.2/百万输入 Token，CompletionRatio=0
+	// → 输出 token 不计费）。下面的输入/输出 token 取自 3.1 上游对同一段
+	// 音频的真实回执（290.124s → pt=3750 / ct=946）。
 	for _, tc := range []struct {
 		name              string
 		input, output     int
 		ratio, completion float64
 		quota             int
 	}{
-		{"qwen-audio-3.1-asr-flash", 78, 16, 0.8 / 7.3 / 2, 2.7 / 0.8, 7},
-		{"qwen3-asr-flash", 100, 0, 0.0132 / 7.3 * 500, 0, 90},
+		{"qwen3-asr-flash", 3750, 946, 0.0132 / 7.3 * 500, 0, 3390},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())

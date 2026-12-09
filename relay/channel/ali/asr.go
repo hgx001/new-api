@@ -16,6 +16,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// 公开名 qwen3-asr-flash 经渠道 model_mapping 指向上游 qwen-audio-3.1-asr-flash
+// （2026-12-09 用户决定，原 qwen-audio-3.1-asr-flash 公开名退役）。因此
+// request.Model（= 上游名）决定请求结构与响应解析，公开名只决定计费。
 const (
 	qwenAudio31ASR = "qwen-audio-3.1-asr-flash"
 	qwen3ASR       = "qwen3-asr-flash"
