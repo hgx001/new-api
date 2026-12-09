@@ -41,7 +41,7 @@ func AudioHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 
 	ioReader, err := adaptor.ConvertAudioRequest(c, info, *request)
 	if err != nil {
-		return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
+		return audioConversionError(info, err)
 	}
 
 	resp, err := adaptor.DoRequest(c, info, ioReader)
@@ -74,4 +74,11 @@ func AudioHelper(c *gin.Context, info *relaycommon.RelayInfo) (newAPIError *type
 	}
 
 	return nil
+}
+
+func audioConversionError(info *relaycommon.RelayInfo, err error) *types.NewAPIError {
+	if info.OriginModelName == "qwen-audio-3.1-asr-flash" || info.OriginModelName == "qwen3-asr-flash" {
+		return types.NewErrorWithStatusCode(err, types.ErrorCodeConvertRequestFailed, http.StatusBadRequest, types.ErrOptionWithSkipRetry())
+	}
+	return types.NewError(err, types.ErrorCodeConvertRequestFailed, types.ErrOptionWithSkipRetry())
 }
