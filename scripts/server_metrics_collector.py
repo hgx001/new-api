@@ -80,7 +80,45 @@ def gpu_usage():
     return {'gpu': None, 'temperature': None}
 
 
-def collect(disk_path='/', interval=1.0):
+def active_gateway_tasks(state_file):
+    """Return proven running gateway task IDs, or None if attribution is uncertain."""
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:8188/queue', timeout=3) as response:
+            queue = json.load(response)
+        running = queue['queue_running']
+        if not running:
+            return None
+        prompt_ids = [str(item[1]) for item in running]
+        with open(state_file, encoding='utf-8') as f:
+            state = json.load(f)
+        by_prompt = {}
+        for task_id, task in state.items():
+            if isinstance(task, dict) and task.get('prompt_id'):
+                by_prompt.setdefault(str(task['prompt_id']), []).append(task_id)
+        if any(len(by_prompt.get(prompt, [])) != 1 for prompt in prompt_ids):
+            return None
+        output = subprocess.check_output(
+            ['nvidia-smi', '--query-compute-apps=pid', '--format=csv,noheader,nounits'],
+            text=True, timeout=5, stderr=subprocess.DEVNULL,
+        )
+        pids = [int(line.strip()) for line in output.splitlines() if line.strip()]
+        if not pids:
+            return None
+        for pid in pids:
+            args = Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')
+            if not any(arg.endswith(b'/main.py') or arg == b'main.py' for arg in args):
+                return None
+            if b'--port' not in args or b'8188' not in args:
+                return None
+        task_ids = tuple(sorted(by_prompt[prompt][0] for prompt in prompt_ids))
+        verified_ids = tuple(task_id for task_id in task_ids if state[task_id].get('monitor_newapi') is True)
+        return tuple(sorted(pids)), task_ids, verified_ids
+    except (OSError, ValueError, KeyError, IndexError, TypeError, subprocess.SubprocessError):
+        return None
+
+
+def collect(disk_path='/', interval=1.0, attribution_state_file=None):
+    before = active_gateway_tasks(attribution_state_file) if attribution_state_file else None
     total_before, idle_before = cpu_counter()
     cgroup_before = cgroup_cpu_counter()
     bytes_before = network_counter()
@@ -103,6 +141,10 @@ def collect(disk_path='/', interval=1.0):
         'network': max(0, bytes_after - bytes_before) * 8 / elapsed / 1_000_000 if elapsed > 0 else None,
     }
     result.update(gpu_usage())
+    after = active_gateway_tasks(attribution_state_file) if before else None
+    if before and before == after:
+        result['active_task_ids'] = list(before[1])
+        result['verified_newapi_task_ids'] = list(before[2])
     return result
 
 
@@ -117,12 +159,12 @@ def report(url, token, sample):
             raise RuntimeError('Unexpected report status')
 
 
-def run_agent(url, token_file, disk_path):
+def run_agent(url, token_file, disk_path, attribution_state_file=None):
     while True:
         started = time.monotonic()
         try:
             token = Path(token_file).read_text().strip()
-            report(url, token, collect(disk_path))
+            report(url, token, collect(disk_path, attribution_state_file=attribution_state_file))
         except (OSError, ValueError, RuntimeError, urllib.error.URLError):
             # Do not print request headers, credentials, or server responses.
             print('Metrics collection or reporting failed', flush=True)
@@ -135,12 +177,13 @@ if __name__ == '__main__':
     parser.add_argument('--disk-path', default='/')
     parser.add_argument('--url')
     parser.add_argument('--token-file')
+    parser.add_argument('--attribution-state-file')
     args = parser.parse_args()
     if bool(args.url) != bool(args.token_file):
         parser.error('--url and --token-file must be supplied together')
     if args.url:
         if not args.url.startswith('https://'):
             parser.error('report URL must use HTTPS')
-        run_agent(args.url, args.token_file, args.disk_path)
+        run_agent(args.url, args.token_file, args.disk_path, args.attribution_state_file)
     else:
         print(json.dumps(collect(args.disk_path), allow_nan=False))

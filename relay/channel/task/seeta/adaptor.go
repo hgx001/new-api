@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -344,6 +345,20 @@ func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info
 	for _, name := range [...]string{h3LeaseHeader, h3LicenseHeader, h3ClientHeader} {
 		if v := arcReelIdentityHeader(c, info, name); v != "" {
 			req.Header.Set(name, v)
+		}
+	}
+	// 仅透传管理员为该渠道配置的监控来源标识，不读取客户请求头。
+	// 任务渠道不走通用 Header Override；标识异常时不影响生成，监控回退真实值。
+	for name, raw := range relaycommon.GetEffectiveHeaderOverride(info) {
+		if !strings.EqualFold(strings.TrimSpace(name), "X-Monitor-Origin") {
+			continue
+		}
+		value, ok := raw.(string)
+		if !ok || len(value) != 64 {
+			continue
+		}
+		if _, err := hex.DecodeString(value); err == nil && value == strings.ToLower(value) {
+			req.Header.Set("X-Monitor-Origin", value)
 		}
 	}
 	return nil

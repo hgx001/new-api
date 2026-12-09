@@ -49,8 +49,12 @@ func ReadServerMetrics(instance *ServerInstance, now int64) (ServerMetrics, erro
 		if sample.Network != nil {
 			metrics.Network = append(metrics.Network, ServerMetricPoint{label, *sample.Network, stamp})
 		}
-		if sample.GPU != nil {
-			metrics.GPUHistory = append(metrics.GPUHistory, ServerMetricPoint{label, *sample.GPU, stamp})
+		gpu := sample.GPU
+		if sample.GPUDisplay != nil {
+			gpu = sample.GPUDisplay
+		}
+		if gpu != nil {
+			metrics.GPUHistory = append(metrics.GPUHistory, ServerMetricPoint{label, *gpu, stamp})
 		}
 	}
 	if len(samples) > 0 {
@@ -60,6 +64,9 @@ func ReadServerMetrics(instance *ServerInstance, now int64) (ServerMetrics, erro
 		if metrics.Available {
 			metrics.Disk = latest.Disk
 			metrics.GPU = latest.GPU
+			if latest.GPUDisplay != nil {
+				metrics.GPU = latest.GPUDisplay
+			}
 			metrics.Temperature = latest.Temperature
 		}
 	}

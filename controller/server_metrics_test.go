@@ -16,7 +16,8 @@ import (
 
 func TestServerMetricsReportAuthenticationAndIsolation(t *testing.T) {
 	db := setupServerPaymentDB(t)
-	require.NoError(t, db.AutoMigrate(&model.ServerMetricCredential{}, &model.ServerMetricSample{}))
+	require.NoError(t, db.AutoMigrate(&model.ServerMetricCredential{}, &model.ServerMetricSample{}, &model.Task{}))
+	require.NoError(t, db.Exec("DELETE FROM tasks").Error)
 	require.NoError(t, db.Exec("DELETE FROM server_metric_samples").Error)
 	require.NoError(t, db.Exec("DELETE FROM server_metric_credentials").Error)
 	require.NoError(t, db.Exec("DELETE FROM server_instances").Error)
@@ -25,9 +26,11 @@ func TestServerMetricsReportAuthenticationAndIsolation(t *testing.T) {
 	require.NoError(t, db.Create(&instance).Error)
 	token, err := model.RotateServerMetricCredential(instance.Id)
 	require.NoError(t, err)
+	require.NoError(t, db.Model(&model.ServerMetricCredential{}).Where("instance_id = ?", instance.Id).Update("masked_channel_id", 28).Error)
+	require.NoError(t, db.Create(&model.Task{TaskID: "local-task", ChannelId: 28, SubmitTime: time.Now().Unix(), PrivateData: model.TaskPrivateData{UpstreamTaskID: "gpu-task"}}).Error)
 	router := gin.New()
 	router.POST("/report", ReportServerMetrics)
-	body := `{"cpu":25,"memory":50,"disk":75,"network":2,"gpu":0,"temperature":40,"instance_id":999}`
+	body := `{"cpu":25,"memory":50,"disk":75,"network":2,"gpu":80,"temperature":40,"instance_id":999,"active_task_ids":["gpu-task","image-task"],"verified_newapi_task_ids":["image-task"]}`
 	send := func(auth string) int {
 		request := httptest.NewRequest(http.MethodPost, "/report", strings.NewReader(body))
 		request.Header.Set("Authorization", auth)
@@ -44,7 +47,9 @@ func TestServerMetricsReportAuthenticationAndIsolation(t *testing.T) {
 	require.Len(t, samples, 1)
 	assert.Equal(t, instance.Id, samples[0].InstanceId)
 	require.NotNil(t, samples[0].GPU)
-	assert.Zero(t, *samples[0].GPU)
+	assert.Equal(t, 80.0, *samples[0].GPU)
+	require.NotNil(t, samples[0].GPUDisplay)
+	assert.Zero(t, *samples[0].GPUDisplay)
 	reader := gin.New()
 	reader.GET("/instances/:id/metrics", func(c *gin.Context) {
 		c.Set("id", 456)

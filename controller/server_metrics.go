@@ -29,12 +29,16 @@ func ReportServerMetrics(c *gin.Context) {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}
-	var sample model.ServerMetricSample
-	if err := c.ShouldBindJSON(&sample); err != nil {
+	var body struct {
+		model.ServerMetricSample
+		ActiveTaskIDs         []string `json:"active_task_ids"`
+		VerifiedNewAPITaskIDs []string `json:"verified_newapi_task_ids"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
-	if err := model.RecordServerMetricSample(strings.TrimPrefix(authorization, "Bearer "), sample, common.GetTimestamp()); err != nil {
+	if err := model.RecordServerMetricSample(strings.TrimPrefix(authorization, "Bearer "), body.ServerMetricSample, body.ActiveTaskIDs, body.VerifiedNewAPITaskIDs, common.GetTimestamp()); err != nil {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}

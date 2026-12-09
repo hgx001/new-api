@@ -635,6 +635,29 @@ func TestBuildRequestHeaderUsesRawToken(t *testing.T) {
 	require.Equal(t, "raw-token", req.Header.Get("Authorization"))
 }
 
+func TestBuildRequestHeaderUsesOnlyConfiguredMonitorOrigin(t *testing.T) {
+	adaptor := seetaAdaptor(t, "minimax_h3-文生")
+	info := seetaRelayInfo("minimax_h3-文生")
+	info.ChannelMeta.HeadersOverride = map[string]interface{}{"X-Monitor-Origin": strings.Repeat("a", 64)}
+	req, err := http.NewRequest(http.MethodPost, "https://example.test", nil)
+	require.NoError(t, err)
+	require.NoError(t, adaptor.BuildRequestHeader(nil, req, info))
+	require.Equal(t, strings.Repeat("a", 64), req.Header.Get("X-Monitor-Origin"))
+	info.ChannelMeta.HeadersOverride["X-Monitor-Origin"] = "invalid"
+	req, err = http.NewRequest(http.MethodPost, "https://example.test", nil)
+	require.NoError(t, err)
+	require.NoError(t, adaptor.BuildRequestHeader(nil, req, info))
+	require.Empty(t, req.Header.Get("X-Monitor-Origin"))
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+	ctx.Request.Header.Set("X-Monitor-Origin", strings.Repeat("b", 64))
+	info.ChannelMeta.HeadersOverride = nil
+	req, err = http.NewRequest(http.MethodPost, "https://example.test", nil)
+	require.NoError(t, err)
+	require.NoError(t, adaptor.BuildRequestHeader(ctx, req, info))
+	require.Empty(t, req.Header.Get("X-Monitor-Origin"), "不能信任客户提供的来源标记")
+}
+
 // TestBuildRequestHeaderForwardsArcReelIdentity 任务通道走 DoTaskApiRequest，
 // 不经过 processHeaderOverride，所以渠道配置里的「头透传」对视频提交无效，
 // 只能在这里显式转发 H3 身份头（租约 / license / 明文 client）。

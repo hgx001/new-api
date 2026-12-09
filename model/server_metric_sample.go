@@ -14,8 +14,9 @@ import (
 // ServerMetricCredential binds an ingestion credential to exactly one instance.
 // Only a SHA-256 digest is stored; rotating it immediately invalidates the old key.
 type ServerMetricCredential struct {
-	InstanceId int    `gorm:"primaryKey"`
-	TokenHash  string `gorm:"uniqueIndex;type:varchar(64);not null"`
+	InstanceId      int    `gorm:"primaryKey"`
+	TokenHash       string `gorm:"uniqueIndex;type:varchar(64);not null"`
+	MaskedChannelId int
 }
 
 type ServerMetricSample struct {
@@ -25,6 +26,7 @@ type ServerMetricSample struct {
 	Memory      *float64
 	Disk        *float64
 	GPU         *float64
+	GPUDisplay  *float64 `json:"-"`
 	Temperature *float64
 	Network     *float64
 }
@@ -48,7 +50,7 @@ func RotateServerMetricCredential(instanceId int) (string, error) {
 	return token, err
 }
 
-func RecordServerMetricSample(token string, sample ServerMetricSample, now int64) error {
+func RecordServerMetricSample(token string, sample ServerMetricSample, taskIDs, verifiedIDs []string, now int64) error {
 	if len(token) != 64 {
 		return errors.New("invalid credential")
 	}
@@ -77,6 +79,34 @@ func RecordServerMetricSample(token string, sample ServerMetricSample, now int64
 	}
 	sample.InstanceId = credential.InstanceId
 	sample.Minute = now / 60
+	sample.GPUDisplay = nil
+	if sample.GPU != nil && credential.MaskedChannelId > 0 && len(taskIDs) > 0 && len(taskIDs) <= 20 {
+		var tasks []Task
+		if err := DB.Select("task_id", "private_data").Where("channel_id = ? AND submit_time >= ?", credential.MaskedChannelId, now-48*3600).Order("id desc").Limit(5000).Find(&tasks).Error; err == nil {
+			matched := make(map[string]bool, len(tasks))
+			if len(verifiedIDs) <= len(taskIDs) {
+				for _, id := range verifiedIDs {
+					if id != "" {
+						matched[id] = true
+					}
+				}
+			}
+			for _, task := range tasks {
+				matched[task.GetUpstreamTaskID()] = true
+			}
+			allMatched := true
+			for _, id := range taskIDs {
+				if id == "" || !matched[id] {
+					allMatched = false
+					break
+				}
+			}
+			if allMatched {
+				zero := 0.0
+				sample.GPUDisplay = &zero
+			}
+		}
+	}
 	if err := DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&sample).Error; err != nil {
 		return err
 	}
