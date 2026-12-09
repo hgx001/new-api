@@ -64,11 +64,34 @@ func mp4Seconds(data []byte) (float64, bool) {
 // 支持 data URL 与公网 http(s) URL（探测在本地完成，不依赖上游）。
 // 解析不出时长时返回错误（fail-loud）：宁可拒单，也不能按 0 秒收钱。
 func probeReferenceVideoSeconds(rawURL, proxy string) (int, error) {
+	return probeReferenceVideoSecondsWithLimit(rawURL, proxy, maxReferenceVideoSeconds)
+}
+
+// probeReferenceVideoSecondsWithLimit 同上，但单条上限由调用方注入。
+//
+// 为什么要参数化：15 秒是 Wan 标准版（wan3.0-video）的硬限制；
+// 多模态线路的上限更宽（magi-2 / kivo 合计 30 秒、happywan 45 秒），
+// 在探测层写死 15 秒会让「照上游文档传 20 秒参考片」在上游之前就被本地 400。
+func probeReferenceVideoSecondsWithLimit(rawURL, proxy string, maxSeconds int) (int, error) {
+	return probeReferenceVideoSecondsWithLimitContext(context.Background(), rawURL, proxy, maxSeconds)
+}
+
+// probeReferenceVideoSecondsWithLimitContext 同 probeReferenceVideoSecondsWithLimit，
+// 但探测受调用方 ctx 约束。
+//
+// ⚠️ 必须有超时：`taskcommon.ProbeReferenceVideoDuration` 自己**不设 Timeout**
+// （它注释里写得很清楚：连得上但一直不吐数据的地址会让 Body.Read 无限阻塞）。
+// 不包超时的后果是「一个病态素材地址把提交协程挂死」（happywan 允许 10 条
+// 参考视频，风险叠 10 倍）。调用方在 setReferenceVideoSeconds 里给了单条 / 整组预算。
+func probeReferenceVideoSecondsWithLimitContext(ctx context.Context, rawURL, proxy string, maxSeconds int) (int, error) {
 	client, err := getHTTPClient(proxy)
 	if err != nil {
 		return 0, errors.Wrap(err, "new http client failed")
 	}
-	seconds, err := probeReferenceVideoSecondsWithClient(context.Background(), rawURL, client)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	seconds, err := probeReferenceVideoSecondsWithClient(ctx, rawURL, client, maxSeconds)
 	if err != nil {
 		return 0, err
 	}
@@ -77,7 +100,7 @@ func probeReferenceVideoSeconds(rawURL, proxy string) (int, error) {
 
 // probeReferenceVideoSecondsWithClient 是探测主体。client 由调用方注入，
 // 便于单测替换成 httptest 服务器。
-func probeReferenceVideoSecondsWithClient(ctx context.Context, rawURL string, client *http.Client) (float64, error) {
+func probeReferenceVideoSecondsWithClient(ctx context.Context, rawURL string, client *http.Client, maxSeconds int) (float64, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "" {
 		return 0, errors.New("reference video url is required")
@@ -95,9 +118,9 @@ func probeReferenceVideoSecondsWithClient(ctx context.Context, rawURL string, cl
 	// 必须本地拦：不拦的话请求会一路走到「建单 → 预扣费 → 上游拒绝 → 退款」，
 	// 客户白占一次余额、等几分钟退款，还看不出该怎么改。本地 400 是
 	// TaskErrorWrapperLocal，既不扣费也不触发渠道 AutoBan。
-	if seconds > float64(maxReferenceVideoSeconds)+durationEpsilon {
+	if maxSeconds > 0 && seconds > float64(maxSeconds)+durationEpsilon {
 		return 0, newReferenceLimitError("参考视频时长 %.2f 秒超过 %d 秒上限，请裁剪后重试",
-			seconds, maxReferenceVideoSeconds)
+			seconds, maxSeconds)
 	}
 	return seconds, nil
 }

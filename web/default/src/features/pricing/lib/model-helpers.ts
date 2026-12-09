@@ -291,6 +291,13 @@ export function isPerSecondModel(model: PricingModel): boolean {
   if (name === 'seedance-2.5-kivo') {
     return true
   }
+  // 有赞 happywan / happywan-prime（2026-12-08 上广场）：多模态参考线路，
+  // 按**秒**计费（happywan 480P ¥0.18 / 720P ¥0.31 / 1080P ¥0.57，
+  // prime 0.258 / 0.466 / 0.869；**参考视频秒数也计费**）。
+  // ⚠️ 精确匹配：-prime 是另一件商品，前缀写错会把「/次」翻成「/秒」。
+  if (name === 'happywan' || name === 'happywan-prime') {
+    return true
+  }
   return (
     name.startsWith('wan3.0-video') ||
     name.startsWith('wan3.0-smart') ||

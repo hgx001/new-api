@@ -242,6 +242,11 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if taskErr := validateKivoExplicitResolution(req); taskErr != nil {
 		return taskErr
 	}
+	// happywan 两档只卖 480P / 720P / 1080P：显式要 4K、2K 等档位本地 400。
+	// 不拦的话 normalizeResolution 解析不出档位 → 静默落 720P（「要 4K 拿到 720P」）。
+	if taskErr := validateHappyWanExplicitResolution(req); taskErr != nil {
+		return taskErr
+	}
 	// 促销族 1080P 兜底：常驻上游 SJ-wan3-prime 仅 720P。
 	// 正常流量会在路由层被改派到 seedance-2-0-fast，走到这里说明没改派成功。
 	if taskErr := validatePromoResolutionForModel(req); taskErr != nil {
@@ -421,12 +426,22 @@ func validateExplicitDurationForModel(req relaycommon.TaskSubmitReq) *dto.TaskEr
 	//   是兜底（路由层那档开关关掉时不应该直接 400 —— 那是「本来能跑的请求
 	//   在源链路被拒」，不是「上游不支持」）。
 	lowerBound := minDuration
+	// upperBound 是**本模型**的时长上界：站内绝大多数模型是 30 秒（maxDuration），
+	// happywan 的上限是 45 秒。不能用全局 maxDuration 一刀切。
+	upperBound := maxDuration
+	if isHappyWanModel(req.Model) {
+		upperBound = happyWanMaxDuration
+	}
 	switch {
 	case isWan30ProModel(req.Model):
 		lowerBound = wan30ProMinDuration
 	case isMagi2Model(req.Model):
 		// MAGI-2 上游三档分辨率都是 4–30 秒，下界 4 秒。
 		lowerBound = magi2MinDuration
+	case isHappyWanModel(req.Model):
+		// happywan：上游专节「各档 2–45 整秒」——下界 2 秒、上界 45 秒
+		// （见 upperBound 与 happyWanMaxDuration）。
+		lowerBound = happyWanMinDuration
 	case isWan30Model(req.Model):
 		// wan-3.0 实测硬边界 10 秒：上游原文 "Duration 4s is outside the
 		// allowed range 10-30 seconds for model wan-3.0"。
@@ -459,13 +474,13 @@ func validateExplicitDurationForModel(req relaycommon.TaskSubmitReq) *dto.TaskEr
 	if duration < lowerBound {
 		return service.TaskErrorWrapperLocal(
 			errors.Errorf("视频时长必须在 %d 到 %d 秒之间，当前传入 %d 秒",
-				lowerBound, maxDuration, duration),
+				lowerBound, upperBound, duration),
 			"invalid_duration", http.StatusBadRequest)
 	}
-	if duration > maxDuration {
+	if duration > upperBound {
 		return service.TaskErrorWrapperLocal(
 			errors.Errorf("视频时长必须在 %d 到 %d 秒之间，当前传入 %d 秒",
-				lowerBound, maxDuration, duration),
+				lowerBound, upperBound, duration),
 			"invalid_duration", http.StatusBadRequest)
 	}
 	return nil
@@ -553,6 +568,35 @@ func validateKivoExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskErro
 		if strings.EqualFold(strings.TrimSpace(raw), "4k") || normalizeResolution(raw) == "4K" {
 			return service.TaskErrorWrapperLocal(
 				errors.New("该模型不支持 4K，可选分辨率：480P / 720P / 1080P"),
+				"invalid_resolution", http.StatusBadRequest)
+		}
+	}
+	return nil
+}
+
+// validateHappyWanExplicitResolution 校验直连 happywan 两档显式要的分辨率。
+//
+// 在售只有 480P / 720P / 1080P 三档；这三档之外的写法（4K / 2K / 144p…）本地 400。
+// 不拦的话 normalizeResolution 解析不出档位 → 静默落缺省 720P：
+// 客户要 4K 拿到 720P、按 720P 收费，而且没有任何报错。
+func validateHappyWanExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskError {
+	if !isHappyWanModel(req.Model) {
+		return nil
+	}
+	candidates := []string{req.Resolution}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["resolution"].(string); ok {
+			candidates = append(candidates, raw)
+		}
+	}
+	for _, raw := range candidates {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if normalizeResolution(trimmed) == "" {
+			return service.TaskErrorWrapperLocal(
+				errors.Errorf("分辨率 %q 不受支持：可选 480P / 720P / 1080P", trimmed),
 				"invalid_resolution", http.StatusBadRequest)
 		}
 	}
@@ -725,6 +769,12 @@ func validateGenerationSecondsWithReferenceVideo(c *gin.Context, media []relayco
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isKivoModel(taskReq.Model) {
 			return nil
 		}
+		// happywan：上游专节允许 2–45 秒生成，且参考视频秒数与生成秒数**相加**计费
+		// （billing_expr 的 seconds + input_video_seconds），没有「有参考就只能生成
+		// 15 秒」这条约束；套上会让 20 秒带参考的单本地 400。
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isHappyWanModel(taskReq.Model) {
+			return nil
+		}
 	}
 	if generation <= maxGenerationSecondsWithVideo {
 		return nil
@@ -748,12 +798,44 @@ func hasReferenceVideo(media []relaycommon.TaskMedia) bool {
 // setReferenceVideoSeconds 探测所有 reference_video 素材的时长，累加后写入 context。
 // 没有参考视频时不写 key —— EstimateBilling 读到 0 与读不到要表现一致（不加价）。
 func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycommon.TaskMedia) error {
+	// 上限按模型分：站内默认单条 / 合计都是 15 秒；
+	// MAGI-2 / kivo 合计 30 秒；happywan 单条与合计都是 45 秒（上游
+	// max_reference_seconds 默认值；参考视频按秒并入计费）。
+	singleLimit := maxReferenceVideoSeconds
+	totalLimit := maxTotalReferenceVideoSeconds
+	if c != nil {
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil {
+			switch {
+			case isHappyWanModel(taskReq.Model):
+				// 上游专节：2–45 秒生成、10 条参考视频，max_reference_seconds 默认 45。
+				// 套 Wan 标准版的 15 秒会把「10 条参考视频」这种已宣称的能力在半路 400 掉。
+				singleLimit = happyWanMaxReferenceVideoSeconds
+				totalLimit = happyWanMaxReferenceVideoSeconds
+			case isMagi2Model(taskReq.Model):
+				totalLimit = magi2MaxReferenceSeconds
+			case isKivoModel(taskReq.Model):
+				// kivo：参考视频累计 ≤30 秒（同上游 -plus / -wx 线路口径）。
+				totalLimit = kivoMaxReferenceSeconds
+			}
+		}
+	}
 	total := 0
+	// 探测预算：单条 10 秒 / 整组 30 秒（与 taskcommon 的探测口径一致）。
+	// 上游探测函数本身**不设超时**，没有这两层预算时，一个「连得上但不吐数据」的
+	// 素材地址会把提交协程挂死（happywan 允许 10 条参考视频，风险叠 10 倍）。
+	probeCtx := context.Background()
+	if c != nil && c.Request != nil {
+		probeCtx = c.Request.Context()
+	}
+	probeCtx, cancelProbe := context.WithTimeout(probeCtx, referenceVideosProbeTimeout)
+	defer cancelProbe()
 	for _, item := range media {
 		if item.Type != "reference_video" {
 			continue
 		}
-		seconds, err := probeReferenceVideoSeconds(item.URL, a.proxy)
+		itemCtx, cancelItem := context.WithTimeout(probeCtx, referenceVideoProbeTimeout)
+		seconds, err := probeReferenceVideoSecondsWithLimitContext(itemCtx, item.URL, a.proxy, singleLimit)
+		cancelItem()
 		if err != nil {
 			return err
 		}
@@ -762,23 +844,11 @@ func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycomm
 	// 合计上限：上游官方约束「参考视频总时长 ≤ 15 秒」（与 wan3.0-video-官网同源）。
 	// 单条各 15 秒但总共 70 秒的组合同样会被上游拒，本地提前拦。
 	//
-	// ⚠️ MAGI-2 的口径不同：文档写「单段 2–30 秒，累计最多 30 秒」。套 15 秒会
-	// 把上游接受的 16–30 秒素材本地 400 掉（客户照上游文档传 20 秒参考片被拒）。
-	limit := maxTotalReferenceVideoSeconds
-	// ⚠️ MAGI-2 的口径不同：文档写「单段 2–30 秒，累计最多 30 秒」。套 15 秒会
-	// 把上游接受的 16–30 秒素材本地 400 掉（客户照上游文档传 20 秒参考片被拒）。
-	if c != nil {
-		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isMagi2Model(taskReq.Model) {
-			limit = magi2MaxReferenceSeconds
-		}
-		// kivo：参考视频累计 ≤30 秒（同上游 -plus / -wx 线路口径）。
-		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isKivoModel(taskReq.Model) {
-			limit = kivoMaxReferenceSeconds
-		}
-	}
-	if total > limit {
+	// ⚠️ 各模型口径不同（MAGI-2 / kivo 30 秒，happywan 45 秒），按上面的
+	// totalLimit 走 —— 套 15 秒会把上游接受的 16–45 秒素材本地 400 掉。
+	if total > totalLimit {
 		return newReferenceLimitError("参考视频总时长 %d 秒超过 %d 秒上限，请裁剪后重试",
-			total, limit)
+			total, totalLimit)
 	}
 	if total > 0 {
 		c.Set(refVideoSecondsContextKey, total)
@@ -838,6 +908,36 @@ func isWan30ProModel(model string) bool {
 // 按秒计费），表现是「客户按文档传 5 秒被拒」或「按秒多收」。
 func isMagi2Model(model string) bool {
 	return strings.TrimSpace(model) == magi2Model
+}
+
+// isHappyWanModel 判断是不是 happywan / happywan-prime。
+//
+// 两个模型的上游描述、参数形态、素材上限完全一致，只在成本与售价上分档，
+// 所以除计费倍率外的一切分支都用这一个判定（沿用「一族一个判定」的写法，
+// 避免将来只改了一个、另一个静默落进标准版分支）。
+//
+// 与标准版/prime 的差别：
+//   - 时长 **2–45 秒**（缺省 15），比站内其它模型宽；
+//   - 参数形态 seconds（整数）+ 小写 resolution + ratio + **media 数组**；
+//   - **按秒 × 分辨率档**，参考视频秒数并入计费（与 hk-wan3/kivo 不同，那两个不收参考视频）；
+//   - 素材上限 50 图 / 10 视频 / 10 音频（**全能参考**：media 里的
+//     reference_image / reference_video / reference_audio）；参考音频需配合图片或视频；
+//   - **不支持首尾帧**（first_frame / last_frame 本地 400，用户 2026-12-08 口径）。
+func isHappyWanModel(model string) bool {
+	switch strings.TrimSpace(model) {
+	case happyWanModel, happyWanPrimeModel:
+		return true
+	default:
+		return false
+	}
+}
+
+// isHappyWanPrimeModel 判断是不是 happywan-prime（prime 线路）。
+//
+// 只用来选倍率表：两档的参数形态与素材上限完全一致，计费是它们唯一的差别
+// （基础价与 480P/1080P 的相对倍率都不同）。
+func isHappyWanPrimeModel(model string) bool {
+	return strings.TrimSpace(model) == happyWanPrimeModel
 }
 
 // isKivoModel 判断是不是 seedance-2.5-kivo（2026-11-30 上架，SD2.5 按秒稳定线路）。
@@ -1028,7 +1128,7 @@ func upstreamModelFor(model string) (string, error) {
 	case wan30ProModel:
 		// 公开名与上游 ID 完全一致（文档要求「请求使用精确模型 ID」）。
 		return wan30ProModel, nil
-	case hkWan3Model, magi2Model, kivoModel, wan30PxModel:
+	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
 		return strings.TrimSpace(model), nil
 	case r2vModel:
@@ -1161,6 +1261,17 @@ func normalizeResolutionForModel(model, resolution string) string {
 			return ""
 		}
 	}
+	if isHappyWanModel(model) {
+		// happywan 两档：480P / 720P / 1080P 逐档定价（标准版 0.18/0.31/0.57，
+		// prime 0.258/0.466/0.869 元/秒）。三档全放行 —— 480P 是最便宜的一档，
+		// 静默升 720P 就是「要便宜档、按贵档收」。
+		switch resolution {
+		case "480P", "720P", "1080P":
+			return resolution
+		default:
+			return ""
+		}
+	}
 	if isHkWan3Model(model) {
 		// hk-wan3：480P / 720P / 1080P 三档都在售（上游分档计价 0.11/0.21/0.41）。
 		// 三档全部放行 —— 480P 是三档里最便宜的一档，不能像旧标准版那样
@@ -1240,6 +1351,10 @@ func defaultResolutionForModel(model string) string {
 		// 这里必须跟着文档走：上游按 1080p 交付，价格也按 1080p 收；
 		// 若在这里落 480P，就成了「客户拿到 1080p 的片、我们只收 480p 的钱」。
 		return magi2DefaultResolution
+	}
+	if isHappyWanModel(model) {
+		// happywan：上游专节示例用 resolution=720p，缺省就取它。
+		return happyWanDefaultResolution
 	}
 	if isHkWan3Model(model) {
 		// hk-wan3 文档缺省 720p（不是最低档 480P，也不是更贵的 1080P）。
@@ -1351,6 +1466,10 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 		case isMagi2Model(model):
 			// 按条计费、与时长无关 → 不传就给上限 30 秒，客户不多付钱。
 			return magi2DefaultDuration
+		case isHappyWanModel(model):
+			// 按秒计费，缺省 15 秒（上游 docs 专节 profile.defaultSeconds=15，
+			// 它的示例也是 15 秒）。不要沿用站内通用的 5 秒。
+			return happyWanDefaultDuration
 		case isWan30Model(model):
 			return wan30DefaultDuration
 		case isSJWan3PrimeModel(model):
@@ -1394,6 +1513,17 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 		}
 		if duration > maxDuration {
 			return maxDuration
+		}
+		return duration
+	}
+	// happywan：2-45 秒（上游专节）。显式越界已在 validate 阶段 400，
+	// 这里夹紧只是兜底。⚠️ 上界是 45 而不是 maxDuration（30）。
+	if isHappyWanModel(model) {
+		if duration < happyWanMinDuration {
+			return happyWanMinDuration
+		}
+		if duration > happyWanMaxDuration {
+			return happyWanMaxDuration
 		}
 		return duration
 	}
@@ -1558,6 +1688,11 @@ func resolveRatio(req relaycommon.TaskSubmitReq) string {
 		allowedRatios = magi2Ratios
 		fallback = magi2DefaultRatio
 	}
+	// happywan：专节列出的画幅含 **adaptive**（不是 auto），缺省 adaptive。
+	if isHappyWanModel(req.Model) {
+		allowedRatios = happyWanRatios
+		fallback = happyWanDefaultRatio
+	}
 	// seedance-2.5-kivo：同 SD2.5 家族六档画幅，缺省 16:9。
 	if isKivoModel(req.Model) {
 		allowedRatios = kivoRatios
@@ -1688,7 +1823,8 @@ func buildMedia(req relaycommon.TaskSubmitReq) ([]relaycommon.TaskMedia, error) 
 	// MAGI-2 同样收顶层数组（文档：使用 image_urls / video_urls / audio_urls 传素材），
 	// 客户照文档只传这些字段时，不并进来就会被静默丢弃（付了钱、成片里没素材）。
 	if isWan30ProModel(req.Model) || isWan30Model(req.Model) || isHkWan3Model(req.Model) ||
-		isPromoResidentMw(req.Model) || isMagi2Model(req.Model) || isKivoModel(req.Model) {
+		isPromoResidentMw(req.Model) || isMagi2Model(req.Model) || isKivoModel(req.Model) ||
+		isHappyWanModel(req.Model) {
 		media = append(media, legacyVideoAudioMedia(req)...)
 	}
 	return media, validateMedia(media, req.Model)
@@ -1774,6 +1910,12 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 			// media 只认 reference_image / reference_video / reference_audio 三类；
 			// 2026-11-15 切到 New API 协议后素材契约不变。
 			//
+			// ⚠️ happywan（2026-12-08）：上游支持首尾帧（顶层 first_frame / last_frame，
+			// 与多参考模式分开提交），但用户口径「不支持首尾帧就行，有全能参考就行」
+			// —— 本地 400 直接指向全能参考，别把不打算支持的组合放进生产。
+			if isHappyWanModel(model) {
+				return errors.New("该模型不支持首尾帧（first_frame / last_frame），请改用全能参考：media 里的 reference_image / reference_video / reference_audio")
+			}
 			// ⚠️ hk-wan3 例外（2026-11-19）：上游文档明确它支持首帧 / 首尾帧
 			// （first_frame / last_frame，兼容 startImage / endImage）。拦掉等于
 			// 把这个模型的一半能力禁掉；但仍要走组合校验（见
@@ -1791,6 +1933,8 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 			return err
 		}
 	}
+	// happywan 的首尾帧在上面直接 400（用户口径：不支持首尾帧），
+	// 这里不再套 validateFrameMedia —— 能走到这里的首尾帧只剩其它模型的。
 	// mw-sd2.5-flash 的首尾帧组合约束与 hk-wan3 同一条上游规则
 	//（尾帧依赖首帧、首尾帧与普通参考素材互斥）。
 	//
@@ -1819,6 +1963,13 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 		limitImages, limitVideos, limitAudios, limitTotal =
 			kivoMaxReferenceImages, kivoMaxReferenceVideos, kivoMaxReferenceAudios, kivoMaxTotalMedia
 	}
+	// happywan：上游专节「media 最多包括 50 张图片、10 段视频和 10 段音频」、
+	// 参考上限 image/video/audio/total = 50/10/10/70。
+	if isHappyWanModel(model) {
+		limitImages, limitVideos, limitAudios, limitTotal =
+			happyWanMaxReferenceImages, happyWanMaxReferenceVideos,
+			happyWanMaxReferenceAudios, happyWanMaxTotalMedia
+	}
 	if counts["reference_image"] > limitImages {
 		return errors.Errorf("youzan wan3 accepts at most %d reference images", limitImages)
 	}
@@ -1846,6 +1997,7 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 	// 变成「比原来更窄的能力」—— 原来音视频靠规则九改派 CapCut，现在直达。
 	if !isPrimeOnlyModel(model) && !isWan30ProModel(model) && !isWan30Model(model) && !isHkWan3Model(model) &&
 		!isPromoResidentMw(model) && !isMagi2Model(model) && !isKivoModel(model) && !isWan30PxModel(model) &&
+		!isHappyWanModel(model) &&
 		(counts["reference_video"] > 0 || counts["reference_audio"] > 0) {
 		return errors.New("参考视频/参考音频已不再支持：上游 2026-11-15 切换后该链路仅接受 reference_image 参考图，请去掉视频/音频素材后重试（需要参考音视频请改用支持它们的模型）")
 	}
@@ -1854,6 +2006,12 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 	}
 	if counts["reference_audio"] > limitAudios {
 		return errors.Errorf("youzan wan3 accepts at most %d reference audios", limitAudios)
+	}
+	// happywan：上游专节「参考音频需配合图片或视频」—— 只给音频的请求必被上游拒，
+	// 本地 400 比走完预扣 → 上游拒 → 退款便宜。
+	if isHappyWanModel(model) && counts["reference_audio"] > 0 &&
+		counts["reference_image"]+counts["reference_video"] == 0 {
+		return errors.New("该模型的参考音频需同时提供参考图或参考视频")
 	}
 	if total := counts["reference_image"] + counts["reference_video"] + counts["reference_audio"]; total > limitTotal {
 		return errors.Errorf("youzan wan3 accepts at most %d media items in total", limitTotal)
@@ -1906,6 +2064,13 @@ const (
 	// referenceImageProbeBytes 只读参考图头部：DecodeConfig 只需要文件头，
 	// 不再像旧协议那样整张下载 + 缩放重编码（素材改由上游按 URL 自己抓取）。
 	referenceImageProbeBytes = 2 << 20
+
+	// referenceVideoProbeTimeout / referenceVideosProbeTimeout 是参考视频时长探测的
+	// 单条 / 整组预算（与 taskcommon 内置口径一致）。
+	// ⚠️ taskcommon.ProbeReferenceVideoDuration 自己**不设 Timeout**，
+	// 必须在调用方包一层，否则一个「连得上但不吐数据」的素材地址会挂死提交协程。
+	referenceVideoProbeTimeout  = 10 * time.Second
+	referenceVideosProbeTimeout = 30 * time.Second
 
 	// referenceImageProbeTimeout 是「一次提交里所有参考图校验」的总预算，
 	// 不能让客户为了本地校验等到自己的提交超时。
@@ -2084,6 +2249,10 @@ func (a *TaskAdaptor) buildRequestBodyWithOptions(req relaycommon.TaskSubmitReq,
 		// mw-sd2.5-flash 是 resolution + ratio 契约，但**参数名与取值不同**：
 		// 时长用 duration（整数）、分辨率小写、素材统一走 media。
 		return buildMwSd25FlashRequestBody(req, upstreamModel, prompt, media)
+	case isHappyWanModel(req.Model):
+		// happywan 两档：seconds（整数）+ 小写 resolution + ratio + media 数组；
+		// 按秒计费，参考视频秒数由 EstimateBilling 并入 seconds。
+		return buildHappyWanRequestBody(req, upstreamModel, prompt, media)
 	case isMagi2Model(req.Model):
 		// MAGI-2：duration（整数）+ resolution（小写）+ ratio，
 		// 素材走顶层 image_urls / video_urls / audio_urls。
@@ -2395,6 +2564,50 @@ func buildKivoRequestBody(
 	return common.Marshal(body)
 }
 
+// buildHappyWanRequestBody 按上游 happywan / -prime 的契约构造请求体。
+//
+// 上游 docs 的 HappyWan 专节（tags「HappyWan多模态」，浏览器端按 /api/pricing
+// 动态生成）给出的请求示例：
+//
+//	{"model":"happywan","prompt":"...","seconds":15,
+//	 "resolution":"720p","ratio":"adaptive"}
+//
+// 专节口径：各档 2–45 整秒、默认 15 秒；画幅 16:9 / 9:16 / 4:3 / 3:4 / 21:9 / 1:1 /
+// adaptive；素材用「服务可访问的 HTTPS 地址」；参考视频时长按秒并入计费。
+// 所以这里：
+//   - 时长字段发 **seconds（整数）**，不双发 duration；
+//   - resolution 下发**小写**（480p / 720p / 1080p）；
+//   - 素材统一走 **media**（reference_image / reference_video / reference_audio）——
+//     即上游说的多模态参考；**首尾帧不开放**（用户 2026-12-08 口径
+//     「不支持首尾帧就行，有全能参考就行」），在 validateMedia 就本地 400；
+//   - **不传 max_reference_seconds**：按上游默认 45 秒预扣上限即可，
+//     我们自己的预扣按实测参考秒数算（EstimateBilling 并入 seconds）；
+//   - **不传 audio**：上游专节没提音轨默认值，不替客户做决定。
+func buildHappyWanRequestBody(
+	req relaycommon.TaskSubmitReq,
+	upstreamModel, prompt string,
+	media []relaycommon.TaskMedia,
+) ([]byte, error) {
+	resolution := strings.ToLower(resolveResolutionForModel(req, req.Model))
+	if resolution == "" {
+		// 理论上到不了：分辨率已归一为 480P/720P/1080P。
+		// 真到了说明调用顺序被人改坏了 —— 明确报错，不要发一个上游不认的档位。
+		return nil, errors.Errorf(
+			"happywan 无法推导合法分辨率：resolution=%q", req.Resolution)
+	}
+	body := map[string]interface{}{
+		"model":      upstreamModel,
+		"prompt":     prompt,
+		"seconds":    resolveDurationForModel(req, req.Model),
+		"resolution": resolution,
+		"ratio":      resolveRatio(req),
+	}
+	if len(media) > 0 {
+		body["media"] = media
+	}
+	return common.Marshal(body)
+}
+
 // buildWan30PxRequestBody 按上游 wan3.0-video-px 的契约构造请求体。
 //
 // 上游文档示例（2026-12-05 版）：与 hk-wan3 同形 ——
@@ -2539,6 +2752,13 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		resolution := resolveResolutionForModel(req, modelName)
 		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
 	}
+	// happywan / happywan-prime：**按秒 × 分辨率档**，且参考视频秒数并入。
+	//
+	// 上游 billing_expr：(seconds + input_video_seconds) × 0.13/0.26/0.52（标准版）。
+	// 所以这里**不能**特判 —— 走下面通用的「seconds + size」路径：
+	// seconds = 生成秒数 + 参考视频实测秒数（由 validate 阶段探测写入 context）。
+	// 少了参考视频秒数 = 少收参考时长那部分；少了 seconds = 按一条固定价收。
+
 	// wan3.0-video-px：上架商品（2026-12-06 起）「按条 + 固定 720P」，
 	// ModelPrice ¥4.5/条（0.6164383561643836 USD），倍率恒 1 ——
 	// 与时长、参考素材都无关。
@@ -2667,6 +2887,22 @@ func resolutionRatioForModel(model, resolution string) float64 {
 			return ratio
 		}
 		if ratio := magi2ResolutionSizeRatio[resolution]; ratio > 0 {
+			return ratio
+		}
+		return 1
+	}
+	if isHappyWanModel(model) {
+		// happywan：基准档 480P（最低价档，与 hk-wan3/kivo 同口径），
+		// 720P/1080P 用倍率表达（0.31/0.18、0.57/0.18；prime 0.466/0.258、0.869/0.258）。
+		// 两个模型各有自己的一张倍率表（两套成本、两套售价，不是别名关系）。
+		if ratio, ok := youzanwan3_setting.GetResolutionRatio(strings.TrimSpace(model), resolution); ok {
+			return ratio
+		}
+		ratios := happyWanResolutionSizeRatio
+		if isHappyWanPrimeModel(model) {
+			ratios = happyWanPrimeResolutionSizeRatio
+		}
+		if ratio := ratios[resolution]; ratio > 0 {
 			return ratio
 		}
 		return 1

@@ -177,6 +177,13 @@ func upstreamCatalogWarnings(models []youzanwan3.UpstreamModel) []string {
 		// 所以同步任务会报一条「未提供按秒价格、本次跳过」—— 那是预期行为，
 		// 售价已钉死在 youzanwan3_setting.FixedPrices。
 		"seedance-2.5-kivo": true,
+		// happywan / -prime（2026-12-08 接入）：公开名 == 上游 ID。
+		// 它们在 /v1/models 里只有 ID、没有按秒价（价格只在 /api/pricing 的
+		// billing_expr 里），所以同步任务会报一条「未提供按秒价格、本次跳过」——
+		// 那是预期行为，售价钉在 FixedPrices（上游每档 +¥0.05/秒）。
+		// 不登记的话每小时会报一条假的「上游新增模型」，把真告警淹掉。
+		"happywan":       true,
+		"happywan-prime": true,
 	}
 	for id := range upstream {
 		if !knownUpstreamIDs[id] {

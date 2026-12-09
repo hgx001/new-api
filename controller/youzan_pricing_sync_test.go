@@ -115,6 +115,9 @@ func TestUpstreamCatalogWarningsQuietWhenUnchanged(t *testing.T) {
 		{ID: "hk-wan3"},
 		// 2026-11-30 上架的 SD2.5 按秒线路（公开名 == 上游 ID）。
 		{ID: "seedance-2.5-kivo"},
+		// 2026-12-08 上架的长镜多模态按条线路（公开名 == 上游 ID）。
+		{ID: "happywan"},
+		{ID: "happywan-prime"},
 	}
 	assert.Empty(t, upstreamCatalogWarnings(models))
 }

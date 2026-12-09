@@ -59,6 +59,11 @@ func (a *TaskAdaptor) setReferenceAudioSeconds(c *gin.Context, media []relaycomm
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isKivoModel(taskReq.Model) {
 			audioLimit = float64(kivoMaxReferenceSeconds)
 		}
+		// happywan：参考音频不参与计费，上游专节也没给音频时长口径；
+		// 沿用同类线路的 30 秒保守收口。
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isHappyWanModel(taskReq.Model) {
+			audioLimit = float64(happyWanMaxReferenceAudioSeconds)
+		}
 	}
 	unmeasured, enforceErr := taskcommon.EnforceReferenceAudioMaxSeconds(
 		ctx, urls, audioLimit, client)

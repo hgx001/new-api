@@ -566,6 +566,15 @@ func isAllowedPricingModel(name string) bool {
 	if name == "magi-2" {
 		return true
 	}
+	// 有赞渠道的 happywan / happywan-prime（2026-12-08 上架）：
+	// 多模态参考视频模型（2–45 秒、50 图/10 视频/10 音频），
+	// **按秒 + 分辨率分档**，参考视频秒数并入计费：
+	// happywan 480P ¥0.18 / 720P ¥0.31 / 1080P ¥0.57（元/秒）；
+	// prime 480P ¥0.258 / 720P ¥0.466 / 1080P ¥0.869。
+	// 精确匹配（带后缀的 -prime 是另一件商品，不能前缀匹配到标准版）。
+	if name == "happywan" || name == "happywan-prime" {
+		return true
+	}
 	// 有赞 Wan3 的对外别名：客户看到 seedance2.5-特惠，实际由 wan3.0-video-prime
 	// 执行（2026-10-29 起）。此前它挂在 MegaAI 渠道按次卖 ¥5.0/条，2026-10-26
 	// 随该渠道停售而空置。现计费为**独立定价**：按秒 720P ¥0.20 / 1080P ¥0.30，

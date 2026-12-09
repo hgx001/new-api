@@ -96,6 +96,15 @@ func defaultPolicy() Policy {
 			// 万一上游目录多出一档也不会被静默计价 —— 与 SJ-wan3-prime 同规矩。
 			// 键是上游 ID，px 公开名 == 上游 ID。
 			"wan3.0-video-px": {"720P": 1.0},
+			// happywan / -prime（2026-12-08 接入）：上游**按秒 + 分辨率档**，
+			// 成本 0.13/0.26/0.52 与 0.208/0.416/0.819（元/秒），
+			// 用户口径「跟上游对齐，每一档 +¥0.05」→ 每档加价恒 0.05。
+			//
+			// ⚠️ 上游 /v1/models 不返回这两个模型的价（只有 /api/pricing 的
+			// billing_expr），同步任务会跳过它们；对外报价钉在 FixedPrices。
+			// 这里保留同口径加价，保住「拿掉 FixedPrices 也不跳档」这条不变式。
+			"happywan":       {"*": 0.05},
+			"happywan-prime": {"*": 0.05},
 		},
 		// FixedPrices 钉死对外承诺价的模型（键是**对外公开名**）。
 		//
@@ -123,6 +132,15 @@ func defaultPolicy() Policy {
 			// ModelPrice = 4.5/7.3 = 0.6164383561643836、Ratios = {"720P": 1.0}，
 			// 上游改成本也改不动对外报价。
 			"wan3.0-video-px": {"720P": 4.5},
+			// happywan / -prime（用户 2026-12-08 定价）：**按秒**，
+			// 上游每档 +¥0.05/秒：
+			//	 happywan        0.18 / 0.31 / 0.57 元/秒
+			//	 happywan-prime  0.258 / 0.466 / 0.869 元/秒
+			// ⚠️ 参考视频时长也按这个秒价计费（上游 billing_expr 并
+			// input_video_seconds），与 hk-wan3/kivo「参考视频免费」不同。
+			// 两个模型**不是别名关系**：两套成本、两套售价，不要互相跟价。
+			"happywan":       {"480P": 0.18, "720P": 0.31, "1080P": 0.57},
+			"happywan-prime": {"480P": 0.258, "720P": 0.466, "1080P": 0.869},
 		},
 		MaxChangeRatio: 0.30,
 		AutoApply:      true,
@@ -144,6 +162,13 @@ func defaultPolicy() Policy {
 			// wan3.0-video-px：固定 720P 单档 → 倍率恒 1（同步任务会按
 			// FixedPrices 重写为同样的 {"720P": 1.0}，这里是同步跑起来前的兜底）。
 			"wan3.0-video-px": {"720P": 1.0},
+			// happywan 两档：基准档 = **480P**（最低价档，广场徽标挂最低档，
+			// 与 hk-wan3/kivo 同口径），720P/1080P 用相对倍率：
+			//   - happywan       0.31/0.18 ≈ 1.722222、0.57/0.18 ≈ 3.166667
+			//   - happywan-prime 0.466/0.258 ≈ 1.806202、0.869/0.258 ≈ 3.368217
+			// ⚠️ 与 ModelPrice 成对：ModelPrice = 480P 秒单价 / 7.3。
+			"happywan":       {"480P": 1.0, "720P": 0.31 / 0.18, "1080P": 0.57 / 0.18},
+			"happywan-prime": {"480P": 1.0, "720P": 0.466 / 0.258, "1080P": 0.869 / 0.258},
 		},
 	}
 }

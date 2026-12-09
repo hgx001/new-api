@@ -244,6 +244,10 @@ var ModelList = []string{
 	magi2Model,
 	// 2026-11-30：seedance-2.5-kivo（SD2.5 按秒稳定线路，三档分辨率）。
 	kivoModel,
+	// 2026-12-08：happywan / happywan-prime（多模态参考，
+	// 按秒 + 分辨率档计费，参考视频秒数并入）。公开名 == 上游 ID。
+	happyWanModel,
+	happyWanPrimeModel,
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -543,6 +547,120 @@ var magi2ResolutionSizeRatio = map[string]float64{
 	"720P":  1.0,
 	"1080P": 1.0,
 }
+
+// ════════════════════════════════════════════════════════════════════════════
+// happywan / happywan-prime（2026-12-08 上架）
+// ════════════════════════════════════════════════════════════════════════════
+//
+// 上游目录（api.youzan666.vip 的 /api/pricing 与 /v1/models，2026-12-08 17:xx 实查）：
+//
+//	happywan        描述「HappyWan 视频生成，支持 480P、720P、1080P，2–45 秒。
+//	                支持文生、首尾帧与多模态参考，最多 50 张图、10 条视频、10 段音频。」
+//	                tags「视频,视频生成,系列:happywan,HappyWan多模态」
+//	happywan-prime  同上（Prime 线路，每档成本更高）
+//
+// ⚠️ 这两个模型当天经历过一次**改名 + 改计费**：早先是 happy-horse-2.0 /
+// happy-horse-2.0-prime、按条（per_call）计费；现在上游只认 happywan /
+// happywan-prime，且改成 **按秒 + 分辨率档，参考视频秒数并入**：
+//
+//	(u("seconds") + u("input_video_seconds")) × 0.13 / 0.26 / 0.52      （happywan）
+//	(u("seconds") + u("input_video_seconds")) × 0.208 / 0.416 / 0.819  （prime）
+//
+// 旧名（happy-horse-*）已从 /v1/models 与 /api/pricing 消失 —— 别再用。
+//
+// 对外定价（用户 2026-12-08 口径「跟上游对齐，价格每一档加 0.05 元」）：
+//
+//	happywan        0.18 / 0.31 / 0.57 元/秒
+//	happywan-prime  0.258 / 0.466 / 0.869 元/秒
+//
+// ⚠️ 按秒计费：EstimateBilling 必须回 **seconds + size**，且参考视频秒数要并入
+// seconds（上游 billing_expr 就是这么算的）。少了 seconds 会按一条固定价收；
+// 少了参考视频秒数会少收参考时长那部分。
+//
+// ⚠️ 默认时长 15 秒（上游 docs 专节 profile.defaultSeconds=15），不是 5。
+// ⚠️ 画幅含 **adaptive**（不是 auto）。
+const (
+	happyWanModel      = "happywan"
+	happyWanPrimeModel = "happywan-prime"
+)
+
+// happyWanResolutions 是两个模型在售的三档分辨率（逐档定价、无「同价降档」）。
+var happyWanResolutions = []string{"480P", "720P", "1080P"}
+
+// happyWanDefaultResolution 是客户没传分辨率时的缺省档。
+//
+// 取 **720P**（上游 docs 示例就用 720p）。
+const happyWanDefaultResolution = "720P"
+
+// happyWanRatios 是支持的成片画幅。
+//
+// 上游 docs 的 HappyWan 专节原话：16:9 / 9:16 / 4:3 / 3:4 / 21:9 / 1:1 /
+// **adaptive**（自适应画幅）。不是 auto —— auto 不在白名单，会落缺省。
+var happyWanRatios = []string{"16:9", "9:16", "4:3", "3:4", "1:1", "21:9", "adaptive"}
+
+// happyWanDefaultRatio 是没传画幅时的缺省值（上游示例用 adaptive）。
+const happyWanDefaultRatio = "adaptive"
+
+// happyWanResolutionSizeRatio：happywan 按秒 + 分辨率档的 size 倍率。
+//
+// 对外售价（用户 2026-12-08：上游每档 +¥0.05/秒）：
+// 480P ¥0.18 / 720P ¥0.31 / 1080P ¥0.57（元/秒）。
+//
+// 基准档取 **480P**（最低价档，与 hk-wan3 / kivo 同口径：广场徽标挂最低档）：
+// ModelPrice = 0.18/7.3 ≈ 0.0246575342；
+// 720P 倍率 0.31/0.18 ≈ 1.722222、1080P 0.57/0.18 ≈ 3.166667。
+//
+// ⚠️ 改价时 ModelPrice 与本表必须一起改；这里是动态倍率（YouzanWan3Pricing）
+// 读不到时的兜底。
+var happyWanResolutionSizeRatio = map[string]float64{
+	"480P":  1.0,
+	"720P":  0.31 / 0.18,
+	"1080P": 0.57 / 0.18,
+}
+
+// happyWanPrimeResolutionSizeRatio：happywan-prime 的 size 倍率。
+//
+// 对外售价：480P ¥0.258 / 720P ¥0.466 / 1080P ¥0.869（上游 0.208/0.416/0.819 各 +¥0.05）。
+// 基准档同样是 **480P**（ModelPrice = 0.258/7.3 ≈ 0.0353424658），
+// 720P 倍率 0.466/0.258 ≈ 1.806202、1080P 0.869/0.258 ≈ 3.368217。
+//
+// ⚠️ prime 与标准版**不是别名关系**：两套成本、两套售价，不要互相跟价。
+var happyWanPrimeResolutionSizeRatio = map[string]float64{
+	"480P":  1.0,
+	"720P":  0.466 / 0.258,
+	"1080P": 0.869 / 0.258,
+}
+
+const (
+	// happyWanMinDuration / happyWanMaxDuration / happyWanDefaultDuration
+	// 是两个模型共用的时长口径。
+	//
+	// 上游 docs 专节 profile：minimum 2、maximum 45、defaultSeconds **15**。
+	// 按秒计费，缺省 15 秒 = 客户不传时按 15 秒预扣（上游示例也是 15 秒）。
+	// 越界一律 400 fail-loud（不夹紧：夹紧会改客户实付秒数）。
+	happyWanMinDuration     = 2
+	happyWanMaxDuration     = 45
+	happyWanDefaultDuration = 15
+
+	// 素材上限（上游 docs 专节）：50 图 / 10 视频 / 10 音频，合计 ≤70。
+	happyWanMaxReferenceImages = 50
+	happyWanMaxReferenceVideos = 10
+	happyWanMaxReferenceAudios = 10
+	happyWanMaxTotalMedia      = 70
+
+	// happyWanMaxReferenceVideoSeconds 是参考视频（单条 / 合计）的时长上限（秒）。
+	//
+	// 取 45：上游 HappyWan 专节的 `max_reference_seconds` 默认值就是 45
+	// （那是它预扣用的参考视频总时长上限）。参考视频**参与计费**
+	//（billing_expr 里的 input_video_seconds），所以这个上限同时决定预扣规模。
+	happyWanMaxReferenceVideoSeconds = 45
+
+	// happyWanMaxReferenceAudioSeconds 是参考音频合计时长上限（秒）。
+	//
+	// 音频不参与计费（billing_expr 只并 input_video_seconds），上游专节也没给
+	// 音频时长口径；沿用同类线路的 30 秒，保守收口。
+	happyWanMaxReferenceAudioSeconds = 30
+)
 
 // mwSd25FlashRatios 是 mw-sd2.5-flash 支持的成片画幅。
 //

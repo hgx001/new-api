@@ -906,10 +906,13 @@ func TestGetModelListExposesYouzanModels(t *testing.T) {
 	// 2026-11-25 上游在售 magi-2（公开名 == 上游 ID，多模态参考、按分辨率按条计费）。
 	// 2026-11-30 上游在售 seedance-2.5-kivo（SD2.5 按秒稳定线路，公开名 == 上游 ID）。
 	// 2026-12-05 上游在售 wan3.0-video-px（限量按条货源，公开名 == 上游 ID）。
+	// 2026-12-08 上游在售 happywan / happywan-prime
+	// （多模态参考，公开名 == 上游 ID，按秒 + 分辨率档计费，参考视频秒数并入）。
 	require.Equal(t, []string{
 		"wan3.0-video", "wan3.0-video-prime", "wan-3.0-pro",
 		"wan-3.0", "SJ-wan3-prime", "hk-wan3", "wan3.0-video-px",
 		"mw-sd2.5-flash", "magi-2", "seedance-2.5-kivo",
+		"happywan", "happywan-prime",
 	}, adaptor.GetModelList())
 }
 

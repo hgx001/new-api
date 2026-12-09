@@ -208,6 +208,55 @@ T3 线路生成失败：…      改派线路产物物化失败：…      原�
 
 `T3-seedance-2.5-flash` 等名字**本身就是客户请求的源模型名**（客户下单的就是它，`route_origin_model` 为空时源模型即它本身），日志与计费都必须照实显示 —— 那是客户自己的订单。按模型名一刀切会把 169 条客户账目一起藏掉，客户对账会缺记录，比"多露一行文案"严重得多。
 
+⚠️ **上游平台名按白标口径一律不出现在出口**（2026-12-09 老板口径「tk 平台的字眼过滤掉，别的不变」）：
+
+```
+TikTok 远端为图生视频链路，至少需要 1 张参考图，本次派单 0 张，任务未提交   ← 实测 logs.id=38253
+远端为图生视频链路，至少需要 1 张参考图，本次派单 0 张，任务未提交          ← 过滤后
+```
+
+这条文案的源头在 Worker（`cron_video_brach/electron/remote/RemoteTaskAdapter.ts` 的
+`_emitFailed`，另有 `tiktokSchedulerRunner.ts` / `DomPlatformScheduler.ts` 一批同形文案）。
+两边分工：
+
+- **Worker 源头**（`shared/publicErrorText.ts` 的 `BRAND_REPLACEMENTS`）：对外
+  `userMessage` / 本地 `lastError` / 账号面板里直接删掉 `TikTok`；内部 `error` 字段、
+  trace、`diagnosticLog` **一字不改** —— 排障时看那里就知道是哪个平台。
+- **网关出口**（本节）：兜第二道 —— 历史数据（Worker 没改前写的）、其它渠道同形文案、
+  客户日志 / 任务 DTO / OpenAI 视频响应 / 提交失败报错。
+
+排查路径：Worker trace → ArcReel `remote_generation_jobs.error_message`（内部原文）→
+网关库里 `tasks.fail_reason`（上游已删词时这里也是干净文案，平台身份不回传）。
+
+实现：`model.RedactUpstreamPlatformWords`（词表 `upstreamPlatformWords`，扩白标就加
+展示名）。**只在客户可见出口删词，数据库与管理员面保留原文**（2026-12-09 原则：
+「开发排查要知道，只是用户看不到」）：
+
+| 面 | 行为 |
+|---|---|
+| 客户日志（`formatUserLogs` 的 Content 与 `Other.reason`） | 删词 |
+| 客户任务 DTO（`TaskModel2Dto` 的 `fail_reason`） | 删词 |
+| OpenAI 视频 API 错误（`redactAliasOpenAIVideo` / `replaceOpenAIVideoModel`） | 删词 |
+| 提交失败报错（`respondTaskError`） | 删词 |
+| `tasks.fail_reason` / `logs.other.reason` / `task_logs`（库） | **原文** |
+| `GetAllLogs`、`TaskModel2DtoForAdmin`（管理员） | **原文** |
+
+⚠️ **不要写进 `NormalizeFailureReason`**：它产出的是 `tasks.fail_reason`，写在那里
+等于连管理员一起删，排障时查不到到底是哪个平台失败的。
+
+**只删平台展示名这个词**，其余文案（原因、动作、素材/时长限制）逐字保留；
+没命中时原样返回（不动空白，也不改措辞）。
+
+⚠️ **只删大写展示名 `TikTok`，不动小写 `tiktok`**：Worker 的 `platformDisplayName()`
+返回的就是 `TikTok`；而小写 `tiktok` 是平台 id / 域名 / 上游模型名的一部分
+（`ads.tiktok.com`、`tiktok-seedance-2.0`、`tiktok-symphony`），一刀切会把客户
+看到的地址与模型名删成残句。这是与线路代号同一条「宁漏勿误伤」口径：将来若
+Worker 改用小写写文案，宁可漏删，也不改坏标识符。
+
+⚠️ 平台名与线路代号/网络错误码不同点在于：**管理员面保留原文**（它不是要给客户看
+的字段，但排障需要），所以历史记录无需清洗 —— 老日志在客户出口读时就会被删词，
+管理员查库仍是原文。
+
 ⚠️ **文案脱敏必须带失败外壳词**：判据是「线路代号 + 紧跟失败外壳词（生成失败/提交失败/改派失败/产物物化失败/失败/确认）」。无差别替换会把客户自己写的正常句子改成"这条 内部调度链路很快"。同理，「T3-seedance-2.5-flash」这类模型名在正文里**不跟**失败外壳词时一律不动 —— 客户的模型名必须原样保留（用于对账）。
 
 ⚠️ 实现注意：Go 的 regexp 走 RE2，**不支持前瞻 `(?=)`**（`MustCompile` 会直接 panic）。失败外壳词用**唯一**捕获组 `${1}` 带回 —— 不能各分支各带一个捕获组，否则非首个分支匹配时 `${1}` 为空串，失败外壳词会被整个吞掉。
@@ -471,52 +520,51 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   它按**条**计费，所以广场显示「/请求」是正确的 —— **不要**加进前端的
   `isPerSecondModel`。
 
-## 有赞 happy-horse-2.0 / -prime：长镜多模态、按条 + 分辨率档（2026-12-08）
+## 有赞 happywan / -prime：多模态参考、按秒 + 分辨率档（2026-12-08）
 
-公开名 == 上游 ID：`happy-horse-2.0`、`happy-horse-2.0-prime`（两个**独立商品**，
-不是别名关系）。上游目录（`/api/pricing`，2026-12-08 实查）描述：
-「480P、720P、1080P 支持 3–45 秒。支持文生视频、首尾帧，以及最多 50 张参考图、
-10 条参考视频、10 段参考音频。提示词最多 25,000 字符。」
-计费式是 `per_call` + 分辨率档（参考视频 none/present **同价**），与时长无关。
+公开名 == 上游 ID：`happywan`、`happywan-prime`（两个**独立商品**，不是别名关系）。
 
-- **售价（用户 2026-12-08：上游每档 +¥1）**：
-  标准版 480P ¥3.5 / 720P ¥4.0 / 1080P ¥4.5；
-  prime 480P ¥4.0 / 720P ¥4.5 / 1080P ¥5.5（**每条**，与时长无关）。
-  基准档 = **720P**（= 缺省分辨率 = 广场徽标），ModelPrice 4.0/7.3 与 4.5/7.3；
-  480P 是打折档（0.875 / 0.888889）、1080P 加价（1.125 / 1.222222）。
-- **请求体（以上游 docs 的模型专节为准）**：上游 docs 页**静态 HTML 里搜不到**这两个
-  模型 —— 专节是浏览器端按 `/api/pricing` 动态生成的（tags `长镜多模态45秒`，
-  要求 `billing_expr` 含 `video-rate-v1:per_call:`）。生成出来的专节给出：
-  请求示例 `{"model": id, "prompt": "...", "seconds": 5, "resolution": "720p",
-  "ratio": "16:9"}`；同页通用说明「duration 整数、兼容 seconds、缺省 5 秒、
-  两个时长字段同填必须一致」。所以本站发 `seconds`（整数）+ 小写 `resolution`
-  + `ratio` + **`media` 数组**（`reference_image` / `reference_video` /
-  `reference_audio`），只发一个时长字段。
+⚠️ 这两个模型当天经历过一次**改名 + 改计费**：早先是 `happy-horse-2.0` /
+`happy-horse-2.0-prime`、按条（per_call）计费；现在上游 `/v1/models` 与
+`/api/pricing` 里只有 `happywan` / `happywan-prime`，且改为
+**按秒 + 分辨率档，参考视频秒数并入**：
+
+    (seconds + input_video_seconds) × 0.13 / 0.26 / 0.52      （happywan）
+    (seconds + input_video_seconds) × 0.208 / 0.416 / 0.819  （happywan-prime）
+
+旧名已从上游目录消失 —— 代码、渠道、价表都不要再用 `happy-horse-*`。
+
+- **售价（用户 2026-12-08：每档 +¥0.05/秒）**：
+  happywan 480P ¥0.18 / 720P ¥0.31 / 1080P ¥0.57；
+  prime 480P ¥0.258 / 720P ¥0.466 / 1080P ¥0.869（**元/秒**）。
+  基准档取 **480P**（最低价档 = 广场徽标，与 hk-wan3 / kivo 同口径），
+  ModelPrice = 0.18/7.3 与 0.258/7.3；720P/1080P 倍率 1.722222 / 3.166667
+  与 1.806202 / 3.368217（adaptor 常量与 `YouzanWan3Pricing.ratios` 成对）。
+- **计费必须带秒数、且并参考视频**：`EstimateBilling` 走通用路径
+  `{seconds: 生成秒数 + 参考视频实测秒数, size: 分辨率倍率}`。
+  ⚠️ 少了 seconds → 按一条固定价收；少了参考视频秒数 → 少收参考时长
+  （上游 billing_expr 里就是 `seconds + input_video_seconds`）。
+  ⚠️ 与 hk-wan3 / kivo 相反：那两个**不**把参考视频秒数并入售价，别套错分支。
+- **请求体（上游 docs 的 HappyWan 专节）**：上游 docs 页在浏览器里按
+  `/api/pricing` 动态生成专节（tags `HappyWan多模态`，要求 billing_expr 含
+  `video-rate-v1:per_second:`），静态 HTML 搜不到。生成/给出的口径：
+  `seconds`（整数）+ 小写 `resolution` + `ratio` + `media` 数组；
+  **2–45 整秒、缺省 15 秒**；画幅 16:9 / 9:16 / 4:3 / 3:4 / 21:9 / 1:1 /
+  **adaptive**（不是 auto）；素材用「服务可访问的 HTTPS 地址」；
+  参考上限 50 图 / 10 视频 / 10 音频、合计 ≤70；**参考音频需配合图片或视频**。
+  我们的实现：发 `seconds`（整数，不双发 duration）；参考素材走 `media`
+  （reference_image / reference_video / reference_audio）。
 - **首尾帧：本站不开放**（用户 2026-12-08 口径「不支持首尾帧就行，有全能参考就行」）。
-  上游支持，但要求首尾帧填其**素材库**链接或 `asset_id`；本站没有素材库写入通道，
-  所以在 `validateMedia` 直接 400（文案指向全能参考），不让客户走完预扣 → 上游拒 → 退款。
-- **全能参考（图/视频/音频）照常透传**（用户口径「有全能参考就行」）。
-  ⚠️ 已知风险：专节链接的「长镜视频模型的参考素材」节写的是「素材只能填上游本站
-  上传链接（`…/api/canvas/assets/…`）或已导入该线路的 `asset_id`；外站直链会触发校验」，
-  而上传要**有赞登录会话**（不是 API Key）——本站没有素材库写入通道。
-  若客户带素材的请求被上游回「参考素材须使用 Vinted 素材 ID 或本站上传链接」，
-  就是这条约束，不是参数格式错；到时再定是否改成本地拦。纯文生视频不受影响。
-  ⚠️ `asset_id` 形态本站不透传（`TaskMedia` 只有 type/url）。
-- 参数边界：时长 **3–45 整数秒**（不传按 5 秒；越界本地 400，不夹紧）；
-  三档分辨率全在售（缺省 720p），显式 4K/2K 等本地 400（否则静默落 720P）；
-  画幅 16:9 / 9:16 / 4:3 / 3:4 / 1:1 / 21:9 / **auto**，缺省 16:9；
-  素材 **50 图 / 10 视频 / 10 音频，合计 ≤70**（专节逐字一致）；参考视频单条与合计、
-  参考音频合计均 ≤30 秒（专节未给时长口径，取同类多模态线路的 30 秒）。
-  ⚠️ 「有参考视频时生成 ≤15 秒」那条 Wan 标准版规则**不适用** —— 套上会把
-  20–45 秒带参考的单本地 400。
-- **计费**：`EstimateBilling` 只返回 `{size: ratio}`、**绝不带 seconds**
-  （带了 45 秒会把 ¥4.0 乘成 ¥180）；也**不能**登记进 `constant.TaskPerCallModels`
-  ——那会清空 size 倍率，1080P 静默按 720P 收（同 wan-3.0-pro 的坑）。
-- **调价**：售价钉在 `youzanwan3_setting.FixedPrices`（`Markup` 同口径留一份，
-  拿掉 FixedPrices 也不跳档）。上游 `/v1/models` 不返回按条价，同步任务对这两个
-  模型只会报「未提供按秒价格、本次跳过」，**不会**改价。
-- 上架脚本：`scripts/prod-upsert-happy-horse-20261208.sql`（双机各跑一次，幂等）。
-  广场显示「/请求」是正确的 —— **不要**加进前端 `isPerSecondModel`。
+  上游其实是支持的（顶层 `first_frame` / `last_frame`，与多参考分开提交），
+  但产品上不做：`validateMedia` 直接 400 并指向全能参考。
+- **参考视频上限 45 秒**（单条 / 合计）：上游专节 `max_reference_seconds` 默认 45，
+  也就是它预扣用的参考视频总时长上限；参考视频**参与计费**，所以这个上限
+  同时决定预扣规模。参考音频合计仍按 30 秒收口（不参与计费）。
+- **调价**：售价钉在 `youzanwan3_setting.FixedPrices`（`Markup` 同口径
+  `{"*":0.05}` 留一份，拿掉 FixedPrices 也不跳档）。上游 `/v1/models` 不返回
+  这两个模型的按秒价，同步任务只会报「未提供按秒价格、本次跳过」，**不会**改价。
+- 上架脚本：`scripts/prod-upsert-happywan-20261208.sql`（双机各跑一次，幂等）。
+  广场显示「/秒」—— 前端 `isPerSecondModel` 已登记 `happywan` / `happywan-prime`。
 
 ## 促销族母本 mw-sd2.5-flash：上游线路间歇缺失 + 提交层重发（2026-11-21）
 

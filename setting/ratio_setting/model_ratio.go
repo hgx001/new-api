@@ -478,6 +478,20 @@ var defaultModelPrice = map[string]float64{
 	// 缺省交付档是 720P，但**标价挂最低档**（与 hk-wan3 同口径）。
 	// ⚠️ 按秒模型必须同时给 seconds 与 size（见 youzanwan3.EstimateBilling）。
 	"seedance-2.5-kivo": 0.25 / USD2RMB,
+	// happywan / happywan-prime（有赞 Wan3，type=63）2026-12-08 上架：
+	// 上游 tiered_expr **按秒 + 分辨率档**，参考视频秒数并入：
+	//   (seconds + input_video_seconds) × 0.13 / 0.26 / 0.52（happywan）
+	//   (seconds + input_video_seconds) × 0.208 / 0.416 / 0.819（prime）
+	// 对外（用户 2026-12-08 口径「跟上游对齐，每一档 +¥0.05」）：
+	//   0.18 / 0.31 / 0.57 与 0.258 / 0.466 / 0.869 元/秒
+	//
+	// ⚠️ 这里只能写 **480P 基准档秒单价**（= 最低价档 = 广场徽标），
+	// 720P / 1080P 由 adaptor 的 happyWanResolutionSizeRatio /
+	// happyWanPrimeResolutionSizeRatio 乘上去，两处必须成对改。
+	// ⚠️ 按秒模型：EstimateBilling 必须回 seconds + size，且参考视频秒数并入
+	// seconds（少了就是按一条固定价收 / 少收参考时长）。
+	"happywan":       0.18 / USD2RMB,
+	"happywan-prime": 0.258 / USD2RMB,
 	// T3-seedance-2.5 已于 2026-11-24 下架（同渠道换成上面两档），
 	// 2026-11-30 重新上架（720p 一档 ¥4.8/次），见上方价格键。
 	// ⚠️ "wan-3.0" 这个 ModelPrice 键**曾经**存在过，现在归位给
