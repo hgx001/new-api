@@ -394,6 +394,11 @@ func isAllowedPricingModel(name string) bool {
 		name == "deepseek-v4.1-flash" || name == "deepseek-v4-pro-0813" || name == "deepseek-v4-flash-0731" {
 		return true
 	}
+	// Moonshot Kimi（2026-12-10 上架）：走阿里百炼普通按量 key（渠道 Aliyun-Kimi），
+	// 上游模型名与公开名同名。定价按百炼官网按量价（¥/百万 Token）。
+	if name == "kimi-k3.1-pro" {
+		return true
+	}
 	// Youkou 直连文本模型
 	if name == "deepseek-v4-flash" {
 		return true
