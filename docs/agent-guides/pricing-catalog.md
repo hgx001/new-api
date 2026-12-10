@@ -18,6 +18,18 @@
   换算用同一个 Price 才能保证「填 ¥5.00 → 实付 ¥5.00」。
   ⚠️ token 类单价与表达式动态定价仍是**美元语义**，界面保持美元，不要改成人民币。
 - 表达式/动态分层计费必须先读 [billingexpr 设计](../../pkg/billingexpr/expr.md)，不另发明一套 token/额度转换。
+- 2026-12-09 用户决定：ocgo 分组倍率 **0.1 → 1**（只去掉 0.1 倍折扣，**分组与权限保留**：abilities、渠道 35 的 group 列表、`UserUsableGroups` 都不动）；`deepseek-v4.1-flash-1017` 的 `ModelRatio` **0.136986301369863（¥2.00/百万）→ 0.15**（官网高峰档 $0.30/1M = ¥2.19/百万，输出 ¥8.76/百万，`CompletionRatio` 4.0 与缓存 0.05 不变）；`mimo-v2.6-flash` 维持 0.07（本来就是原价，未动）。两台各改一遍，备份表 `bak_20261209_ocgo_groupratio`（GroupRatio + ModelRatio）。
+  ⚠️ **分组倍率不能删键，只能改值**：`middleware/auth.go` 用 `ratio_setting.ContainsGroupRatio(tokenGroup)` 校验 token 分组，键不在映射里就直接 403「分组 %s 已被弃用」——删 ocgo 键会让那 6 个 ocgo token（user 74 的探针/测试令牌）全部挂掉。要“去掉这个分组”得同时清 abilities 与渠道 group 列表，那是另一种授权。
+
+## 阿里百炼 Token Plan 订阅通道（2026-12-10 上架）
+
+- 渠道 `Aliyun-TokenPlan`（type 17 阿里，base `https://token-plan.cn-beijing.maas.aliyuncs.com`）：**必须用套餐专属 `sk-sp-` key**（普通百炼 `sk-` key 打这个域名 401，反之亦然）。适配器拼 `/compatible-mode/v1/chat/completions`，正好是套餐专属地址。渠道 id 两台不同（老机 41 / api2 39），按名字/模型找，别写死 id。
+- 上架 11 个文本模型：qwen4-max / qwen3.8-max / qwen3.8-flash / qwen3.7-max / glm-5.4 / glm-5.3 / glm-5.2 / deepseek-v4.1-flash / deepseek-v4-pro-0813 / deepseek-v4-pro / deepseek-v4-flash-0731。定价按百炼官网**按量价**（¥/百万 Token，ratio = ¥÷14.6），DeepSeek 官网分峰谷 → **统一按高峰档**；夜间低峰/夜间折后我们不跟随（站内价格恒定）。
+- ⚠️ **额度是月度封顶的共享池**：Essential 个人版 ¥79/月 = 45,000 Credits，用尽后上游直接停服（不是按量计费）。实测 16 次小调用只扣 1.5 Credits，但 qwen4-max 这类贵模型按量折算很快（1 Credit ≈ ¥0.00176，45,000 ≈ ¥79 用量）。**上架后要盯控制台「我的订阅 → 套餐额度 → 月额度已用」**；池子见底时该渠道会 5xx → AutoBan 会把渠道摘掉，模型就不可卖了。要兜底就给同批模型再加一条**按量**通道（普通百炼 key 能调这些模型），但按量无毛利，只保可用。
+- 没上架的（要另行确认再上）：`qwen3.7-plus` / `qwen3.6-flash`（百炼控制台未给价格，不猜价）、`decision-model`（只给输入价、输出计费口径不明，实调 400）、`decision-model-preview`（¥0 限时免费）、`auto`（动态路由定价）、团队版专属的 kimi-k3.1-pro / kimi-k2.5 / kimi-k2.6 / kimi-k2.7-code / glm-5 / glm-5.1 / qwen3.6-plus / qwen-image-2.0(-pro) / MiniMax-M2.5（我们没买团队版，实调 403 AccessDenied.Unpurchased）、以及图片/音视频模型（qwen-image-3.0-pro、wan2.7-image(-pro)、qwen-audio-3.0-*、wan3.0-video、happywan、happyhorse-1.1-*）——它们按张/按秒/按字符计费，要各自适配器与真机测试（视频生成测试需单独授权）。
+- `deepseek-v4.1-flash-1017` 仍在老渠道 #35（OpenCode Go），**没有并入**本套餐渠道（避免改变既有 12985 单/30天 的流量来源）。
+- 回滚：两台各留 `bak_20261210_tokenplan_channels` / `_models` / `_ratio`。
+
 
 ## 按次、按秒、按张不可混
 
