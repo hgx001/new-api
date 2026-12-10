@@ -385,6 +385,15 @@ func isAllowedPricingModel(name string) bool {
 	if name == "deepseek-v4.1-flash-1017" || name == "mimo-v2.6-flash" {
 		return true
 	}
+	// 阿里百炼 Token Plan 订阅通道（2026-12-10 上架，渠道 Aliyun-TokenPlan）：
+	//   套餐专属 sk-sp- key + token-plan 专属 Base URL（普通百炼 key 打这个域名会 401）。
+	//   定价按百炼官网按量价（¥/百万 Token）：DeepSeek 官网分峰谷价，站内统一按高峰档计费。
+	//   qwen3.7-plus / qwen3.6-flash 上游未公布价格、decision-model 输出计费口径不明，暂不放行。
+	if name == "qwen4-max" || name == "qwen3.8-max" || name == "qwen3.8-flash" || name == "qwen3.7-max" ||
+		name == "glm-5.4" || name == "glm-5.3" || name == "glm-5.2" ||
+		name == "deepseek-v4.1-flash" || name == "deepseek-v4-pro-0813" || name == "deepseek-v4-flash-0731" {
+		return true
+	}
 	// Youkou 直连文本模型
 	if name == "deepseek-v4-flash" {
 		return true
