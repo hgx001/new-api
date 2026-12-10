@@ -30,6 +30,17 @@
 - `deepseek-v4.1-flash-1017` 仍在老渠道 #35（OpenCode Go），**没有并入**本套餐渠道（避免改变既有 12985 单/30天 的流量来源）。
 - 回滚：两台各留 `bak_20261210_tokenplan_channels` / `_models` / `_ratio`。
 
+## Kimi-K3.1-Pro（阿里百炼按量通道，2026-12-10 上架）
+
+- 渠道 `Aliyun-Kimi`（type 17，**用语音渠道那把普通百炼按量 key**，base `https://dashscope.aliyuncs.com`）：上游模型名与公开名同名 `kimi-k3.1-pro`。这条线**按量计费，不占 Token Plan 套餐额度**（个人版套餐不含 Kimi，实调 403 `AccessDenied.Unpurchased`）。
+- 定价按百炼官网按量价：输入 ¥13/百万 Token、输出 ¥68/百万、缓存命中 ¥1.3/百万 → ratio `0.89041095890411`、completion `5.23076923076923`、cache `0.1`。
+- ⚠️ **kimi-k3 系不接受 `top_p`（任何值都 400），`temperature` 只接受 1（传 0.7 也 400）**。而 type17（阿里）适配器 `relay/channel/ali/text.go` 在客户端**没传 top_p 时会注入 0.001**（≥1 则改 0.999）→ 直连必然 400。修法是渠道级 `param_override` 删参（**纯数据，不用改代码**）：
+  `{"operations":[{"path":"top_p","mode":"delete"},{"path":"temperature","mode":"delete"}]}`。
+  `ApplyParamOverrideWithRelayInfo` 是在适配器转换**之后**对 JSON 生效的（relay/compatible_handler.go），所以删得掉适配器注入的参数。
+- kimi-k3 是**思考模型**：`max_tokens` 给小了会只回 reasoning 不出正文（上游 usage 里 `reasoning_tokens` 占比很高），客户侧要留足输出预算。
+- 站上原有 6 个 kimi 旧价格键（kimi-k2.5 / kimi-for-coding / kimi-k2-thinking / kimi-k2-0905-preview / kimi-k2-turbo-preview / kimi-k2-thinking-turbo，ratio 0.007706）但**没有渠道也没有 abilities，从未在售**，本次未动。
+- 回滚：两台各留 `bak_20261210_kimi_channels` / `_models` / `_ratio`。
+
 
 ## 按次、按秒、按张不可混
 
