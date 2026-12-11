@@ -56,9 +56,18 @@ const (
 	huifuTransStatSuccess = "S"
 	// huifuPreOrderTypePC = H5/PC 预先下单。
 	huifuPreOrderTypePC = "1"
-	// huifuNotifySuccessAck 是异步通知的成功应答体。
-	huifuNotifySuccessAck = "success"
 )
+
+// huifuNotifyAck 是异步通知的成功应答体。
+//
+// 汇付要求「业务处理成功」后回动态 ACK：RECV_ORD_ID_ + 商户请求流水号(req_seq_id)。
+// 回固定字符串会让汇付认为通知未被消费而持续重试；处理失败时回 fail 让它继续重试。
+func huifuNotifyAck(reqSeqID string) string {
+	if strings.TrimSpace(reqSeqID) == "" {
+		return "success"
+	}
+	return "RECV_ORD_ID_" + reqSeqID
+}
 
 // huifuAPIRequest 是汇付 V2 请求体：sys_id + product_id + data + sign。
 type huifuAPIRequest struct {
@@ -504,13 +513,13 @@ func HuifuNotify(c *gin.Context) {
 	}
 	if callback.RespCode != "" && callback.RespCode != huifuRespCodeSuccess {
 		logger.LogWarn(c.Request.Context(), fmt.Sprintf("汇付回调业务失败 req_seq_id=%s resp_code=%s", callback.ReqSeqID, callback.RespCode))
-		c.String(http.StatusOK, huifuNotifySuccessAck)
+		c.String(http.StatusOK, huifuNotifyAck(callback.ReqSeqID))
 		return
 	}
 	if callback.TransStat != huifuTransStatSuccess {
 		// 交易未成功：不是入账时机，明确应答成功避免汇付无谓重试。
 		logger.LogInfo(c.Request.Context(), fmt.Sprintf("汇付回调交易未成功 req_seq_id=%s trans_stat=%s", callback.ReqSeqID, callback.TransStat))
-		c.String(http.StatusOK, huifuNotifySuccessAck)
+		c.String(http.StatusOK, huifuNotifyAck(callback.ReqSeqID))
 		return
 	}
 	if configuredSysID := strings.TrimSpace(operation_setting.HuifuSysID); configuredSysID != "" && callback.HuifuID != "" && callback.HuifuID != configuredSysID {
@@ -533,32 +542,58 @@ func HuifuNotify(c *gin.Context) {
 		c.String(http.StatusOK, "fail")
 		return
 	}
-	c.String(http.StatusOK, huifuNotifySuccessAck)
+	c.String(http.StatusOK, huifuNotifyAck(callback.ReqSeqID))
 }
 
-// huifuExtractCallbackPayload 从回调报文里取出签名与 data 原文。
+// huifuExtractCallbackPayload 从回调报文里取出签名与被签名的业务数据原文。
 //
-// 汇付 V2 的异步通知是 JSON 报文（sys_id/product_id/data/sign）；部分场景会用
-// 表单提交，两种都兼容。data 原文必须原样取出（不重新序列化），否则验签会失败。
+// 汇付异步通知的表单字段名随接口类型不同（2026-12-11 实测事故）：
+// 支付交易类接口用 `resp_data`，商户配置类接口用 `data`；JSON 报文用同名键。
+// 两种都要认，且原文必须原样取出（不重新序列化），否则验签必定失败。
 func huifuExtractCallbackPayload(body []byte, contentType string) (sign string, rawData string, err error) {
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) == 0 {
 		return "", "", errors.New("空报文")
 	}
 	if trimmed[0] == '{' {
-		var envelope struct {
-			Sign string          `json:"sign"`
-			Data json.RawMessage `json:"data"`
-		}
+		var envelope map[string]json.RawMessage
 		if err := json.Unmarshal(trimmed, &envelope); err != nil {
 			return "", "", err
 		}
-		return envelope.Sign, string(envelope.Data), nil
+		return huifuRawJSONText(envelope["sign"]), huifuPayloadRawText(envelope), nil
 	}
-	// 表单提交：data 是表单字段值（本身就是 JSON 字符串）。
+	// 表单提交：字段值本身就是 JSON 字符串。
 	values, err := url.ParseQuery(string(trimmed))
 	if err != nil {
 		return "", "", err
 	}
+	if data := values.Get("resp_data"); data != "" {
+		return values.Get("sign"), data, nil
+	}
 	return values.Get("sign"), values.Get("data"), nil
+}
+
+// huifuPayloadRawText 按优先级取出被签名的业务数据原文：支付通知 resp_data 优先，
+// 配置通知 data 兜底。JSON 字符串形式的字段先反转义成原文。
+func huifuPayloadRawText(envelope map[string]json.RawMessage) string {
+	for _, key := range []string{"resp_data", "data"} {
+		if raw, ok := envelope[key]; ok {
+			if text := huifuRawJSONText(raw); text != "" {
+				return text
+			}
+		}
+	}
+	return ""
+}
+
+// huifuRawJSONText 把 RawMessage 还原成签名字符串：字符串字段去引号，对象/数组保留原样。
+func huifuRawJSONText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
+	}
+	return string(raw)
 }

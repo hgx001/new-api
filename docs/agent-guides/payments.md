@@ -124,9 +124,13 @@ PC 网站收款只有 Native 一种形态（H5 要手机浏览器、JSAPI 要微
   （`hosting_data` 等）本身是 JSON 字符串，不参与内部排序；算法 **SHA256WithRSA（PKCS1v15）**，
   私钥接受 base64(PKCS8)/base64(PKCS1)/PEM，公钥接受 base64(X509)/base64(PKCS1)/PEM。
   协议细节由 `controller/topup_huifu_test.go` 钉死（排序、斜杠/中文不转义、验签、篡改必失败）。
-- ⚠️ **同步返参要排序后再验签，异步返参不排序**：异步通知必须用**收到的原始 data 文本**验签。
+- ⚠️ **同步返参要排序后再验签，异步返参不排序**：异步通知必须用**收到的原始数据文本**验签。
   重新 map 化再序列化会因为空白/键序差异验签失败 —— 表现是「钱扣了、额度不加」。
-  回调解析在 `huifuExtractCallbackPayload`：JSON 报文取 `data` 的原始片段，表单报文取 `data` 字段值。
+  回调解析在 `huifuExtractCallbackPayload`：JSON 报文取 `resp_data`/`data` 的原始片段，表单报文取同名字段值。
+  ⚠️ **支付交易类异步通知的字段名是 `resp_data`，不是 `data`**（`data` 只用于商户配置类通知）——
+  2026-12-11 首次真实付款就栽在这里：回调被当成「缺少 data 字段」丢弃，订单一直 pending。
+- **ACK 必须是动态的**：业务处理成功后回 `RECV_ORD_ID_<req_seq_id>`，不是固定 `success`；
+  验签/金额/入账失败回 `fail`，让汇付继续重试。
 - **回调**：`POST /api/user/huifu/notify`。只有 `resp_code=00000000` 且 `trans_stat=S` 才入账；
   还要校验通知里的 `huifu_id` 与本站商户号一致、金额与订单金额（同一份 Round(2) 值）一致。
   汇付在未收到成功应答时会**梯度重试**通知（可能持续数小时），所以入账必须幂等。

@@ -192,6 +192,36 @@ func TestHuifuExtractCallbackPayloadSupportsFormBody(t *testing.T) {
 	assert.Equal(t, rawData, extracted)
 }
 
+// 支付交易类异步通知的表单字段名是 resp_data（不是 data）——2026-12-11 真实付款事故。
+func TestHuifuExtractCallbackPayloadSupportsRespDataFormBody(t *testing.T) {
+	rawData := `{"resp_code":"00000000","req_seq_id":"USR1HUIFUCB4","trans_amt":"7.30","trans_stat":"S"}`
+	values := url.Values{}
+	values.Set("sign", "c2ln")
+	values.Set("resp_data", rawData)
+
+	sign, extracted, err := huifuExtractCallbackPayload([]byte(values.Encode()), "application/x-www-form-urlencoded")
+	require.NoError(t, err)
+	assert.Equal(t, "c2ln", sign)
+	assert.Equal(t, rawData, extracted)
+}
+
+func TestHuifuExtractCallbackPayloadSupportsRespDataJSONString(t *testing.T) {
+	rawData := `{"resp_code":"00000000","req_seq_id":"USR1HUIFUCB5","trans_stat":"S"}`
+	quoted, err := json.Marshal(rawData)
+	require.NoError(t, err)
+	body := []byte(`{"sign":"c2ln","resp_data":` + string(quoted) + `}`)
+
+	sign, extracted, err := huifuExtractCallbackPayload(body, "application/json")
+	require.NoError(t, err)
+	assert.Equal(t, "c2ln", sign)
+	assert.Equal(t, rawData, extracted, "resp_data 是 JSON 字符串时必须反转义回原文")
+}
+
+func TestHuifuNotifyAckUsesReqSeqID(t *testing.T) {
+	assert.Equal(t, "RECV_ORD_ID_USR1HUIFUCB", huifuNotifyAck("USR1HUIFUCB"))
+	assert.Equal(t, "success", huifuNotifyAck("  "))
+}
+
 func TestHuifuExtractCallbackPayloadRejectsEmptyBody(t *testing.T) {
 	_, _, err := huifuExtractCallbackPayload([]byte("   "), "application/json")
 	assert.Error(t, err)
