@@ -13,6 +13,7 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 
 	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetRequestURLForImageGeneration(t *testing.T) {
@@ -134,4 +135,31 @@ func ioNopCloser(body string) nopReadCloser {
 
 func uintPtr(v uint) *uint {
 	return &v
+}
+
+// MiniMax-M3.1-Flash 支持 reasoning_effort 调节思考深度，省略时上游默认 max：
+// 实测同一个「1+1 只回答数字」请求，默认 max 输出 31 tokens（其中 27 是思考），
+// effort=low 只输出 3 tokens。默认 max 会让长任务的 reasoning token 失控，
+// 因此客户未传时注入 medium，显式传值一律保留。
+func TestConvertOpenAIRequestDefaultsReasoningEffort(t *testing.T) {
+	t.Parallel()
+
+	adaptor := &Adaptor{}
+	ctx := gin.CreateTestContextOnly(httptest.NewRecorder(), gin.New())
+	info := &relaycommon.RelayInfo{OriginModelName: "MiniMax-M3.1"}
+
+	got, err := adaptor.ConvertOpenAIRequest(ctx, info, &dto.GeneralOpenAIRequest{Model: "MiniMax-M3.1"})
+	require.NoError(t, err)
+	converted, ok := got.(*dto.GeneralOpenAIRequest)
+	require.True(t, ok)
+	require.Equal(t, "medium", converted.ReasoningEffort, "empty reasoning_effort must default to medium")
+
+	got, err = adaptor.ConvertOpenAIRequest(ctx, info, &dto.GeneralOpenAIRequest{
+		Model:           "MiniMax-M3.1",
+		ReasoningEffort: "low",
+	})
+	require.NoError(t, err)
+	converted, ok = got.(*dto.GeneralOpenAIRequest)
+	require.True(t, ok)
+	require.Equal(t, "low", converted.ReasoningEffort, "explicit reasoning_effort must be preserved")
 }

@@ -848,7 +848,7 @@ describe('tutorials model guide content', () => {
     (ratio * 1_000_000 * USD_EXCHANGE_RATE) / QUOTA_PER_UNIT
 
   test('MiniMax-M3 / M3.1 文档价格与后端倍率一致', () => {
-    // 与 setting/ratio_setting/model_ratio.go 的默认值保持一致
+    // M3：历史上游模型，保持 2026-10-31 的价（¥0.22 / ¥0.91）
     const MODEL_RATIO = 0.015103
     const COMPLETION_RATIO = 4.10959
     // 调价前的输出倍率，用于验证「正好 10 倍」
@@ -875,6 +875,24 @@ describe('tutorials model guide content', () => {
       `输出价应为 ¥0.91 / 1M，实际算出 ¥${output}`
     )
 
+    // M3.1 自 2026-12-11 起改接上游 MiniMax-M3.1-Flash，不再与 M3 同价：
+    // 官方 ¥1.00 / ¥4.00 / 缓存 ¥0.10，本平台 +20% → ¥1.20 / ¥4.80 / ¥0.12
+    const M31_MODEL_RATIO = 0.082192
+    const M31_COMPLETION_RATIO = 4.0
+    const m31Input = yuanPerMillion(M31_MODEL_RATIO)
+    const m31Output = yuanPerMillion(M31_MODEL_RATIO * M31_COMPLETION_RATIO)
+
+    assert.equal(
+      Math.round(m31Input * 100) / 100,
+      1.2,
+      `M3.1 输入价应为 ¥1.20 / 1M，实际算出 ¥${m31Input}`
+    )
+    assert.equal(
+      Math.round(m31Output * 100) / 100,
+      4.8,
+      `M3.1 输出价应为 ¥4.80 / 1M，实际算出 ¥${m31Output}`
+    )
+
     // MiniMax 系列只有「可用模型总览」里的清单条目，没有独立小节，
     // 所以在总览章节内按整行匹配。
     const overviewSection = sections.find(
@@ -892,10 +910,10 @@ describe('tutorials model guide content', () => {
     )
     assert.equal(
       overview.includes(
-        `MiniMax-M3.1｜文本｜输入 ¥${input.toFixed(2)} / 1M，输出 ¥${output.toFixed(2)} / 1M`
+        `MiniMax-M3.1｜文本｜输入 ¥${m31Input.toFixed(2)} / 1M，输出 ¥${m31Output.toFixed(2)} / 1M`
       ),
       true,
-      `MiniMax-M3.1 文档价应与倍率一致（输入 ¥${input.toFixed(2)} / 输出 ¥${output.toFixed(2)}）`
+      `MiniMax-M3.1 文档价应与倍率一致（输入 ¥${m31Input.toFixed(2)} / 输出 ¥${m31Output.toFixed(2)}）`
     )
   })
 

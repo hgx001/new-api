@@ -5,9 +5,13 @@ import (
 )
 
 var defaultCacheRatio = map[string]float64{
-	"gemini-3-flash-preview":              0.1,
-	"gemini-3-pro-preview":                0.1,
-	"gemini-3.1-pro-preview":              0.1,
+	"gemini-3-flash-preview": 0.1,
+	"gemini-3-pro-preview":   0.1,
+	"gemini-3.1-pro-preview": 0.1,
+	// 2026-12-11：MiniMax-M3.1 改接上游 MiniMax-M3.1-Flash，官方缓存读取
+	// ¥0.10/1M，本平台加 20% → ¥0.12/1M，相对输入价 ¥1.20 即 0.1 倍。
+	// 未配置时缓存按 1.0 倍全价计费，客户 98% 命中缓存的用法会被多收。
+	"MiniMax-M3.1":                        0.1,
 	"gpt-4":                               0.5,
 	"o1":                                  0.5,
 	"o1-2024-12-17":                       0.5,

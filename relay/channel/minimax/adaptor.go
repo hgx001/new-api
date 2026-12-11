@@ -113,6 +113,13 @@ func (a *Adaptor) ConvertOpenAIRequest(c *gin.Context, info *relaycommon.RelayIn
 	if request == nil {
 		return nil, errors.New("request is nil")
 	}
+	// MiniMax-M3.1-Flash / M4 支持 reasoning_effort，客户不传时上游默认 max：
+	// 实测同一个「1+1 只回答数字」请求，默认 max 输出 31 tokens（其中 27 是思考），
+	// low 只输出 3 tokens。默认 max 会让长任务的 reasoning token 把账单和耗时拉满，
+	// 所以未传时注入 medium；客户显式传的档位一律保留。
+	if request.ReasoningEffort == "" {
+		request.ReasoningEffort = "medium"
+	}
 	return request, nil
 }
 

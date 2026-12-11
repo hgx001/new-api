@@ -5,6 +5,7 @@ package minimax
 var ModelList = []string{
 	"MiniMax-M3",
 	"MiniMax-M3.1",
+	"MiniMax-M3.1-Flash",
 }
 
 var ChannelName = "minimax"

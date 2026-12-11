@@ -41,6 +41,17 @@
 - 站上原有 6 个 kimi 旧价格键（kimi-k2.5 / kimi-for-coding / kimi-k2-thinking / kimi-k2-0905-preview / kimi-k2-turbo-preview / kimi-k2-thinking-turbo，ratio 0.007706）但**没有渠道也没有 abilities，从未在售**，本次未动。
 - 回滚：两台各留 `bak_20261210_kimi_channels` / `_models` / `_ratio`。
 
+## MiniMax-M3.1 改接上游 M3.1-Flash（2026-12-11）
+
+- 背景：上游 `api.minimax.chat/v1/models` 里**没有** `MiniMax-M3.1` —— 按该名请求实测返回 `2013 unknown model 'minimax-m3.1'`（不计费），只有 `MiniMax-M3` 与 `MiniMax-M3.1-Flash`。此前 ch1（default）与 ch26（m3only）的 `model_mapping` 是 `{"MiniMax-M3.1": "MiniMax-M3"}`，客户买「3.1」实际拿到 M3，且生产按 M3 的 3 倍价（0.045309，代码里没有这个值）计费 —— 名实不符、代码/文档/生产三方不一致。
+- 决定：对外模型名 `MiniMax-M3.1` 不变，映射改为 `{"MiniMax-M3.1": "MiniMax-M3.1-Flash"}`（ch1、ch26 两台各改一次）。M3 继续单独在售，两者**不要**合并或同价。
+- 定价：Flash 官方 ¥1.00 输入 / ¥4.00 输出 / 缓存 ¥0.10（每 1M tokens），本平台统一加 20% → 输入 ¥1.20 / 输出 ¥4.80 / 缓存 ¥0.12。
+  `ModelRatio` 0.082192、`CompletionRatio` 4.0、`CacheRatio` 0.1（¥/1M = ratio × 14.6，QuotaPerUnit=500000、汇率 7.3）。
+  M3 保持 0.015103 / 4.10959 不动。若两者同价，客户改个模型名就能按 Flash 的价调用 M3（或反之），是套利漏洞。
+- 思考深度：Flash 支持 `reasoning_effort`（low/medium/high/xhigh/max，省略时上游默认 max）。实测同一「1+1」请求默认 max 输出 31 tokens（其中 27 是思考），`low` 只输出 3 tokens。故 `relay/channel/minimax/adaptor.go` 在客户未传时注入 `medium`，显式传值一律保留；否则长任务的 reasoning token 会把账单和耗时拉满。
+- 验证口径：日志 `other.is_model_mapped=true`、`other.upstream_model_name=MiniMax-M3.1-Flash`；缓存命中行会显示 `Cache ¥0.12/M`（旧值 `cache_ratio=1` 时该段不显示）。
+- 回滚：两台各保留 `bak_20261211_m31_channels`（ch1/ch26 原始行）与 `bak_20261211_m31_options`（ModelRatio/CompletionRatio/CacheRatio）。
+
 
 ## 按次、按秒、按张不可混
 
