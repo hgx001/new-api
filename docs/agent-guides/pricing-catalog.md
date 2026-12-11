@@ -80,6 +80,13 @@
 - 没上架的（要另行确认再上）：`qwen3.7-plus` / `qwen3.6-flash`（百炼控制台未给价格，不猜价）、`decision-model`（只给输入价、输出计费口径不明，实调 400）、`decision-model-preview`（¥0 限时免费）、`auto`（动态路由定价）、团队版专属的 kimi-k3.1-pro / kimi-k2.5 / kimi-k2.6 / kimi-k2.7-code / glm-5 / glm-5.1 / qwen3.6-plus / qwen-image-2.0(-pro) / MiniMax-M2.5（我们没买团队版，实调 403 AccessDenied.Unpurchased）、以及图片/音视频模型（qwen-image-3.0-pro、wan2.7-image(-pro)、qwen-audio-3.0-*、wan3.0-video、happywan、happyhorse-1.1-*）——它们按张/按秒/按字符计费，要各自适配器与真机测试（视频生成测试需单独授权）。
 - `deepseek-v4.1-flash-1017` 仍在老渠道 #35（OpenCode Go），**没有并入**本套餐渠道（避免改变既有 12985 单/30天 的流量来源）。
 - 回滚：两台各留 `bak_20261210_tokenplan_channels` / `_models` / `_ratio`。
+- ⚠️ **裸 SQL 建渠道必须给 `channel_info` 合法 JSON**（2026-12-11 实踩）：`channels.channel_info` 走 GORM
+  自定义 `Scan`，它**无条件** `json.Unmarshal`，空字符串 `''` 会报 `unexpected end of JSON input`，
+  连带 `SELECT * FROM channels` 整条查询失败 —— 后台「渠道列表」报「获取渠道列表失败」、
+  上游模型同步任务报错（路由本身不受影响：GORM 累加错误后继续扫行，渠道仍在缓存里）。
+  用 SQL INSERT 渠道时给 `channel_info` 填规范值
+  `{"is_multi_key":false,"multi_key_size":0,"multi_key_status_list":null,"multi_key_polling_index":0,"multi_key_mode":"random"}`
+  （或走后台 API 建渠道）。修完看日志里的 `channels synced from database` 不再带 Scan error 即生效。
 
 ## Kimi-K3.1-Pro（阿里百炼按量通道，2026-12-10 上架）
 
