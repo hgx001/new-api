@@ -54,12 +54,8 @@ func TestDefaultModelRatioOpus55Removed(t *testing.T) {
 	require.NotContains(t, defaultCompletionRatio, "opus-5.5")
 }
 
-// MiniMax-M3.1 定价（2026-12-11 起）：不再转发上游 M3，改为上游 MiniMax-M3.1-Flash。
-//
-// 上游官方价（platform.minimaxi.com/docs/pricing/overview）：
-//
-//	MiniMax-M3.1-Flash  输入 ¥1.00 / 输出 ¥4.00 / 缓存读取 ¥0.10（每 1M tokens）
-//
+// MiniMax-M3.1-Flash 定价（2026-12-11 上架并改名）：上游真实模型名就是
+// MiniMax-M3.1-Flash，官方价 ¥1.00 输入 / ¥4.00 输出 / 缓存读取 ¥0.10（每 1M）。
 // 本平台统一加 20% 溢价：
 //
 //	输入 ¥1.20 → model_ratio = 1.20 ÷ 14.6 = 0.082192
@@ -69,22 +65,24 @@ func TestDefaultModelRatioOpus55Removed(t *testing.T) {
 // ¥/1M = model_ratio × 14.6（QuotaPerUnit=500000、USDExchangeRate=7.3），
 // 与 service/text_quota.go、前端 features/pricing/lib/price.ts 三方一致。
 //
-// ⚠️ M3 与 M3.1 现在不是同一个上游：M3 仍是历史模型（≤512k 五折 ¥2.10/¥8.40/
-// 缓存 ¥0.42），保持 0.015103 / 4.10959 不动。若两者同价，客户改个模型名就能按
-// Flash 的价调用 M3（或反之），就是套利漏洞。
-func TestDefaultModelRatioMiniMaxM31PricesUpstreamFlash(t *testing.T) {
+// ⚠️ 旧名 MiniMax-M3.1 保留为兼容别名（渠道 mapping 到 Flash、不进广场），
+// 必须与 Flash **同价**：否则客户改个模型名就能按另一套价计费（套利）。
+// ⚠️ M3 是另一个上游模型（≤512k 五折 ¥2.10/¥8.40/缓存 ¥0.42），保持自己的价。
+func TestDefaultModelRatioMiniMaxM31FlashPrices(t *testing.T) {
 	InitRatioSettings()
 
-	ratio, ok, _ := GetModelRatio("MiniMax-M3.1")
-	require.True(t, ok, "MiniMax-M3.1 must have an explicit input price")
-	require.InDelta(t, 0.082192, ratio, 1e-6, "M3.1 input must be ¥1.20/1M (Flash ¥1.00 plus 20pct)")
-	require.InDelta(t, 4.0, GetCompletionRatio("MiniMax-M3.1"), 1e-9, "M3.1 output must be ¥4.80/1M")
-
-	cacheRatio, ok := GetCacheRatio("MiniMax-M3.1")
-	require.True(t, ok, "MiniMax-M3.1 must have an explicit cache price")
-	require.InDelta(t, 0.1, cacheRatio, 1e-9, "M3.1 cache must be ¥0.12/1M")
+	for _, name := range []string{"MiniMax-M3.1-Flash", "MiniMax-M3.1"} {
+		ratio, ok, _ := GetModelRatio(name)
+		require.True(t, ok, "%s must have an explicit input price", name)
+		require.InDelta(t, 0.082192, ratio, 1e-6, "%s input must be ¥1.20/1M", name)
+		require.InDelta(t, 4.0, GetCompletionRatio(name), 1e-9, "%s output must be ¥4.80/1M", name)
+		cacheRatio, ok := GetCacheRatio(name)
+		require.True(t, ok, "%s must have an explicit cache price", name)
+		require.InDelta(t, 0.1, cacheRatio, 1e-9, "%s cache must be ¥0.12/1M", name)
+	}
 
 	// 三个价格都必须落在溢价后的目标值上（¥/1M = ratio × 14.6）
+	ratio, _, _ := GetModelRatio("MiniMax-M3.1-Flash")
 	require.InDelta(t, 1.20, ratio*14.6, 0.005, "input price per 1M")
 	require.InDelta(t, 4.80, ratio*4.0*14.6, 0.005, "output price per 1M")
 	require.InDelta(t, 0.12, ratio*0.1*14.6, 0.005, "cache price per 1M")

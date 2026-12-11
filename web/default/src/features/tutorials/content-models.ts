@@ -25,7 +25,7 @@ import type { TutorialSection } from './content'
 
 const MODEL_OVERVIEW_ITEMS = [
   'MiniMax-M3｜文本｜输入 ¥0.22 / 1M，输出 ¥0.91 / 1M',
-  'MiniMax-M3.1｜文本｜输入 ¥1.20 / 1M，输出 ¥4.80 / 1M，支持 reasoning_effort 思考深度调节（默认 medium）',
+  'MiniMax-M3.1-Flash｜文本｜输入 ¥1.20 / 1M，输出 ¥4.80 / 1M，支持 reasoning_effort 思考深度调节（默认 medium）',
   'gpt-6-luna｜文本｜输入 ¥0.94 / 1M，输出 ¥7.50 / 1M',
   'gpt-6-sol｜文本｜输入 ¥18.75 / 1M，输出 ¥150.00 / 1M',
   'gpt-6.1-sol｜文本｜输入 ¥18.75 / 1M，输出 ¥150.00 / 1M（与 gpt-6-sol 同价）',

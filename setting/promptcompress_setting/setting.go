@@ -46,7 +46,7 @@ type Config struct {
 	// Enabled 总开关。false = 完全不介入（默认，行为与改造前一致）。
 	Enabled bool `json:"enabled"`
 
-	// Model 压缩用的模型名，默认 MiniMax-M3.1（渠道 1，与豆包/有赞完全独立）。
+	// Model 压缩用的模型名，默认 MiniMax-M3.1-Flash（渠道 1，与豆包/有赞完全独立）。
 	Model string `json:"model"`
 
 	// Endpoint 内部调用地址，指向本站的 chat completions。
@@ -56,7 +56,7 @@ type Config struct {
 	// 走本站接口的另一个好处是消耗记在独立令牌下，可单独查账。
 	Endpoint string `json:"endpoint"`
 
-	// Token 是内部调用用的专用令牌（只允许 MiniMax-M3.1）。
+	// Token 是内部调用用的专用令牌（只允许 MiniMax-M3.1-Flash 及其旧名 MiniMax-M3.1）。
 	// ⚠️ 明文存储，只在 option 表里，不要出现在日志或前端。
 	Token string `json:"token"`
 
@@ -87,7 +87,7 @@ type Config struct {
 func defaultConfig() Config {
 	return Config{
 		Enabled:        false,
-		Model:          "MiniMax-M3.1",
+		Model:          "MiniMax-M3.1-Flash",
 		Endpoint:       "http://127.0.0.1:3000/v1/chat/completions",
 		Token:          "",
 		TargetRunes:    defaultTargetRunes,

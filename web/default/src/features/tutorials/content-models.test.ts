@@ -91,7 +91,7 @@ describe('tutorials model guide content', () => {
       'seedance-2.0',
       'seedance-2-0-fast',
       'seedance-2-5',
-      'MiniMax-M3.1',
+      'MiniMax-M3.1-Flash',
       '¥0.15 / 张',
       '¥0.23/秒',
       '¥0.06/s',
@@ -474,7 +474,7 @@ describe('tutorials model guide content', () => {
   test('documents every model currently listed in the model square', () => {
     const squareModels = [
       'MiniMax-M3',
-      'MiniMax-M3.1',
+      'MiniMax-M3.1-Flash',
       'Nano Banana Pro',
       'minimax_h3_omni',
       'gpt-6-luna',
@@ -847,7 +847,7 @@ describe('tutorials model guide content', () => {
   const yuanPerMillion = (ratio: number) =>
     (ratio * 1_000_000 * USD_EXCHANGE_RATE) / QUOTA_PER_UNIT
 
-  test('MiniMax-M3 / M3.1 文档价格与后端倍率一致', () => {
+  test('MiniMax-M3 / M3.1-Flash 文档价格与后端倍率一致', () => {
     // M3：历史上游模型，保持 2026-10-31 的价（¥0.22 / ¥0.91）
     const MODEL_RATIO = 0.015103
     const COMPLETION_RATIO = 4.10959
@@ -875,7 +875,7 @@ describe('tutorials model guide content', () => {
       `输出价应为 ¥0.91 / 1M，实际算出 ¥${output}`
     )
 
-    // M3.1 自 2026-12-11 起改接上游 MiniMax-M3.1-Flash，不再与 M3 同价：
+    // M3.1-Flash（2026-12-11 上架并改名，上游真实模型名）：
     // 官方 ¥1.00 / ¥4.00 / 缓存 ¥0.10，本平台 +20% → ¥1.20 / ¥4.80 / ¥0.12
     const M31_MODEL_RATIO = 0.082192
     const M31_COMPLETION_RATIO = 4.0
@@ -885,12 +885,12 @@ describe('tutorials model guide content', () => {
     assert.equal(
       Math.round(m31Input * 100) / 100,
       1.2,
-      `M3.1 输入价应为 ¥1.20 / 1M，实际算出 ¥${m31Input}`
+      `M3.1-Flash 输入价应为 ¥1.20 / 1M，实际算出 ¥${m31Input}`
     )
     assert.equal(
       Math.round(m31Output * 100) / 100,
       4.8,
-      `M3.1 输出价应为 ¥4.80 / 1M，实际算出 ¥${m31Output}`
+      `M3.1-Flash 输出价应为 ¥4.80 / 1M，实际算出 ¥${m31Output}`
     )
 
     // MiniMax 系列只有「可用模型总览」里的清单条目，没有独立小节，
@@ -910,10 +910,16 @@ describe('tutorials model guide content', () => {
     )
     assert.equal(
       overview.includes(
-        `MiniMax-M3.1｜文本｜输入 ¥${m31Input.toFixed(2)} / 1M，输出 ¥${m31Output.toFixed(2)} / 1M`
+        `MiniMax-M3.1-Flash｜文本｜输入 ¥${m31Input.toFixed(2)} / 1M，输出 ¥${m31Output.toFixed(2)} / 1M`
       ),
       true,
-      `MiniMax-M3.1 文档价应与倍率一致（输入 ¥${m31Input.toFixed(2)} / 输出 ¥${m31Output.toFixed(2)}）`
+      `MiniMax-M3.1-Flash 文档价应与倍率一致（输入 ¥${m31Input.toFixed(2)} / 输出 ¥${m31Output.toFixed(2)}）`
+    )
+    // 旧名 MiniMax-M3.1 只保可调用、不进广场：总览里不得再出现旧名整行
+    assert.equal(
+      overview.includes('MiniMax-M3.1｜'),
+      false,
+      '旧名 MiniMax-M3.1 不应再出现在模型总览里'
     )
   })
 

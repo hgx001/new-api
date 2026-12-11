@@ -370,7 +370,7 @@ func isAllowedPricingModel(name string) bool {
 	if strings.HasPrefix(name, "gpt-6") {
 		return true
 	}
-	if strings.EqualFold(name, "MiniMax-M3") || strings.EqualFold(name, "MiniMax-M3.1") {
+	if strings.EqualFold(name, "MiniMax-M3") || strings.EqualFold(name, "MiniMax-M3.1-Flash") {
 		return true
 	}
 	// 二春(erchun) wan3 新线路：480P/720P/1080P 三档定价

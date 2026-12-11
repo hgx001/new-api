@@ -33,9 +33,14 @@ func TestIsAllowedPricingModelWanVideo(t *testing.T) {
 }
 
 func TestIsAllowedPricingModelMiniMaxM3Family(t *testing.T) {
-	for _, name := range []string{"MiniMax-M3", "MiniMax-M3.1"} {
+	for _, name := range []string{"MiniMax-M3", "MiniMax-M3.1-Flash"} {
 		require.True(t, isAllowedPricingModel(name), "model %q must show in pricing square", name)
 	}
+	// 2026-12-11 改名：MiniMax-M3.1 → MiniMax-M3.1-Flash（上游真实模型名）。
+	// 旧名只保可调用（渠道 mapping 到 Flash），不再进广场 —— 否则同一份货挂
+	// 两个名字，客户不知道该用哪个。
+	assert.False(t, isAllowedPricingModel("MiniMax-M3.1"),
+		"legacy name MiniMax-M3.1 must stay off the pricing square")
 }
 
 // wan3.0-720p-特惠（2026-10-29 上架，2026-10-30 改名）：官网渠道的 720P 成片档。

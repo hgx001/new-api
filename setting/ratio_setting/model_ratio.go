@@ -128,9 +128,11 @@ var defaultModelRatio = map[string]float64{
 	// 换算：model_ratio = 1e6 × ¥0.2205 ÷ (500000 × 7.3) = 0.015103
 	// ⚠️ 官方 MiniMax-M3 输入价 ¥2.10/1M（五折档），本平台仍远低于官方成本线。
 	"MiniMax-M3": 0.015103,
-	// MiniMax-M3.1（2026-12-11 起改接上游 MiniMax-M3.1-Flash）：输入 ¥1.20/1M，
-	// 即官方 ¥1.00 加 20% 溢价。换算：1.20 ÷ 14.6 = 0.082192。
-	// ⚠️ 与 M3 不再共用上游：两者价格必须分开，同价会让客户改名套利。
+	// MiniMax-M3.1-Flash（2026-12-11 改名：上游真实模型名，原对外名 MiniMax-M3.1）：
+	// 输入 ¥1.20/1M = 官方 ¥1.00 加 20% 溢价。换算：1.20 ÷ 14.6 = 0.082192。
+	"MiniMax-M3.1-Flash": 0.082192,
+	// 旧名 MiniMax-M3.1 保留为兼容别名（渠道 mapping 到 Flash、不进广场），
+	// 必须与 Flash 同价，否则客户改名即可套利。
 	"MiniMax-M3.1": 0.082192,
 	// gpt-5.6 旧名已于 2026-11-28 随「只留 6.x」下架：渠道映射、能力行、广场条目均已清掉，
 	// 这里也不再保留别名，避免旧名重新带上倍率无声复活。
@@ -680,16 +682,17 @@ var defaultCompletionRatio = map[string]float64{
 	//   即：涨价 10 倍后仍远低于官方成本线，**涨价主要是修正此前偏低的口径**，
 	//   而不是追求与官方对齐。输入侧同样仍低于官方（¥0.2205 vs ¥4.20）。
 	//
-	// ⚠️ M3 与 M3.1 自 2026-12-11 起不再是同一个上游：
+	// ⚠️ M3 与 M3.1-Flash 自 2026-12-11 起是两个上游模型：
 	//   M3 仍转发历史上游 MiniMax-M3（≤512k 五折 ¥8.40/1M），保持 4.10959；
-	//   M3.1 改接上游 MiniMax-M3.1-Flash（官方输出 ¥4.00/1M 加 20% = ¥4.80），
-	//   即输入 ¥1.20 的 4.0 倍。两者输出倍率分开，客户改名不能套利。
-	"MiniMax-M3":     4.10959, // ¥0.9062 / 1M tokens
-	"MiniMax-M3.1":   4.0,     // ¥4.80 / 1M tokens（上游 M3.1-Flash，官方 ¥4.00 加 20%）
-	"gpt-4-gizmo-*":  2,
-	"gpt-4o-gizmo-*": 3,
-	"gpt-4-all":      2,
-	"gpt-image-1":    8,
+	//   M3.1-Flash 是上游真实模型（官方输出 ¥4.00/1M 加 20% = ¥4.80），
+	//   即输入 ¥1.20 的 4.0 倍。旧名 MiniMax-M3.1 映射到 Flash，必须同价。
+	"MiniMax-M3":         4.10959, // ¥0.9062 / 1M tokens
+	"MiniMax-M3.1-Flash": 4.0,     // ¥4.80 / 1M tokens（官方 ¥4.00 加 20%）
+	"MiniMax-M3.1":       4.0,     // 旧名兼容，与 Flash 同价
+	"gpt-4-gizmo-*":      2,
+	"gpt-4o-gizmo-*":     3,
+	"gpt-4-all":          2,
+	"gpt-image-1":        8,
 }
 
 // InitRatioSettings initializes all model related settings maps
