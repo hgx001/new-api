@@ -95,7 +95,10 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 
-	if complianceConfirmed && isAlipayTopUpEnabled() {
+	// 只有管理员没有显式配置 PayMethods 时才自动补上支付宝直连。
+	// 显式配置是充值页的唯一权威（本站已切到汇付）；服务器购买/VPN 订阅走
+	// /api/server/pay/alipay，与这里无关，关掉充值页不会影响它们。
+	if complianceConfirmed && isAlipayTopUpEnabled() && len(payMethods) == 0 {
 		hasAlipay := false
 		for _, method := range payMethods {
 			if method["type"] == model.PaymentMethodAlipay {
