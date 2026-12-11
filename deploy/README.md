@@ -193,6 +193,15 @@ docker start new-api
 
 ## 通用约束
 
+- **发版必须锚定 `main` 的最新 HEAD，不要拿旧 SHA 重发（2026-12-11）**：部署是「按 SHA 构建 + 换容器」，
+  不是合并代码。用旧 SHA 发版，镜像里就没有之后修好的问题，但仓库里代码还在 ——
+  线上悄悄退回旧行为，没有任何报错。`new-api-custom:latest` 是可移动 tag，老机只
+  `docker load` 它，谁最后构建/导入就指向谁，两台机器之间尤其容易互相盖掉。
+  - 发版前先 `git fetch fork main && git log --oneline -1 fork/main`，用这个 SHA。
+  - 判据：`docker exec new-api md5sum /new-api` 两台必须一致，且与当前 `main` HEAD 构建出的版本一致；
+    发现某台二进制对不上，就按最新 HEAD 把两台一起重发，不要只补一台。
+  - 只是文档提交（不改变二进制行为）时，允许两台先停在上一版，下次发版随最新 HEAD 一起带上。
+
 - 本地与服务器 checkout 都必须干净；脚本部署的是 detached 精确 SHA，不是 unpinned `git pull`。
 - 两个脚本均支持 `DEPLOY_HOST` / `DEPLOY_PORT` / `DEPLOY_APP_DIR` 环境变量覆盖（同风格）。
 - 历史规范存档：`docs/superpowers/specs/2026-07-05-production-deployment-spec.md`（以本文件为准）。
