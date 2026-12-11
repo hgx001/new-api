@@ -7,20 +7,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// gpt-6 家族定价：全部按 OpenAI 官网 Standard 档（2026-11-28 实查），
-// ratio = 输入价($/1M) ÷ 2，output/input 官网统一 5 倍。
+// gpt-6 家族定价：在售档按 OpenAI 官网 Standard 档**打 8 折**（2026-12-11 实查
+// developers.openai.com/api/docs/pricing），ratio = 本站输入价($/1M) ÷ 2，
+// output/input 官网统一 5 倍。
+// 休眠键（无渠道无能力）本轮未改，仍是官网原价，恢复上架前要按同一口径归位。
 func TestDefaultModelRatioGpt6Family(t *testing.T) {
 	InitRatioSettings()
 
 	expect := map[string]float64{
-		"gpt-6":         1.0,   // 官网无单独条目，按 sol 档 $2/$10
-		"gpt-6.2-sol":   1.0,   // $2.00 / $10.00
-		"gpt-6.2-astra": 4.0,   // $8.00 / $40.00
-		"gpt-6-astra":   5.0,   // $10.00 / $50.00
-		"gpt-6.1-sol":   1.0,   // $2.00 / $10.00
-		"gpt-6.1-terra": 0.25,  // $0.50 / $2.50
-		"gpt-6-luna":    0.025, // $0.05 / $0.25
-		"gpt-6-sol":     1.0,   // sol 档统一 $2（官网无 gpt-6-sol 单独条目）
+		"gpt-6":         1.0,  // 官网无单独条目，按 sol 档 $2/$10（休眠键）
+		"gpt-6.2-sol":   0.8,  // 官网 $2.00/$10.00 × 0.8 → $1.60/$8.00
+		"gpt-6.2-astra": 4.0,  // 官网 $8/$40（休眠键）
+		"gpt-6-astra":   5.0,  // 官网 $10/$50（休眠键）
+		"gpt-6.1-sol":   0.8,  // 官网 $2.00/$10.00 × 0.8
+		"gpt-6.1-terra": 0.4,  // 官网 $1.00/$5.00 × 0.8
+		"gpt-6-luna":    0.04, // 官网 $0.10/$0.50 × 0.8
+		"gpt-6-sol":     1.0,  // sol 档统一 $2（休眠键）
 	}
 	for model, want := range expect {
 		got, ok, _ := GetModelRatio(model)
@@ -28,6 +30,16 @@ func TestDefaultModelRatioGpt6Family(t *testing.T) {
 		require.InDelta(t, want, got, 1e-12, "%s ratio must follow official pricing", model)
 		require.Equal(t, 5.0, GetCompletionRatio(model), "%s completion ratio must be 5x", model)
 	}
+
+	// 官网价 ×0.8 的落地守卫（¥/1M = ratio × 14.6）：
+	//   luna  官网 $0.10/$0.50 → 本站 ¥0.584 / ¥2.92
+	//   terra 官网 $1.00/$5.00  → 本站 ¥5.84 / ¥29.20
+	luna, _, _ := GetModelRatio("gpt-6-luna")
+	require.InDelta(t, 0.584, luna*14.6, 0.005, "gpt-6-luna 输入价（官网×0.8）")
+	require.InDelta(t, 2.92, luna*5.0*14.6, 0.005, "gpt-6-luna 输出价（官网×0.8）")
+	terra, _, _ := GetModelRatio("gpt-6.1-terra")
+	require.InDelta(t, 5.84, terra*14.6, 0.005, "gpt-6.1-terra 输入价（官网×0.8）")
+	require.InDelta(t, 29.20, terra*5.0*14.6, 0.005, "gpt-6.1-terra 输出价（官网×0.8）")
 
 	// 未定价的 gpt-6 不得登记：广场不上架，GetModelRatio 会回落到 37.5（$75/1M），
 	// 宁可没有价格也不能带一个错价格上架。
@@ -54,44 +66,46 @@ func TestDefaultModelRatioOpus55Removed(t *testing.T) {
 	require.NotContains(t, defaultCompletionRatio, "opus-5.5")
 }
 
-// MiniMax-M3.1-Flash 定价（2026-12-11 上架并改名）：上游真实模型名就是
+// MiniMax-M3.1-Flash 定价（2026-12-12 起按官网价×0.8）：上游真实模型名就是
 // MiniMax-M3.1-Flash，官方价 ¥1.00 输入 / ¥4.00 输出 / 缓存读取 ¥0.10（每 1M）。
-// 本平台统一加 20% 溢价：
+// 本站统一打 8 折：
 //
-//	输入 ¥1.20 → model_ratio = 1.20 ÷ 14.6 = 0.082192
-//	输出 ¥4.80 → completion_ratio = 4.80 ÷ 1.20 = 4.0
-//	缓存 ¥0.12 → cache_ratio = 0.12 ÷ 1.20 = 0.1
+//	输入 ¥0.80 → model_ratio = 0.80 ÷ 14.6 = 0.0547945205479452
+//	输出 ¥3.20 → completion_ratio = 3.20 ÷ 0.80 = 4.0
+//	缓存 ¥0.08 → cache_ratio = 0.08 ÷ 0.80 = 0.1
 //
 // ¥/1M = model_ratio × 14.6（QuotaPerUnit=500000、USDExchangeRate=7.3），
 // 与 service/text_quota.go、前端 features/pricing/lib/price.ts 三方一致。
 //
 // ⚠️ 旧名 MiniMax-M3.1 保留为兼容别名（渠道 mapping 到 Flash、不进广场），
 // 必须与 Flash **同价**：否则客户改个模型名就能按另一套价计费（套利）。
-// ⚠️ M3 是另一个上游模型（≤512k 五折 ¥2.10/¥8.40/缓存 ¥0.42），保持自己的价。
+// ⚠️ M3 是另一个上游模型（官网 Standard $0.30/$1.20/缓存 $0.06），同样打 8 折。
 func TestDefaultModelRatioMiniMaxM31FlashPrices(t *testing.T) {
 	InitRatioSettings()
 
 	for _, name := range []string{"MiniMax-M3.1-Flash", "MiniMax-M3.1"} {
 		ratio, ok, _ := GetModelRatio(name)
 		require.True(t, ok, "%s must have an explicit input price", name)
-		require.InDelta(t, 0.082192, ratio, 1e-6, "%s input must be ¥1.20/1M", name)
-		require.InDelta(t, 4.0, GetCompletionRatio(name), 1e-9, "%s output must be ¥4.80/1M", name)
+		require.InDelta(t, 0.0547945205479452, ratio, 1e-12, "%s input must be ¥0.80/1M", name)
+		require.InDelta(t, 4.0, GetCompletionRatio(name), 1e-9, "%s output must be ¥3.20/1M", name)
 		cacheRatio, ok := GetCacheRatio(name)
 		require.True(t, ok, "%s must have an explicit cache price", name)
-		require.InDelta(t, 0.1, cacheRatio, 1e-9, "%s cache must be ¥0.12/1M", name)
+		require.InDelta(t, 0.1, cacheRatio, 1e-9, "%s cache must be ¥0.08/1M", name)
 	}
 
-	// 三个价格都必须落在溢价后的目标值上（¥/1M = ratio × 14.6）
+	// 三个价格都必须落在官网价×0.8 的目标值上（¥/1M = ratio × 14.6）
 	ratio, _, _ := GetModelRatio("MiniMax-M3.1-Flash")
-	require.InDelta(t, 1.20, ratio*14.6, 0.005, "input price per 1M")
-	require.InDelta(t, 4.80, ratio*4.0*14.6, 0.005, "output price per 1M")
-	require.InDelta(t, 0.12, ratio*0.1*14.6, 0.005, "cache price per 1M")
+	require.InDelta(t, 0.80, ratio*14.6, 0.005, "input price per 1M")
+	require.InDelta(t, 3.20, ratio*4.0*14.6, 0.005, "output price per 1M")
+	require.InDelta(t, 0.08, ratio*0.1*14.6, 0.005, "cache price per 1M")
 
-	// M3 保持自己的价，不能跟着改
+	// M3 走官网 Standard 档 $0.30/$1.20/缓存 $0.06，×0.8 后与 M3.1-Flash 不同价
 	m3, ok, _ := GetModelRatio("MiniMax-M3")
-	require.True(t, ok, "MiniMax-M3 must keep its own price")
-	require.InDelta(t, 0.015103, m3, 1e-9)
-	require.InDelta(t, 4.10959, GetCompletionRatio("MiniMax-M3"), 1e-9)
+	require.True(t, ok, "MiniMax-M3 must have an explicit price")
+	require.InDelta(t, 0.12, m3, 1e-12)
+	require.InDelta(t, 4.0, GetCompletionRatio("MiniMax-M3"), 1e-9)
+	require.InDelta(t, 1.752, m3*14.6, 0.005, "MiniMax-M3 input price per 1M")
+	require.InDelta(t, 7.008, m3*4.0*14.6, 0.005, "MiniMax-M3 output price per 1M")
 }
 
 // wan3.0-video（标准版）按秒计费：480P 基准 ¥0.27/秒，USD 计价（USD2RMB=7.3）。

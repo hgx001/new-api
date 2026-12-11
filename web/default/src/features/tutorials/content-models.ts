@@ -24,11 +24,11 @@ import type { TutorialSection } from './content'
 // ----------------------------------------------------------------------------
 
 const MODEL_OVERVIEW_ITEMS = [
-  'MiniMax-M3｜文本｜输入 ¥0.22 / 1M，输出 ¥0.91 / 1M',
-  'MiniMax-M3.1-Flash｜文本｜输入 ¥1.20 / 1M，输出 ¥4.80 / 1M，支持 reasoning_effort 思考深度调节（默认 medium）',
-  'gpt-6-luna｜文本｜输入 ¥0.94 / 1M，输出 ¥7.50 / 1M',
-  'gpt-6-sol｜文本｜输入 ¥18.75 / 1M，输出 ¥150.00 / 1M',
-  'gpt-6.1-sol｜文本｜输入 ¥18.75 / 1M，输出 ¥150.00 / 1M（与 gpt-6-sol 同价）',
+  'MiniMax-M3｜文本｜输入 ¥1.75 / 1M，输出 ¥7.01 / 1M',
+  'MiniMax-M3.1-Flash｜文本｜输入 ¥0.80 / 1M，输出 ¥3.20 / 1M，支持 reasoning_effort 思考深度调节（默认 medium）',
+  'gpt-6-luna｜文本｜输入 ¥0.58 / 1M，输出 ¥2.92 / 1M',
+  'gpt-6-sol｜文本｜输入 ¥14.60 / 1M，输出 ¥73.00 / 1M',
+  'gpt-6.1-sol｜文本｜输入 ¥11.68 / 1M，输出 ¥58.40 / 1M',
   'gpt-image-2.5-官方｜图片｜¥0.15 / 张',
   'wan3.0-video｜视频（按秒）｜480P / 720P / 1080P 同价 ¥0.23/秒，时长 2–30 秒，参考视频按时长并入（生成秒数+参考视频秒数）',
   'wan3.0-video-prime｜视频（按秒）｜720P ¥0.25/s、1080P ¥0.30/s，时长 2–30 秒，参考视频按时长并入',
@@ -48,7 +48,7 @@ const MODEL_OVERVIEW_ITEMS = [
 const COMPAT_MODEL_ITEMS = [
   'gpt-5.6-luna：等价 gpt-6-luna，同价（老 Key 无需改代码）',
   'gpt-5.6-sol：等价 gpt-6-sol，同价',
-  'MiniMax-M2.7：输入价与 MiniMax-M3 相同，输出价较低（¥0.09 / 1M）；2026-10-31 起 MiniMax-M3 / M3.1 输出价已上调 10 倍，两者不再同价',
+  'MiniMax-M2.7：与 MiniMax-M3 同价（输入 ¥1.75 / 1M，输出 ¥7.01 / 1M），两者同为官网价打 8 折',
   'wan3.0-720p-官网：wan3.0-720p-特惠 的旧名（2026-10-30 改名），同价同链路，仅为老代码兼容而保留',
   'minimax_h3_v2 / minimax_h3-文生 / minimax_h3-图生：2026-11-08 起全部退役下架，模型广场与 /v1/models 都不再展示，仅保留隐藏路由供在途任务查询；新接入请改用 minimax_h3_omni（已完整覆盖文生 / 图生 / 首尾帧能力，三种模式的正确调用方式见该模型小节）',
 ]
@@ -219,7 +219,7 @@ export function getModelGuideSections(platformUrl: string): TutorialSection[] {
           type: 'paragraph',
           children: [
             '计费示例：gpt-6-luna 输入 5,000 token + 输出 800 token ≈ ',
-            { type: 'code', value: '¥0.011' },
+            { type: 'code', value: '¥0.0053' },
             '。',
           ],
         },

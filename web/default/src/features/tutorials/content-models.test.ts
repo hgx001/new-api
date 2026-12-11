@@ -826,12 +826,11 @@ describe('tutorials model guide content', () => {
     )
   })
 
-  // 回归守卫：MiniMax-M3 / M3.1 的输出价 2026-10-31 上调 10 倍
-  // （¥0.09/1M → ¥0.91/1M）。
+  // 回归守卫：MiniMax-M3 / M3.1-Flash 的文档价格必须与后端倍率一致。
   //
-  // 为什么要钉死：这条文案**曾经写错过 66 倍**（写 ¥0.09，真实是 ¥0.91）。
+  // 为什么要钉死：这类文案**曾经写错过 66 倍**（写 ¥0.09，真实是 ¥0.91），
   // 客户看到的清单和真实扣费对不上，是最容易引发投诉和信任问题的一类 bug。
-  // 所以这里从倍率**反推**应有价格，而不是硬编码 ¥0.91 ——
+  // 所以这里从倍率**反推**应有价格，而不是硬编码数字 ——
   // 以后谁改了 setting/ratio_setting 里的倍率却忘了改文案，本用例立刻失败。
   //
   // 换算口径必须与后端 service/text_quota.go 和前端 features/pricing/lib/price.ts
@@ -842,55 +841,49 @@ describe('tutorials model guide content', () => {
   //   → 输入价 = model_ratio × 14.6
   //   → 输出价 = model_ratio × completion_ratio × 14.6
   //   注意输出侧**还要再乘一次 model_ratio**，这是最容易漏掉的一步。
+  //
+  // 2026-12-12 起统一口径：**文本模型售价 = 官网价 × 0.8**
+  //   MiniMax-M3（官网 Standard $0.30/$1.20）→ 本站 ¥1.752 / ¥7.008
   const QUOTA_PER_UNIT = 500 * 1000
   const USD_EXCHANGE_RATE = 7.3
   const yuanPerMillion = (ratio: number) =>
     (ratio * 1_000_000 * USD_EXCHANGE_RATE) / QUOTA_PER_UNIT
 
   test('MiniMax-M3 / M3.1-Flash 文档价格与后端倍率一致', () => {
-    // M3：历史上游模型，保持 2026-10-31 的价（¥0.22 / ¥0.91）
-    const MODEL_RATIO = 0.015103
-    const COMPLETION_RATIO = 4.10959
-    // 调价前的输出倍率，用于验证「正好 10 倍」
-    const COMPLETION_RATIO_OLD = 0.410959
+    // M3：官网 Standard 档 $0.30/$1.20/缓存 $0.06，站内打 8 折
+    const MODEL_RATIO = 0.12
+    const COMPLETION_RATIO = 4.0
 
     const input = yuanPerMillion(MODEL_RATIO)
     const output = yuanPerMillion(MODEL_RATIO * COMPLETION_RATIO)
-    const outputOld = yuanPerMillion(MODEL_RATIO * COMPLETION_RATIO_OLD)
 
-    // 倍率本身要符合「输出价在原价基础上涨 10 倍」
-    assert.equal(
-      Math.round((output / outputOld) * 100) / 100,
-      10,
-      `输出价应为原价的 10 倍（原 ¥${outputOld.toFixed(4)} → 现 ¥${output.toFixed(4)}）`
-    )
     assert.equal(
       Math.round(input * 100) / 100,
-      0.22,
-      `输入价应为 ¥0.22 / 1M，实际算出 ¥${input}`
+      1.75,
+      `输入价应为 ¥1.75 / 1M，实际算出 ¥${input}`
     )
     assert.equal(
       Math.round(output * 100) / 100,
-      0.91,
-      `输出价应为 ¥0.91 / 1M，实际算出 ¥${output}`
+      7.01,
+      `输出价应为 ¥7.01 / 1M，实际算出 ¥${output}`
     )
 
     // M3.1-Flash（2026-12-11 上架并改名，上游真实模型名）：
-    // 官方 ¥1.00 / ¥4.00 / 缓存 ¥0.10，本平台 +20% → ¥1.20 / ¥4.80 / ¥0.12
-    const M31_MODEL_RATIO = 0.082192
+    // 官方 ¥1.00 / ¥4.00 / 缓存 ¥0.10，站内打 8 折 → ¥0.80 / ¥3.20 / ¥0.08
+    const M31_MODEL_RATIO = 0.0547945205479452
     const M31_COMPLETION_RATIO = 4.0
     const m31Input = yuanPerMillion(M31_MODEL_RATIO)
     const m31Output = yuanPerMillion(M31_MODEL_RATIO * M31_COMPLETION_RATIO)
 
     assert.equal(
       Math.round(m31Input * 100) / 100,
-      1.2,
-      `M3.1-Flash 输入价应为 ¥1.20 / 1M，实际算出 ¥${m31Input}`
+      0.8,
+      `M3.1-Flash 输入价应为 ¥0.80 / 1M，实际算出 ¥${m31Input}`
     )
     assert.equal(
       Math.round(m31Output * 100) / 100,
-      4.8,
-      `M3.1-Flash 输出价应为 ¥4.80 / 1M，实际算出 ¥${m31Output}`
+      3.2,
+      `M3.1-Flash 输出价应为 ¥3.20 / 1M，实际算出 ¥${m31Output}`
     )
 
     // MiniMax 系列只有「可用模型总览」里的清单条目，没有独立小节，
@@ -923,9 +916,9 @@ describe('tutorials model guide content', () => {
     )
   })
 
-  // M2.7 与 M3 / M3.1 **不再同价**（2026-10-31 只上调了 M3 / M3.1 的输出价），
-  // 兼容清单里的「与 MiniMax-M3 同价」必须同步改掉，否则又是一条错误指引。
-  test('MiniMax-M2.7 不再声称与 M3 同价', () => {
+  // M2.7 与 M3 / M3.1-Flash 的价来自不同上游档位，兼容清单必须写清**哪个跟谁同价**，
+  // 不能含糊（此前一条文案写错过 66 倍，另一条写成了不同价）。
+  test('MiniMax-M2.7 的兼容说明与 M3 同价', () => {
     const overviewSection = sections.find(
       (section) => section.id === 'models-overview'
     )
@@ -934,8 +927,8 @@ describe('tutorials model guide content', () => {
     assert.equal(text.includes('MiniMax-M2.7'), true, '兼容清单里要保留 M2.7')
     assert.equal(
       text.includes('MiniMax-M2.7：与 MiniMax-M3 同价'),
-      false,
-      'M2.7 的输出价未随 M3 上调，不能再写「与 MiniMax-M3 同价」'
+      true,
+      'M2.7 与 M3 同为官网价×0.8，兼容清单必须写「与 MiniMax-M3 同价」'
     )
   })
 

@@ -107,33 +107,42 @@ var defaultModelRatio = map[string]float64{
 	"gpt-5-mini-2025-08-07":                   0.125,
 	"gpt-5-nano":                              0.025,
 	"gpt-5-nano-2025-08-07":                   0.025,
-	// GPT-6 家族：全部按 OpenAI 官网 Standard 档定价（2026-11-28 实查
-	// developers.openai.com/api/docs/pricing），换算 ratio = 输入价($/1M) ÷ 2。
-	//   gpt-6-astra    $10.00 in / $50.00 out → 5.00
-	//   gpt-6.1-sol     $2.00 in / $10.00 out → 1.00
-	//   gpt-6.1-terra   $0.50 in /  $2.50 out → 0.25
-	//   gpt-6-luna      $0.05 in /  $0.25 out → 0.025
-	//   gpt-6-sol   官网无单独条目，sol 档统一按 $2 → 1.00
+	// GPT-6 家族：在售档按 OpenAI 官网 Standard 档**打 8 折**（2026-12-11 官网实查
+	// developers.openai.com/api/docs/pricing），换算 ratio = 本站输入价($/1M) ÷ 2。
+	//   官网 in/out → 本站（×0.8）→ ratio
+	//   gpt-6-astra    $10.00/$50.00 → （休眠键，本轮未动）
+	//   gpt-6.1-sol     $2.00/$10.00 → $1.60/$8.00  → 0.80
+	//   gpt-6.1-terra   $1.00/$5.00  → $0.80/$4.00  → 0.40
+	//   gpt-6-luna      $0.10/$0.50  → $0.08/$0.40  → 0.04
+	//   gpt-6.2-sol     $2.00/$10.00 → $1.60/$8.00  → 0.80
+	//   gpt-6-sol   官网无单独条目，sol 档统一按 $2（休眠键，本轮未动）
 	// ⚠️ 必须显式登记：GetModelRatio 精确查表，未登记的名字会回落到 37.5
 	// （那等于 $75/1M，不是“便宜”，是灾难）。
-	"gpt-6":         1.0, // 官网无单独条目 → sol 档 $2/$10
-	"gpt-6.2-sol":   1.0, // $2/$10（2026-11-28 官网实查）
-	"gpt-6.2-astra": 4.0, // $8/$40
-	"gpt-6-astra":   5.0,
-	"gpt-6-luna":    0.025,
-	"gpt-6-sol":     1.0,
-	"gpt-6.1-sol":   1.0,
-	"gpt-6.1-terra": 0.25,
-	// MiniMax-M3（历史上游模型，≤512k 输入 tokens 永久五折）：输入 ¥0.2205/1M。
-	// 换算：model_ratio = 1e6 × ¥0.2205 ÷ (500000 × 7.3) = 0.015103
-	// ⚠️ 官方 MiniMax-M3 输入价 ¥2.10/1M（五折档），本平台仍远低于官方成本线。
-	"MiniMax-M3": 0.015103,
-	// MiniMax-M3.1-Flash（2026-12-11 改名：上游真实模型名，原对外名 MiniMax-M3.1）：
-	// 输入 ¥1.20/1M = 官方 ¥1.00 加 20% 溢价。换算：1.20 ÷ 14.6 = 0.082192。
-	"MiniMax-M3.1-Flash": 0.082192,
+	// ⚠️ 2026-12-11 官网 luna/terra 已翻倍（$0.05→$0.10、$0.50→$1.00），
+	// 本站此前还挂旧价，现按官网价×0.8 同步。
+	// ⚠️ 无渠道无能力的休眠键（gpt-6 / gpt-6-sol / gpt-6-astra / gpt-6.2-astra）
+	// 本轮不动，仍是官网原价；恢复上架前要按同一口径归位。
+	"gpt-6":         1.0, // 官网无单独条目 → sol 档 $2/$10（休眠键）
+	"gpt-6.2-sol":   0.8, // 官网 $2.00/$10.00 × 0.8 → $1.60/$8.00
+	"gpt-6.2-astra": 4.0, // 官网 $8/$40（休眠键）
+	"gpt-6-astra":   5.0, // 官网 $10/$50（休眠键）
+	"gpt-6-luna":    0.04,
+	"gpt-6-sol":     1.0, // 休眠键
+	"gpt-6.1-sol":   0.8,
+	"gpt-6.1-terra": 0.4,
+	// MiniMax 文本模型：按 MiniMax 官网价**打 8 折**（2026-12-11 实查）。
+	//   MiniMax-M2.7 / MiniMax-M3：官网 Standard 档 $0.30/$1.20/缓存 $0.06
+	//     → 本站 $0.24/$0.96 → 输入 ¥1.752/1M、输出 ¥7.008/1M
+	//     换算：model_ratio = 1.752 ÷ 14.6 = 0.12
+	//   ⚠️ 此前 ratio 误写 0.015103（少一位小数），实际按官网价的 1/10 售卖；
+	//     2026-12-11 修正为官网价×0.8（仍低于官网价）。
+	//   MiniMax-M3.1-Flash：官网 ¥1.00/¥4.00/缓存 ¥0.10 → 本站 ×0.8
+	//     = ¥0.80/¥3.20/缓存 ¥0.08 → model_ratio = 0.80 ÷ 14.6 = 0.0547945205479452
+	"MiniMax-M3":         0.12,
+	"MiniMax-M3.1-Flash": 0.0547945205479452,
 	// 旧名 MiniMax-M3.1 保留为兼容别名（渠道 mapping 到 Flash、不进广场），
 	// 必须与 Flash 同价，否则客户改名即可套利。
-	"MiniMax-M3.1": 0.082192,
+	"MiniMax-M3.1": 0.0547945205479452,
 	// gpt-5.6 旧名已于 2026-11-28 随「只留 6.x」下架：渠道映射、能力行、广场条目均已清掉，
 	// 这里也不再保留别名，避免旧名重新带上倍率无声复活。
 	"gpt-3.5-turbo":                             0.25,
@@ -667,28 +676,23 @@ var modelRatioMap = types.NewRWMap[string, float64]()
 var completionRatioMap = types.NewRWMap[string, float64]()
 
 var defaultCompletionRatio = map[string]float64{
-	// MiniMax-M3 / M3.1 输出价：¥0.9062 / 1M tokens。
+	// MiniMax-M2.7 / MiniMax-M3 输出价：官网 Standard 档 $1.20/1M → 本站 ×0.8
+	// = $0.96/1M = ¥7.008/1M（正好是输入 ¥1.752 的 4.0 倍）。
 	//
 	// 换算（与 service/text_quota.go、前端 features/pricing/lib/price.ts 三方一致）：
 	//   ¥ / 1M tokens = model_ratio × completion_ratio × 1e6 ÷ QuotaPerUnit × USDExchangeRate
 	//                = model_ratio × completion_ratio × 14.6
-	//   旧 0.410959 → ¥0.0906/1M ；新 4.10959 → ¥0.9062/1M（正好 10 倍）
 	//
-	// 2026-10-31 老板定：输出价在原价基础上涨 10 倍。
-	//
-	// ⚠️ 官方价对照（platform.minimax.cn/docs/pricing/overview，2026-10-31 实测）：
-	//   MiniMax-M3（≤512k 输入 tokens、标准服务）官方输出 ¥21.00/1M，
-	//   本平台 ¥0.9062/1M 仍**远低于**官方价（官方是本平台的 23 倍）。
-	//   即：涨价 10 倍后仍远低于官方成本线，**涨价主要是修正此前偏低的口径**，
-	//   而不是追求与官方对齐。输入侧同样仍低于官方（¥0.2205 vs ¥4.20）。
-	//
+	// ⚠️ 2026-12-11 修正：此前 M2.7 输出 ¥0.0906、M3 输出 ¥0.9062，且两者的
+	// model_ratio 少一位小数（0.015103，应为官网价口径的 0.12）→ 实际按官网价
+	// 的 1/10 售卖。现统一为官网价×0.8，两者**同价**。
 	// ⚠️ M3 与 M3.1-Flash 自 2026-12-11 起是两个上游模型：
-	//   M3 仍转发历史上游 MiniMax-M3（≤512k 五折 ¥8.40/1M），保持 4.10959；
-	//   M3.1-Flash 是上游真实模型（官方输出 ¥4.00/1M 加 20% = ¥4.80），
-	//   即输入 ¥1.20 的 4.0 倍。旧名 MiniMax-M3.1 映射到 Flash，必须同价。
-	"MiniMax-M3":         4.10959, // ¥0.9062 / 1M tokens
-	"MiniMax-M3.1-Flash": 4.0,     // ¥4.80 / 1M tokens（官方 ¥4.00 加 20%）
-	"MiniMax-M3.1":       4.0,     // 旧名兼容，与 Flash 同价
+	//   M3 → 历史上游 MiniMax-M3（官网 Standard $0.30/$1.20/缓存 $0.06）；
+	//   M3.1-Flash → 上游真实模型（官网 ¥1.00/¥4.00/缓存 ¥0.10）。
+	//   旧名 MiniMax-M3.1 映射到 Flash，必须同价。
+	"MiniMax-M3":         4.0, // ¥7.008 / 1M tokens（官网 $1.20 × 0.8）
+	"MiniMax-M3.1-Flash": 4.0, // ¥3.20 / 1M tokens（官网 ¥4.00 × 0.8）
+	"MiniMax-M3.1":       4.0, // 旧名兼容，与 Flash 同价
 	"gpt-4-gizmo-*":      2,
 	"gpt-4o-gizmo-*":     3,
 	"gpt-4-all":          2,
