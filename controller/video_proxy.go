@@ -17,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/relay/channel/task/manwu"
 	taskwan3 "github.com/QuantumNous/new-api/relay/channel/task/wan3"
+	taskyouzan "github.com/QuantumNous/new-api/relay/channel/task/youzanwan3"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting/system_setting"
 
@@ -158,6 +159,57 @@ func writeVideoProxyContent(w gin.ResponseWriter, resp *http.Response) error {
 	return err
 }
 
+// resolveHappyWanSignedURL 回查有赞任务详情，取**当次有效**的成片签名直链。
+//
+// 为什么必须现查：happywan / happywan-prime（2026-12-11 实测）的
+// /v1/videos/{id}/content 只认 archive_exp/archive_sig 签名，带渠道密钥的裸地址
+// 一律 401；签名有效期约 10 分钟，而任务在库里长期是 SUCCESS —— 存下来的那份
+// 客户隔一会儿再取就必然失败。每次 GET /v1/videos/{id} 都会刷新签名，所以这里
+// 每次取片都问一次，不缓存。
+func resolveHappyWanSignedURL(baseURL, key, upstreamTaskID, proxy string) (string, error) {
+	client, err := service.GetHttpClientWithProxy(proxy)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		strings.TrimRight(baseURL, "/")+"/v1/videos/"+url.PathEscape(upstreamTaskID), nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("Authorization", "Bearer "+key)
+	resp, err := client.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("upstream task query returned status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	var doc struct {
+		Status   string `json:"status"`
+		URL      string `json:"url"`
+		VideoURL string `json:"video_url"`
+	}
+	if err := common.Unmarshal(body, &doc); err != nil {
+		return "", err
+	}
+	signed := strings.TrimSpace(doc.VideoURL)
+	if signed == "" {
+		signed = strings.TrimSpace(doc.URL)
+	}
+	parsed, perr := url.Parse(signed)
+	if signed == "" || perr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return "", fmt.Errorf("upstream task %s has no usable signed content url (status=%s)", upstreamTaskID, doc.Status)
+	}
+	return signed, nil
+}
+
 func VideoProxy(c *gin.Context) {
 	taskID := c.Param("task_id")
 	if taskID == "" {
@@ -245,8 +297,25 @@ func VideoProxy(c *gin.Context) {
 		// 请求 GET /v1/videos/{id}/content（302 到 HTTPS 签名地址，
 		// 跨 host 重定向时 Go 会自动剥掉 Authorization，不会把密钥带给第三方 CDN）。
 		// 与 OpenAI/Sora 同形，直接复用该分支。
-		videoURL = fmt.Sprintf("%s/v1/videos/%s/content", baseURL, task.GetUpstreamTaskID())
-		req.Header.Set("Authorization", "Bearer "+channel.Key)
+		// ⚠️ happywan / happywan-prime 是同渠道里的例外：上游对它们的 /content
+		// 只认 archive_exp/archive_sig 签名（裸地址带渠道密钥实测 401），
+		// 且签名只有约 10 分钟有效。所以这两个模型每次取片都回查一次任务、
+		// 拿当次的新签名再回源；字节走本机转发，**不能** 302 给客户端 ——
+		// 那会把 api.youzan666.vip 暴露出去。
+		if channel.Type == constant.ChannelTypeYouzanWan3 &&
+			taskyouzan.IsHappyWanModel(task.Properties.UpstreamModelName) {
+			signed, serr := resolveHappyWanSignedURL(baseURL, channel.Key, task.GetUpstreamTaskID(), proxy)
+			if serr != nil {
+				logger.LogError(c.Request.Context(), fmt.Sprintf(
+					"Failed to resolve happywan signed url for task %s: %s", taskID, serr.Error()))
+				videoProxyError(c, http.StatusBadGateway, "server_error", "Failed to resolve result URL")
+				return
+			}
+			videoURL = signed
+		} else {
+			videoURL = fmt.Sprintf("%s/v1/videos/%s/content", baseURL, task.GetUpstreamTaskID())
+			req.Header.Set("Authorization", "Bearer "+channel.Key)
+		}
 	case constant.ChannelTypeWan3:
 		// wan3 的成片有两种来源：
 		//

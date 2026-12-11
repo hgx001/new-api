@@ -102,11 +102,13 @@ func (e upstreamError) text() string {
 // 完成态的成片地址在 metadata.url，失败原因在 error.message。
 type videoTaskResponse struct {
 	ID       string        `json:"id"`
+	Model    string        `json:"model"`
 	Status   string        `json:"status"`
 	Progress int           `json:"progress"`
 	Error    upstreamError `json:"error"`
 	Message  string        `json:"message"`
 	URL      string        `json:"url"`
+	VideoURL string        `json:"video_url"`
 	Metadata struct {
 		URL string `json:"url"`
 	} `json:"metadata"`
@@ -930,6 +932,16 @@ func isHappyWanModel(model string) bool {
 	default:
 		return false
 	}
+}
+
+// IsHappyWanModel 把族判定导出给取片代理（controller/video_proxy.go）。
+//
+// 为什么代理要认这个族：2026-12-11 实测，happywan 两档的
+// /v1/videos/{id}/content **只认 archive_exp/archive_sig 签名**，
+// 带渠道密钥的裸地址一律 401；而签名地址只有约 10 分钟有效期。
+// 别的有赞模型（hk-wan3 等）裸地址 + Bearer 仍能 302 到 CDN，不能跟着改。
+func IsHappyWanModel(model string) bool {
+	return isHappyWanModel(model)
 }
 
 // isHappyWanPrimeModel 判断是不是 happywan-prime（prime 线路）。
@@ -3409,7 +3421,20 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 		// 客户的钱卡在预扣里（2026-11-15 生产实测 task 2997 卡死 15 分钟）。
 		result.Status = model.TaskStatusSuccess
 		result.Progress = taskcommon.ProgressComplete
-		result.Url = a.resolveResultURL(firstNonEmpty(response.Metadata.URL, response.URL))
+		rawURL := firstNonEmpty(response.Metadata.URL, response.URL, response.VideoURL)
+		// 3. happywan / happywan-prime（2026-12-11 实测）：completed 会带
+		//    url / video_url，但那是**带 archive_sig 的签名归档地址，只有约 10 分钟**，
+		//    且上游这个模型的 /content 裸地址 + 渠道密钥一律 401，只认签名。
+		//    所以这条地址不能落库、更不能透传给客户：
+		//      ① 客户拿到的是上游域名（api.youzan666.vip），暴露供应商；
+		//      ② 十分钟后客户再取片必然 401，而任务在库里长期是 SUCCESS。
+		//    这里留空 → 轮询层按「Success + 空 URL」落成站内代理地址，
+		//    取片时由 controller/video_proxy.go 回查上游拿**当次有效**的新签名。
+		if isHappyWanModel(response.Model) || strings.Contains(rawURL, "archive_sig=") {
+			result.Url = ""
+		} else {
+			result.Url = a.resolveResultURL(rawURL)
+		}
 	case "failed", "failure", "canceled", "cancelled", "error", "refunded":
 		// refunded 等终态必须收敛为失败，否则任务会落进 default 一直 IN_PROGRESS，
 		// 客户的钱卡在预扣里拿不回来。
