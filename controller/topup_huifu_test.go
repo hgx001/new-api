@@ -232,6 +232,55 @@ func TestHuifuCanonicalJSONRawMessageMatchesStringMap(t *testing.T) {
 	assert.Equal(t, `{"a":"1","b":"2"}`, huifuCanonicalJSON(map[string]string{"a": "1", "b": "2"}))
 }
 
+func TestHuifuParsePreOrderResponseReadsRespCodeInsideData(t *testing.T) {
+	// 真实响应形态（2026-12-11 实测）：顶层只有 data 与 sign，
+	// resp_code/resp_desc 在 data 里 —— 早期实现按顶层读，会把成功单判成失败。
+	key, _, publicKeyBase64 := huifuTestKeyPair(t)
+	data := map[string]string{
+		"resp_code":      "00000000",
+		"resp_desc":      "成功",
+		"jump_url":       "https://api.huifu.com/hostingh5/?jump_id=H2026&huifu_id=6666000263717032",
+		"pre_order_id":   "H202612111619360094761941",
+		"req_seq_id":     "USR1HUIFUTEST",
+		"huifu_id":       "6666000263717032",
+		"trans_amt":      "10.00",
+		"goods_desc":     "New API 账户充值 10",
+		"pre_order_type": "1",
+	}
+	sign, err := huifuSign(key, data)
+	require.NoError(t, err)
+
+	originalPublicKey := operation_setting.HuifuPublicKey
+	t.Cleanup(func() { operation_setting.HuifuPublicKey = originalPublicKey })
+	operation_setting.HuifuPublicKey = publicKeyBase64
+
+	parsed, err := huifuParsePreOrderResponse(huifuAPIResponse{
+		Data: json.RawMessage(huifuCanonicalJSON(data)),
+		Sign: sign,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "H202612111619360094761941", parsed.PreOrderID)
+	assert.True(t, strings.HasPrefix(parsed.JumpURL, "https://api.huifu.com/hostingh5/"), "收银台地址应取自 data.jump_url")
+
+	// 失败单：data.resp_code 非 00000000 → 必须报错而不是当成功
+	failed := map[string]string{"resp_code": "99010002", "resp_desc": "预下单请求流水重复", "jump_url": "https://api.huifu.com/x"}
+	failedSign, err := huifuSign(key, failed)
+	require.NoError(t, err)
+	_, err = huifuParsePreOrderResponse(huifuAPIResponse{
+		Data: json.RawMessage(huifuCanonicalJSON(failed)),
+		Sign: failedSign,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "99010002")
+
+	// 签名不对 → 必须报错（不能拿未验签的跳���地址去收钱）
+	_, err = huifuParsePreOrderResponse(huifuAPIResponse{
+		Data: json.RawMessage(huifuCanonicalJSON(data)),
+		Sign: "bm90LWEtc2ln",
+	})
+	require.Error(t, err)
+}
+
 func TestHuifuIsHuifuTopUpEnabledRequiresAllCredentials(t *testing.T) {
 	confirmPaymentComplianceForTest(t)
 	originalEnabled := operation_setting.HuifuEnabled

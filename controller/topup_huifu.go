@@ -68,12 +68,13 @@ type huifuAPIRequest struct {
 	Sign      string            `json:"sign"`
 }
 
-// huifuAPIResponse 是汇付 V2 响应体。Data 保留原始字节：验签时要用它的原始形态。
+// huifuAPIResponse 是汇付 V2 响应体。
+//
+// ⚠️ **顶层没有 resp_code/resp_desc**：它们在 data 里面
+// （实测响应顶层只有 data 与 sign 两个键）。Data 保留原始字节：验签时要用它的原始形态。
 type huifuAPIResponse struct {
-	RespCode string          `json:"resp_code"`
-	RespDesc string          `json:"resp_desc"`
-	Data     json.RawMessage `json:"data"`
-	Sign     string          `json:"sign"`
+	Data json.RawMessage `json:"data"`
+	Sign string          `json:"sign"`
 }
 
 // huifuPreOrderResult 是预下单成功后我们关心的字段。
@@ -318,24 +319,35 @@ func huifuPreOrder(data map[string]string) (*huifuPreOrderResult, error) {
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, fmt.Errorf("汇付下单响应解析失败: %w", err)
 	}
-	if parsed.RespCode != huifuRespCodeSuccess {
-		return nil, fmt.Errorf("汇付下单失败：%s %s", parsed.RespCode, parsed.RespDesc)
+	return huifuParsePreOrderResponse(parsed)
+}
+
+// huifuParsePreOrderResponse 校验并解析预下单响应。
+//
+// ⚠️ 汇付的响应**顶层只有 data 与 sign**，`resp_code`/`resp_desc` 在 data 里面；
+// 早期实现按顶层读 resp_code，会把成功订单判成失败。
+//
+// 同步返参按参数字典顺序排序后验签（官方规则；异步返参不排序）。
+func huifuParsePreOrderResponse(parsed huifuAPIResponse) (*huifuPreOrderResult, error) {
+	if len(parsed.Data) == 0 {
+		return nil, errors.New("汇付下单响应缺少 data")
 	}
-	if len(parsed.Data) > 0 {
-		var rawData map[string]json.RawMessage
-		if err := json.Unmarshal(parsed.Data, &rawData); err == nil {
-			publicKey, keyErr := parseHuifuPublicKey(operation_setting.HuifuPublicKey)
-			if keyErr != nil {
-				return nil, keyErr
-			}
-			verified, verifyErr := huifuVerify(publicKey, huifuCanonicalJSONRawMessage(rawData), parsed.Sign)
-			if verifyErr != nil || !verified {
-				return nil, fmt.Errorf("汇付下单响应验签失败: %v", verifyErr)
-			}
-		}
+	var rawData map[string]json.RawMessage
+	if err := json.Unmarshal(parsed.Data, &rawData); err != nil {
+		return nil, fmt.Errorf("汇付下单响应 data 解析失败: %w", err)
+	}
+	publicKey, err := parseHuifuPublicKey(operation_setting.HuifuPublicKey)
+	if err != nil {
+		return nil, err
+	}
+	verified, err := huifuVerify(publicKey, huifuCanonicalJSONRawMessage(rawData), parsed.Sign)
+	if err != nil || !verified {
+		return nil, fmt.Errorf("汇付下单响应验签失败: %v", err)
 	}
 
 	var preOrderData struct {
+		RespCode   string `json:"resp_code"`
+		RespDesc   string `json:"resp_desc"`
 		JumpURL    string `json:"jump_url"`
 		ReqSeqID   string `json:"req_seq_id"`
 		PreOrderID string `json:"pre_order_id"`
@@ -343,6 +355,9 @@ func huifuPreOrder(data map[string]string) (*huifuPreOrderResult, error) {
 	}
 	if err := json.Unmarshal(parsed.Data, &preOrderData); err != nil {
 		return nil, fmt.Errorf("汇付下单响应 data 解析失败: %w", err)
+	}
+	if preOrderData.RespCode != "" && preOrderData.RespCode != huifuRespCodeSuccess {
+		return nil, fmt.Errorf("汇付下单失败：%s %s", preOrderData.RespCode, preOrderData.RespDesc)
 	}
 	if strings.TrimSpace(preOrderData.JumpURL) == "" {
 		return nil, errors.New("汇付下单未返回收银台跳转地址")
