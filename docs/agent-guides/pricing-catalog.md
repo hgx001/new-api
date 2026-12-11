@@ -21,6 +21,57 @@
 - 2026-12-09 用户决定：ocgo 分组倍率 **0.1 → 1**（只去掉 0.1 倍折扣，**分组与权限保留**：abilities、渠道 35 的 group 列表、`UserUsableGroups` 都不动）；`deepseek-v4.1-flash-1017` 的 `ModelRatio` **0.136986301369863（¥2.00/百万）→ 0.15**（官网高峰档 $0.30/1M = ¥2.19/百万，输出 ¥8.76/百万，`CompletionRatio` 4.0 与缓存 0.05 不变）；`mimo-v2.6-flash` 维持 0.07（本来就是原价，未动）。两台各改一遍，备份表 `bak_20261209_ocgo_groupratio`（GroupRatio + ModelRatio）。
   ⚠️ **分组倍率不能删键，只能改值**：`middleware/auth.go` 用 `ratio_setting.ContainsGroupRatio(tokenGroup)` 校验 token 分组，键不在映射里就直接 403「分组 %s 已被弃用」——删 ocgo 键会让那 6 个 ocgo token（user 74 的探针/测试令牌）全部挂掉。要“去掉这个分组”得同时清 abilities 与渠道 group 列表，那是另一种授权。
 
+## 文本模型统一口径：售价 = 官网价 × 0.8（2026-12-12 用户决定）
+
+**规则**：所有**在售**文本模型的对外售价 = 该模型官网价 × 0.8（输入/输出/缓存同比打折，
+所以 `CompletionRatio` 不变，只改 `ModelRatio`；`CacheRatio` 是相对输入价的比值，也不变）。
+官网价按**上游官网**口径取（号池的 GPT 系看 OpenAI 官网、ocgo 的 DeepSeek 看 DeepSeek 官网高峰档、
+百炼模型看百炼按量价、MiniMax 看官网 Standard 档）。
+
+**官网价快照（2026-12-10~12 实查）与落地倍率**：
+
+| 模型 | 官网 in/out/缓存 | 本站价 ¥ in/out | ModelRatio | CompletionRatio |
+|---|---|---|---|---|
+| gpt-6-luna | $0.10/$0.50/$0.01 | 0.584 / 2.920 | 0.04 | 5 |
+| gpt-6.1-sol | $2.00/$10.00/$0.10 | 11.680 / 58.400 | 0.8 | 5 |
+| gpt-6.1-terra | $1.00/$5.00/$0.05 | 5.840 / 29.200 | 0.4 | 5 |
+| gpt-6.2-sol | $2.00/$10.00/$0.10 | 11.680 / 58.400 | 0.8 | 5 |
+| deepseek-v4.1-flash-1017 | $0.30/$1.20/$0.006（DeepSeek 高峰） | 1.752 / 7.008 | 0.12 | 4 |
+| mimo-v2.6-flash | $0.14/$0.28/$0.003 | 0.818 / 1.635 | 0.056 | 2 |
+| MiniMax-M2.7 / MiniMax-M3 | $0.30/$1.20/$0.06 | 1.752 / 7.008 | 0.12 | 4 |
+| MiniMax-M3.1 / M3.1-Flash | ¥1.00/¥4.00/¥0.10 | 0.800 / 3.200 | 0.0547945205479452 | 4 |
+| qwen4-max | ¥10/¥30/¥0.5 | 8.0 / 24.0 | 0.547945205479452 | 3 |
+| qwen3.8-max | ¥12/¥36/¥1.5 | 9.6 / 28.8 | 0.6575342465753425 | 3 |
+| qwen3.8-flash | ¥0.8/¥2.7/¥0.1 | 0.64 / 2.16 | 0.0438356164383562 | 3.375 |
+| qwen3.7-max | ¥12/¥36/¥2.4 | 9.6 / 28.8 | 0.6575342465753425 | 3 |
+| glm-5.4 / 5.3 / 5.2 | ¥8/¥28/¥2 | 6.4 / 22.4 | 0.4383561643835616 | 3.5 |
+| deepseek-v4.1-flash | ¥2/¥8/¥0.04 | 1.6 / 6.4 | 0.1095890410958904 | 4 |
+| deepseek-v4-pro-0813 | ¥9/¥27/¥0.9 | 7.2 / 21.6 | 0.4931506849315068 | 3 |
+| deepseek-v4-pro | ¥12/¥24/¥1 | 9.6 / 19.2 | 0.6575342465753425 | 2 |
+| deepseek-v4-flash-0731 | ¥3/¥9/¥0.3 | 2.4 / 7.2 | 0.1643835616438356 | 3 |
+| kimi-k3.1-pro | ¥13/¥68/¥1.3 | 10.4 / 54.4 | 0.7123287671232878 | 5.23076923076923 |
+
+- **本轮不改**：媒体模型（图片/视频/语音/ASR）；**休眠价键**（有 ratio 但无渠道无能力的，如
+  gpt-6 / gpt-6-sol / gpt-6-astra / gpt-6.2-astra、gpt-5.4/5.4-mini/5.5/5.6 系、MiniMax-M2/M2.1/M2.5 系、
+  kimi-k2.x 等）——恢复上架前要按同一口径重新归位。
+- **本轮不补缓存价键**：gpt-6 家族与 MiniMax-M2.7/M3 在生产 `options` 里**没有** `CacheRatio` 条目，
+  缺条目 = 缓存命中按输入价 100% 计（比官网贵 5~10 倍）。用户明确「这轮只改输入输出价」，
+  要补时按官网缓存/输入比（gpt-6-luna 0.1、sol/terra 0.05、MiniMax 0.2）。
+- **MiniMax-M2.7 / M3 的旧 ratio 是漏一位小数的错**：`0.015103`（应为 `0.12` 口径），实际按官网价 1/10 售卖，
+  2026-12-12 一并修正；M2.7 与 M3 官网同档，因此**两者同价**（旧文案「输出价较低/不再同价」已废）。
+- **卡片描述写的是售价、不是官网价**，且不出现渠道/上游字样（见上文「发布、改数据与模型可见性」）。
+- **真相源**：生产 `options.ModelRatio` / `options.CompletionRatio`（两台库各自一份，option 覆盖代码默认）；
+  仓库默认倍率只登记 gpt-6 家族与 MiniMax 家族（`setting/ratio_setting/model_ratio.go`），
+  百炼/ocgo 系的倍率**只存在生产库**。改价必须**两台各改一遍**。
+- **回滚**：两台各留 `bak_20261211_textmodel_options`（ModelRatio/CompletionRatio/CacheRatio 改前行）
+  与 `bak_20261211_textmodel_models`（卡片行）。
+- ⚠️ **options 的 JSON 结构坑（2026-12-11 踩到）**：`options.value` **本身就是** `{模型: 倍率}` 扁平对象，
+  **不是** `{ModelRatio: {...}}` 嵌套。写成 `jsonb_set(value::jsonb, '{ModelRatio}', ...)` 会让
+  `value::jsonb->'ModelRatio'` 得到 NULL → `NULL || 新的` 仍是 NULL → **整行倍率被写成 NULL**，
+  线上立刻回落 37.5（$75/1M）且内存 option 缓存要等下一轮 `SyncOptions`（60s）才恢复。
+  正确写法：`UPDATE options SET value = (value::jsonb || jsonb_build_object('模型', 倍率, ...))::text WHERE key='ModelRatio';`
+  改完立刻回读 `length(value)` 与几个键值，并等一轮同步后再看 `/api/pricing`。
+
 ## 阿里百炼 Token Plan 订阅通道（2026-12-10 上架）
 
 - 渠道 `Aliyun-TokenPlan`（type 17 阿里，base `https://token-plan.cn-beijing.maas.aliyuncs.com`）：**必须用套餐专属 `sk-sp-` key**（普通百炼 `sk-` key 打这个域名 401，反之亦然）。适配器拼 `/compatible-mode/v1/chat/completions`，正好是套餐专属地址。渠道 id 两台不同（老机 41 / api2 39），按名字/模型找，别写死 id。
