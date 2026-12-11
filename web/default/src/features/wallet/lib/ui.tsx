@@ -154,6 +154,15 @@ export function getPaymentIcon(
           />
         </span>
       )
+    case PAYMENT_TYPES.HUIFU:
+      // 汇付斗拱没有现成的品牌图标库，用一个中性收银台图标代替，
+      // 颜色取汇付品牌红，避免和支付宝/微信混淆。
+      return (
+        <Landmark
+          className={className}
+          style={{ color: PAYMENT_ICON_COLORS[PAYMENT_TYPES.HUIFU] }}
+        />
+      )
     default:
       return <CreditCard className={className} />
   }

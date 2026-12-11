@@ -36,6 +36,9 @@ export const PAYMENT_TYPES = {
   // 与上面的 'wxpay'（易支付网关的微信渠道）不是同一通道：
   // 这条走本站自己的商户号，下单返回 code_url 由前端渲染二维码。
   WECHAT_NATIVE: 'wechat',
+  // 汇付斗拱「统一收银台」（PC 收银台）直连。
+  // 下单返回斗拱收银台地址（jump_url），浏览器跳转后用户用微信/支付宝/云闪付付款。
+  HUIFU: 'huifu',
   STRIPE: 'stripe',
   CREEM: 'creem',
   WAFFO: 'waffo',
@@ -54,6 +57,7 @@ export const PAYMENT_ICON_COLORS = {
   [PAYMENT_TYPES.ALIPAY]: '#1677FF',
   [PAYMENT_TYPES.WECHAT]: '#07C160',
   [PAYMENT_TYPES.WECHAT_NATIVE]: '#07C160',
+  [PAYMENT_TYPES.HUIFU]: '#E4393C',
   [PAYMENT_TYPES.STRIPE]: '#635BFF',
   [PAYMENT_TYPES.CREEM]: '#6366F1',
   [PAYMENT_TYPES.WAFFO]: '#2563EB',

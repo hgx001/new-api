@@ -297,6 +297,14 @@ export type BillingSettings = {
   WechatPayPrivateKey: string
   WechatPayPlatformPublicKey: string
   WechatPayNotifyURL: string
+  HuifuEnabled: boolean
+  HuifuSysID: string
+  HuifuProductID: string
+  HuifuProjectID: string
+  HuifuPrivateKey: string
+  HuifuPublicKey: string
+  HuifuNotifyURL: string
+  HuifuReturnURL: string
   Price: number
   MinTopUp: number
   CustomCallbackAddress: string

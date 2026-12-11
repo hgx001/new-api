@@ -127,6 +127,21 @@ export function usePayment() {
                 return false
               }
               window.location.assign(checkoutUrl.href)
+            } else if (paymentType === PAYMENT_TYPES.HUIFU) {
+              // 汇付斗拱「统一收银台」：后端返回收银台跳转地址（jump_url），
+              // 浏览器直接跳转过去付款，额度只由异步通知入账。
+              const cashierUrl = new URL(url)
+              if (
+                cashierUrl.protocol !== 'https:' ||
+                !(
+                  cashierUrl.hostname === 'huifu.com' ||
+                  cashierUrl.hostname.endsWith('.huifu.com')
+                )
+              ) {
+                toast.error(i18next.t('Invalid payment redirect URL'))
+                return false
+              }
+              window.location.assign(cashierUrl.href)
             } else {
               submitPaymentForm(url, response.data)
             }

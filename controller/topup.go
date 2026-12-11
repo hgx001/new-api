@@ -186,6 +186,7 @@ func GetEpayClient() *epay.Client {
 // 再用两种互相不一致的舍入口径分别用于「下发给支付网关」与「回调校验」：
 //   - 下发：strconv.FormatFloat(money, 'f', 2, 64)  → 按 float64 的二进制精确值舍入
 //   - 校验：decimal.NewFromFloat(money).Round(2)     → 按最短十进制表示舍入（half-up）
+//
 // 当第三位小数正好是 5 时两者会差 0.01（Price=7.3 × 分组倍率 0.95 = 6.935 → 下发 6.93、
 // 校验按 6.94），回调会判定「金额不一致」→ 钱已扣、额度不加、订单永远 pending。
 // 实测 50000 组（金额 × 常用折扣）里有 11% 会触发该偏差。
@@ -265,7 +266,8 @@ func RequestEpay(c *gin.Context) {
 
 	if !operation_setting.ContainsPayMethod(req.PaymentMethod) &&
 		!(req.PaymentMethod == model.PaymentMethodAlipay && isAlipayTopUpEnabled()) &&
-		!(req.PaymentMethod == model.PaymentMethodWechat && isWechatPayTopUpEnabled()) {
+		!(req.PaymentMethod == model.PaymentMethodWechat && isWechatPayTopUpEnabled()) &&
+		!(req.PaymentMethod == model.PaymentMethodHuifu && isHuifuTopUpEnabled()) {
 		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "支付方式不存在"})
 		return
 	}
@@ -275,6 +277,10 @@ func RequestEpay(c *gin.Context) {
 	}
 	if req.PaymentMethod == model.PaymentMethodWechat && isWechatPayTopUpEnabled() {
 		RequestWechat(c, req.Amount, group)
+		return
+	}
+	if req.PaymentMethod == model.PaymentMethodHuifu && isHuifuTopUpEnabled() {
+		RequestHuifu(c, req.Amount, group)
 		return
 	}
 

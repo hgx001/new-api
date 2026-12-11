@@ -106,3 +106,39 @@ PC 网站收款只有 Native 一种形态（H5 要手机浏览器、JSAPI 要微
   查单（查单响应同样验签），查到 SUCCESS 走**同一个**入账函数，谁先到谁入账。
 - 已知边界：扫码后用户不付款的订单停在 pending 无超时关单（微信侧 Native 订单 2 小时自然失效，
   本站不做关单动作；长期可加定时关单，但要对齐「关单与到账并发」的竞态）。
+
+## 汇付斗拱「统一收银台」直连（2026-12-11 接入，替换充值页的支付宝直连）
+
+汇付是聚合收银台：一次接入，微信/支付宝/云闪付都在斗拱收银台里由用户自选。
+本站走的还是「跳转收银台 → 异步通知入账」这套结构，与支付宝直连同构。
+
+- **接口**：`POST https://api.huifu.com/v2/trade/hosting/payment/preorder`（H5/PC 预下单，
+  `pre_order_type=1`），返回 `data.jump_url` 即收银台地址。文档：
+  https://paas.huifu.com/open/doc/api/#/cpjs/api_cpjs_hosting
+- **配置项**（options，与支付宝/微信同属凭据型直连，走 legacy option key）：
+  `HuifuEnabled` / `HuifuSysID`（商户号）/ `HuifuProductID`（产品号）/ `HuifuProjectID`（收银台项目号）/
+  `HuifuPrivateKey`（商户私钥）/ `HuifuPublicKey`（汇付平台公钥）/ `HuifuNotifyURL` / `HuifuReturnURL`。
+  `isHuifuTopUpEnabled()` 要求合规已确认 + 上述凭据齐全；少一项就不向前端暴露支付方式。
+- **加签规则**（https://paas.huifu.com/open/doc/guide/#/api_v2jqyq）：只对 `body.data` 加签；
+  data 顶层参数名按 **ASCII 升序**（区分大小写）排序后序列化成**紧凑 JSON**；嵌套对象
+  （`hosting_data` 等）本身是 JSON 字符串，不参与内部排序；算法 **SHA256WithRSA（PKCS1v15）**，
+  私钥接受 base64(PKCS8)/base64(PKCS1)/PEM，公钥接受 base64(X509)/base64(PKCS1)/PEM。
+  协议细节由 `controller/topup_huifu_test.go` 钉死（排序、斜杠/中文不转义、验签、篡改必失败）。
+- ⚠️ **同步返参要排序后再验签，异步返参不排序**：异步通知必须用**收到的原始 data 文本**验签。
+  重新 map 化再序列化会因为空白/键序差异验签失败 —— 表现是「钱扣了、额度不加」。
+  回调解析在 `huifuExtractCallbackPayload`：JSON 报文取 `data` 的原始片段，表单报文取 `data` 字段值。
+- **回调**：`POST /api/user/huifu/notify`。只有 `resp_code=00000000` 且 `trans_stat=S` 才入账；
+  还要校验通知里的 `huifu_id` 与本站商户号一致、金额与订单金额（同一份 Round(2) 值）一致。
+  汇付在未收到成功应答时会**梯度重试**通知（可能持续数小时），所以入账必须幂等。
+- **入账**：`model.RechargeHuifu` 与 `RechargeAlipay` / `RechargeWechat` 同构 —— 行锁 +
+  `MarkTopUpPaidOnce` 条件更新 + 同事务加额度 + 同步额度缓存 + 记账日志；
+  重复回调只回幂等，不写假成功日志。
+- **前端拉起方式**：汇付是**整页跳转**（`window.location.assign(jump_url)`），不是易支付那种表单 POST。
+  跳转前校验必须是 https 且 host 属于 `*.huifu.com`；写成表单 POST 会把收银台页面 POST 坏。
+- **上线顺序**：凭据没配齐前**不要**把 `huifu` 写进 `PayMethods` —— 前台会展示一个点了就报
+  「支付方式不存在」的按钮。要切充值页的收款通道时，把 `PayMethods` 里的 `alipay` 换成 `huifu`
+  （两台库的 options 各自一份，要各改一遍）。
+- ⚠️ **别用连续小额真调做联调**：汇付风控会对 0.1 / 0.01 这类小额高频下单直接封号；
+  联调只做一次正常金额的真实付款。
+- 支付宝直连的代码**保留**（服务器购买、VPN 订阅两条业务线仍复用它的回调），
+  本轮只是把它从充值页的 `PayMethods` 里摘掉。

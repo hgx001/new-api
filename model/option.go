@@ -8,13 +8,13 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/QuantumNous/new-api/setting/cosdirect_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/performance_setting"
-	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/promptcompress_setting"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 	"github.com/QuantumNous/new-api/setting/system_setting"
-	"github.com/QuantumNous/new-api/setting/cosdirect_setting"
 	"github.com/QuantumNous/new-api/setting/tencentmps_setting"
 	"github.com/QuantumNous/new-api/setting/youzanwan3_setting"
 	"gorm.io/gorm"
@@ -100,6 +100,14 @@ func InitOptionMap() {
 	common.OptionMap["WechatPayPrivateKey"] = ""
 	common.OptionMap["WechatPayPlatformPublicKey"] = ""
 	common.OptionMap["WechatPayNotifyURL"] = ""
+	common.OptionMap["HuifuEnabled"] = strconv.FormatBool(operation_setting.HuifuEnabled)
+	common.OptionMap["HuifuSysID"] = ""
+	common.OptionMap["HuifuProductID"] = ""
+	common.OptionMap["HuifuProjectID"] = ""
+	common.OptionMap["HuifuPrivateKey"] = ""
+	common.OptionMap["HuifuPublicKey"] = ""
+	common.OptionMap["HuifuNotifyURL"] = ""
+	common.OptionMap["HuifuReturnURL"] = ""
 	common.OptionMap["Price"] = strconv.FormatFloat(operation_setting.Price, 'f', -1, 64)
 	common.OptionMap["USDExchangeRate"] = strconv.FormatFloat(operation_setting.USDExchangeRate, 'f', -1, 64)
 	common.OptionMap["MinTopUp"] = strconv.Itoa(operation_setting.MinTopUp)
@@ -391,6 +399,8 @@ func updateOptionMap(key string, value string) (err error) {
 			operation_setting.AlipayProduction = boolValue
 		case "WechatPayEnabled":
 			operation_setting.WechatPayEnabled = boolValue
+		case "HuifuEnabled":
+			operation_setting.HuifuEnabled = boolValue
 		case "DefaultUseAutoGroup":
 			setting.DefaultUseAutoGroup = boolValue
 		case "ExposeRatioEnabled":
@@ -453,6 +463,20 @@ func updateOptionMap(key string, value string) (err error) {
 		operation_setting.WechatPayPlatformPublicKey = value
 	case "WechatPayNotifyURL":
 		operation_setting.WechatPayNotifyURL = value
+	case "HuifuSysID":
+		operation_setting.HuifuSysID = value
+	case "HuifuProductID":
+		operation_setting.HuifuProductID = value
+	case "HuifuProjectID":
+		operation_setting.HuifuProjectID = value
+	case "HuifuPrivateKey":
+		operation_setting.HuifuPrivateKey = value
+	case "HuifuPublicKey":
+		operation_setting.HuifuPublicKey = value
+	case "HuifuNotifyURL":
+		operation_setting.HuifuNotifyURL = value
+	case "HuifuReturnURL":
+		operation_setting.HuifuReturnURL = value
 	case "Price":
 		operation_setting.Price, _ = strconv.ParseFloat(value, 64)
 	case "USDExchangeRate":

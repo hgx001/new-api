@@ -37,6 +37,10 @@ const (
 	// 故意不复用易支付那边的 "wxpay"：那一串是易支付网关的渠道标识，
 	// 两者走的是不同回调与不同入账函数，标识混用会让对账无法区分资金来源。
 	PaymentMethodWechat = "wechat"
+	// PaymentMethodHuifu 是汇付斗拱「统一收银台」（PC 收银台）直连。
+	// 故意不复用易支付那边的渠道标识：这条走本站自己的商户号，
+	// 下单返回 jump_url 跳转斗拱收银台，回调与入账函数都是汇付自己的。
+	PaymentMethodHuifu = "huifu"
 )
 
 const (
@@ -47,6 +51,7 @@ const (
 	PaymentProviderWaffoPancake = "waffo_pancake"
 	PaymentProviderAlipay       = "alipay"
 	PaymentProviderWechat       = "wechat"
+	PaymentProviderHuifu        = "huifu"
 	PaymentProviderBalance      = "balance"
 )
 
@@ -354,6 +359,86 @@ func RechargeWechat(outTradeNo string, paidCents int64, callerIp string) error {
 				logger.FormatQuota(quotaToAdd),
 				decimal.New(paidCents, -2).StringFixed(2)),
 			callerIp, PaymentMethodWechat, PaymentProviderWechat)
+	} else if alreadyPaid {
+		// 幂等：不写假成功日志、不加额度
+		return nil
+	}
+	return nil
+}
+
+// RechargeHuifu 完成一笔汇付斗拱「统一收银台」待支付订单，且只能成功一次。
+//
+// 入账口径与 RechargeAlipay / RechargeWechat 完全一致，三条铁律不能变：
+//  1. 行锁（clause.Locking{Strength:"UPDATE"}）把同一订单的并发回调串行化；
+//  2. 「pending → success」用条件更新 CAS 并看 RowsAffected，拿到转换权的那一个才加额度；
+//  3. 置成功与加额度在同一事务，失败整体回滚（不能出现订单 success 但额度没加）。
+//
+// 汇付的异步通知在未收到成功应答时会梯度重试（可能持续数小时），同一笔订单会被
+// 重复推送多次，所以幂等不是可选项。金额比对必须拿「入库时四舍五入到分的那一份」
+// 与通知里的 trans_amt 比，不能拿 float 原值或字符串格式化各算一次。
+func RechargeHuifu(referenceId string, totalAmount decimal.Decimal, callerIp string) error {
+	if referenceId == "" {
+		return errors.New("未提供汇付订单号")
+	}
+
+	var topUp TopUp
+	var quotaToAdd int
+	var alreadyPaid bool
+	err := DB.Transaction(func(tx *gorm.DB) error {
+		refCol := "`trade_no`"
+		if common.UsingMainDatabase(common.DatabaseTypePostgreSQL) {
+			refCol = `"trade_no"`
+		}
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where(refCol+" = ?", referenceId).First(&topUp).Error; err != nil {
+			return errors.New("汇付充值订单不存在")
+		}
+		if topUp.PaymentProvider != PaymentProviderHuifu {
+			return ErrPaymentMethodMismatch
+		}
+		if topUp.Status == common.TopUpStatusSuccess {
+			// 幂等：已入账，绝不重复加额度
+			alreadyPaid = true
+			return nil
+		}
+		if topUp.Status != common.TopUpStatusPending {
+			return errors.New("汇付充值订单状态错误")
+		}
+		expected := decimal.NewFromFloat(topUp.Money).Round(2)
+		if !expected.Equal(totalAmount.Round(2)) {
+			return fmt.Errorf("汇付订单金额不一致：expected=%s actual=%s", expected.StringFixed(2), totalAmount.StringFixed(2))
+		}
+		quotaToAdd = int(decimal.NewFromInt(topUp.Amount).Mul(decimal.NewFromFloat(common.QuotaPerUnit)).IntPart())
+		if quotaToAdd <= 0 {
+			return errors.New("无效的充值额度")
+		}
+		completed, err := MarkTopUpPaidOnce(tx, referenceId, PaymentProviderHuifu, nil)
+		if err != nil {
+			return err
+		}
+		if !completed {
+			// 已被并发回调抢先处理：幂等返回，不加额度
+			alreadyPaid = true
+			quotaToAdd = 0
+			return nil
+		}
+		return tx.Model(&User{}).Where("id = ?", topUp.UserId).
+			Update("quota", gorm.Expr("quota + ?", quotaToAdd)).Error
+	})
+	if err != nil {
+		return err
+	}
+	if quotaToAdd > 0 {
+		gopool.Go(func() {
+			if cacheErr := cacheIncrUserQuota(topUp.UserId, int64(quotaToAdd)); cacheErr != nil {
+				common.SysLog("failed to increase user quota cache: " + cacheErr.Error())
+			}
+		})
+		RecordTopupLog(topUp.UserId,
+			fmt.Sprintf("汇付斗拱收银台充值成功，充值额度: %v，支付金额：%s",
+				logger.FormatQuota(quotaToAdd),
+				totalAmount.Round(2).StringFixed(2)),
+			callerIp, PaymentMethodHuifu, PaymentProviderHuifu)
 	} else if alreadyPaid {
 		// 幂等：不写假成功日志、不加额度
 		return nil

@@ -300,6 +300,10 @@ func SetApiRouter(router *gin.Engine) {
 			// 微信支付（API v3）异步通知：微信只支持 POST，报文验签要拿**原始字节**，
 			// 所以同样要先过 anonymousRequestBodyLimit 再进 handler。
 			userRoute.POST("/wechat/notify", middleware.PaymentNotifyRateLimit(), anonymousRequestBodyLimit, controller.WechatPayNotify)
+			// 汇付斗拱「统一收银台」异步通知：唯一权威入账入口。
+			// 汇付在未收到成功应答时会梯度重试，入账必须幂等（见 model.RechargeHuifu）。
+			userRoute.POST("/huifu/notify", middleware.PaymentNotifyRateLimit(), anonymousRequestBodyLimit, controller.HuifuNotify)
+			userRoute.GET("/huifu/notify", middleware.PaymentNotifyRateLimit(), controller.HuifuNotify)
 			userRoute.GET("/alipay/return", controller.AlipayReturn)
 			userRoute.POST("/alipay/return", anonymousRequestBodyLimit, controller.AlipayReturn)
 			userRoute.POST("/vpn/epay/notify", middleware.PaymentNotifyRateLimit(), anonymousRequestBodyLimit, controller.VpnEpayNotify)

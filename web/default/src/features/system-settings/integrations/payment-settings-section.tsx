@@ -120,6 +120,14 @@ const paymentSchema = z.object({
   WechatPayPrivateKey: z.string(),
   WechatPayPlatformPublicKey: z.string(),
   WechatPayNotifyURL: z.string(),
+  HuifuEnabled: z.boolean(),
+  HuifuSysID: z.string(),
+  HuifuProductID: z.string(),
+  HuifuProjectID: z.string(),
+  HuifuPrivateKey: z.string(),
+  HuifuPublicKey: z.string(),
+  HuifuNotifyURL: z.string(),
+  HuifuReturnURL: z.string(),
   Price: z.coerce.number().min(0),
   MinTopUp: z.coerce.number().min(0),
   CustomCallbackAddress: z
@@ -454,6 +462,14 @@ export function PaymentSettingsSection({
       WechatPayPrivateKey: values.WechatPayPrivateKey.trim(),
       WechatPayPlatformPublicKey: values.WechatPayPlatformPublicKey.trim(),
       WechatPayNotifyURL: removeTrailingSlash(values.WechatPayNotifyURL.trim()),
+      HuifuEnabled: values.HuifuEnabled,
+      HuifuSysID: values.HuifuSysID.trim(),
+      HuifuProductID: values.HuifuProductID.trim(),
+      HuifuProjectID: values.HuifuProjectID.trim(),
+      HuifuPrivateKey: values.HuifuPrivateKey.trim(),
+      HuifuPublicKey: values.HuifuPublicKey.trim(),
+      HuifuNotifyURL: removeTrailingSlash(values.HuifuNotifyURL.trim()),
+      HuifuReturnURL: removeTrailingSlash(values.HuifuReturnURL.trim()),
       Price: values.Price,
       MinTopUp: values.MinTopUp,
       CustomCallbackAddress: removeTrailingSlash(values.CustomCallbackAddress),
@@ -517,6 +533,18 @@ export function PaymentSettingsSection({
         initialRef.current.WechatPayPlatformPublicKey.trim(),
       WechatPayNotifyURL: removeTrailingSlash(
         initialRef.current.WechatPayNotifyURL.trim()
+      ),
+      HuifuEnabled: initialRef.current.HuifuEnabled,
+      HuifuSysID: initialRef.current.HuifuSysID.trim(),
+      HuifuProductID: initialRef.current.HuifuProductID.trim(),
+      HuifuProjectID: initialRef.current.HuifuProjectID.trim(),
+      HuifuPrivateKey: initialRef.current.HuifuPrivateKey.trim(),
+      HuifuPublicKey: initialRef.current.HuifuPublicKey.trim(),
+      HuifuNotifyURL: removeTrailingSlash(
+        initialRef.current.HuifuNotifyURL.trim()
+      ),
+      HuifuReturnURL: removeTrailingSlash(
+        initialRef.current.HuifuReturnURL.trim()
       ),
       Price: initialRef.current.Price,
       MinTopUp: initialRef.current.MinTopUp,
@@ -629,6 +657,47 @@ export function PaymentSettingsSection({
         key: 'WechatPayNotifyURL',
         value: sanitized.WechatPayNotifyURL,
       })
+    }
+
+    // 汇付斗拱：密钥类字段与服务端返回的脱敏值同规则，只在真的填了新值时才提交。
+    if (sanitized.HuifuEnabled !== initial.HuifuEnabled) {
+      updates.push({ key: 'HuifuEnabled', value: sanitized.HuifuEnabled })
+    }
+    if (sanitized.HuifuSysID !== initial.HuifuSysID) {
+      updates.push({ key: 'HuifuSysID', value: sanitized.HuifuSysID })
+    }
+    if (sanitized.HuifuProductID !== initial.HuifuProductID) {
+      updates.push({
+        key: 'HuifuProductID',
+        value: sanitized.HuifuProductID,
+      })
+    }
+    if (sanitized.HuifuProjectID !== initial.HuifuProjectID) {
+      updates.push({
+        key: 'HuifuProjectID',
+        value: sanitized.HuifuProjectID,
+      })
+    }
+    if (
+      sanitized.HuifuPrivateKey &&
+      sanitized.HuifuPrivateKey !== initial.HuifuPrivateKey
+    ) {
+      updates.push({
+        key: 'HuifuPrivateKey',
+        value: sanitized.HuifuPrivateKey,
+      })
+    }
+    if (
+      sanitized.HuifuPublicKey &&
+      sanitized.HuifuPublicKey !== initial.HuifuPublicKey
+    ) {
+      updates.push({ key: 'HuifuPublicKey', value: sanitized.HuifuPublicKey })
+    }
+    if (sanitized.HuifuNotifyURL !== initial.HuifuNotifyURL) {
+      updates.push({ key: 'HuifuNotifyURL', value: sanitized.HuifuNotifyURL })
+    }
+    if (sanitized.HuifuReturnURL !== initial.HuifuReturnURL) {
+      updates.push({ key: 'HuifuReturnURL', value: sanitized.HuifuReturnURL })
     }
     // 密钥类字段只在用户真的填了新值时才提交：服务端返回的是脱敏值，
     // 原样回写会把脱敏串当成新密钥存库。
@@ -1022,6 +1091,7 @@ export function PaymentSettingsSection({
                 <TabsTrigger value='epay'>Epay</TabsTrigger>
                 <TabsTrigger value='alipay'>{t('Alipay Official')}</TabsTrigger>
                 <TabsTrigger value='wechatpay'>{t('WeChat Pay Official')}</TabsTrigger>
+                <TabsTrigger value='huifu'>{t('Huifu Official')}</TabsTrigger>
                 <TabsTrigger value='stripe'>{t('Stripe')}</TabsTrigger>
                 <TabsTrigger value='creem'>Creem</TabsTrigger>
                 <TabsTrigger value='waffo-pancake'>Waffo Pancake</TabsTrigger>
@@ -1738,6 +1808,178 @@ export function PaymentSettingsSection({
                     </FormItem>
                   )}
                 />
+              </div>
+            </TabsContent>
+
+            <TabsContent value='huifu' className={paymentTabContentClassName}>
+              <div className='space-y-4'>
+                <div>
+                  <h3 className='text-lg font-medium'>
+                    {t('Huifu Official Gateway')}
+                  </h3>
+                  <p className='text-muted-foreground text-sm'>
+                    {t(
+                      'Direct Huifu (DouGong) unified cashier for the web checkout; keep disabled until the merchant number, product ID, cashier project ID and both keys are verified.'
+                    )}
+                  </p>
+                </div>
+                <Alert>
+                  <ShieldAlert className='h-4 w-4' />
+                  <AlertTitle>{t('Huifu production safety reminder')}</AlertTitle>
+                  <AlertDescription>
+                    {t(
+                      'Only a signature-verified asynchronous notification can complete an order. The browser never credits quota, and the same notification may be retried many times.'
+                    )}
+                  </AlertDescription>
+                </Alert>
+                <FormField
+                  control={form.control}
+                  name='HuifuEnabled'
+                  render={({ field }) => (
+                    <FormItem className='flex items-center justify-between rounded-md border p-4'>
+                      <div>
+                        <FormLabel>{t('Enable official Huifu')}</FormLabel>
+                        <FormDescription>
+                          {t(
+                            'Adds a Huifu cashier method: the top-up page redirects to the DouGong cashier, where users pay with WeChat, Alipay or UnionPay.'
+                          )}
+                        </FormDescription>
+                      </div>
+                      <FormControl>
+                        <Switch
+                          checked={field.value}
+                          onCheckedChange={field.onChange}
+                        />
+                      </FormControl>
+                    </FormItem>
+                  )}
+                />
+                <div className='grid gap-6 md:grid-cols-2'>
+                  <FormField
+                    control={form.control}
+                    name='HuifuSysID'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Huifu Merchant No.')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t('The huifu_id issued when the merchant was onboarded.')}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='HuifuProductID'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Huifu Product ID')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'The product_id assigned by Huifu, for example YYZY.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='HuifuProjectID'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Huifu Cashier Project ID')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Create an H5/PC cashier project in the DouGong console and paste its project_id here.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='HuifuNotifyURL'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Huifu Notify URL')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Leave empty to use {base}/api/user/huifu/notify. This address must be reachable from the public internet.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='HuifuPrivateKey'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Huifu Merchant Private Key')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'RSA private key (base64 PKCS8) used to sign the order request.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='HuifuPublicKey'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Huifu Platform Public Key')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Huifu platform public key (base64 X509) used to verify the payment notification.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name='HuifuReturnURL'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Huifu Return URL')}</FormLabel>
+                        <FormControl>
+                          <Input autoComplete='off' {...field} />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Where the browser lands after the cashier closes. Leave empty to use the local payment history page.'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
               </div>
             </TabsContent>
 
