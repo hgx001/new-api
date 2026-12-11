@@ -131,17 +131,37 @@ PC 网站收款只有 Native 一种形态（H5 要手机浏览器、JSAPI 要微
   2026-12-11 首次真实付款就栽在这里：回调被当成「缺少 data 字段」丢弃，订单一直 pending。
 - **ACK 必须是动态的**：业务处理成功后回 `RECV_ORD_ID_<req_seq_id>`，不是固定 `success`；
   验签/金额/入账失败回 `fail`，让汇付继续重试。
+- **订单闸门与回调闸门是两件事**（2026-12-11 修）：`isHuifuTopUpEnabled()` 管「能否新下单」
+  （合规 + 开关 + 全部凭据）；回调只要求 `HuifuPublicKey` 存在（`isHuifuNotifyProcessable()`），
+  否则关掉汇付或重配私钥的那一刻，已付款订单的通知会被拒，只能人工补单。
+- **商户号必须严格匹配**（`huifuValidateNotifyMerchant`）：验签只证明报文来自汇付，
+  不证明是打给本站的钱。通知里 `huifu_id` 或 `sys_id` 必须有一个非空且等于 `HuifuSysID`，
+  缺失即拒；本站商户号未配置时也拒（属于配置错误，宁可让网关重试也不猜。
+- **下单失败的两种语义**：明确被拒（业务码非成功 / HTTP 4xx，`errHuifuRejected`）才把本地订单
+  置 failed；超时、5xx、响应解析失败都是「结果未知」，订单保持 pending 等查单或通知，
+  因为上游可能已受理。
+- **主动查单兜底**（`POST /api/user/huifu/query`）：本地订单仍 pending 时向
+  `v2/trade/hosting/payment/queryorderinfo` 查原交易（`org_req_date` + `org_req_seq_id`），
+  响应同样要排序验签；查到 `trans_stat=S` 就走 **同一个** `RechargeHuifu`（与异步通知谁先到谁入账）。
+  前端在跳转收银台前把 trade_no 存进 sessionStorage，回跳进钱包页时调一次。
+  查单失败/仍处理中一律回 `pending`，不能当付款证据。
 - **回调**：`POST /api/user/huifu/notify`。只有 `resp_code=00000000` 且 `trans_stat=S` 才入账；
   还要校验通知里的 `huifu_id` 与本站商户号一致、金额与订单金额（同一份 Round(2) 值）一致。
   汇付在未收到成功应答时会**梯度重试**通知（可能持续数小时），所以入账必须幂等。
 - **入账**：`model.RechargeHuifu` 与 `RechargeAlipay` / `RechargeWechat` 同构 —— 行锁 +
   `MarkTopUpPaidOnce` 条件更新 + 同事务加额度 + 同步额度缓存 + 记账日志；
   重复回调只回幂等，不写假成功日志。
+- **额度缓存必须同步写且不能造残缺 key**（`model.SyncUserQuotaCacheDelta`）：
+  事务提交后用 Lua 脚本「key 不存在就跳过，存在才 HINCRBY 并保留 TTL」。
+  旧实现「读 TTL → pipeline HINCRBY+EXPIRE」在 key 过期窗口会重建一个**只含 Quota** 的哈希
+  （Group/Status 读成零值），另用 gopool 异步写入失败时只记日志，用户会一直看到旧余额。
+  增量失败则直接删整份缓存，让读路径回源数据库。
 - **前端拉起方式**：汇付是**整页跳转**（`window.location.assign(jump_url)`），不是易支付那种表单 POST。
   跳转前校验必须是 https 且 host 属于 `*.huifu.com`；写成表单 POST 会把收银台页面 POST 坏。
 - **上线顺序**：凭据没配齐前**不要**把 `huifu` 写进 `PayMethods` —— 前台会展示一个点了就报
   「支付方式不存在」的按钮。要切充值页的收款通道时，把 `PayMethods` 里的 `alipay` 换成 `huifu`
   （两台库的 options 各自一份，要各改一遍）。
+  `GetTopUpInfo` 只在 `PayMethods` **为空**时才自动补支付宝直连：显式配置就是充值页唯一权威。
 - ⚠️ **别用连续小额真调做联调**：汇付风控会对 0.1 / 0.01 这类小额高频下单直接封号；
   联调只做一次正常金额的真实付款。
 - 支付宝直连的代码**保留**（服务器购买、VPN 订阅两条业务线仍复用它的回调），

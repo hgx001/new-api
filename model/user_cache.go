@@ -153,11 +153,34 @@ func cacheGetUserBase(userId int) (*UserBase, error) {
 }
 
 // Add atomic quota operations using hash fields
+// cacheIncrUserQuota 原子地把额度增量写进用户缓存。
+//
+// 缓存键不存在时什么都不做（不是错误）：读路径 GetUserCache 会回源数据库重建完整缓存。
+// 千万不要用裸 HINCRBY 造出一个只有 Quota 的残缺哈希 —— 那样 Group/Status/Setting
+// 都会读成零值。
 func cacheIncrUserQuota(userId int, delta int64) error {
 	if !common.RedisEnabled {
 		return nil
 	}
-	return common.RedisHIncrBy(getUserCacheKey(userId), "Quota", delta)
+	return common.RedisHIncrByIfExists(getUserCacheKey(userId), "Quota", delta)
+}
+
+// SyncUserQuotaCacheDelta 把已经**落库**的额度变更同步到 Redis 用户缓存。
+//
+// 入账/扣账路径必须在事务提交后调用它，且必须同步执行：以前用 gopool.Go
+// 异步写，写失败只记一条日志，用户会一直读到旧余额（回调和页面显示对不上）。
+// 增量写入失败时直接删掉整份缓存，让下一次读取回源数据库 —— 宁可少一次命中，
+// 也不能长期展示错误余额。
+func SyncUserQuotaCacheDelta(userId int, delta int64) {
+	if userId == 0 || delta == 0 || !common.RedisEnabled {
+		return
+	}
+	if err := cacheIncrUserQuota(userId, delta); err != nil {
+		common.SysLog("failed to sync user quota cache: " + err.Error())
+		if delErr := invalidateUserCache(userId); delErr != nil {
+			common.SysLog("failed to invalidate user cache after quota sync failure: " + delErr.Error())
+		}
+	}
 }
 
 func cacheDecrUserQuota(userId int, delta int64) error {

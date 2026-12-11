@@ -50,6 +50,10 @@ import (
 
 const (
 	huifuPreorderEndpoint = "https://api.huifu.com/v2/trade/hosting/payment/preorder"
+	// huifuQueryOrderEndpoint 是统一收银台交易查询（异步通知丢失时的兜底）。
+	// 参数见 v2_trade_hosting_payment_queryorderinfo：org_req_date + org_req_seq_id
+	// 定位原交易，响应同样是「data + sign」且同步返参要排序后验签。
+	huifuQueryOrderEndpoint = "https://api.huifu.com/v2/trade/hosting/payment/queryorderinfo"
 	// huifuRespCodeSuccess 是汇付的「处理成功」业务返回码。
 	huifuRespCodeSuccess = "00000000"
 	// huifuTransStatSuccess 是异步通知里的交易成功状态。
@@ -58,7 +62,20 @@ const (
 	huifuPreOrderTypePC = "1"
 )
 
-// huifuNotifyAck 是异步通知的成功应答体。
+// errHuifuRejected 表示汇付**明确拒绝**了这笔下单（业务返回码非成功或 HTTP 4xx）。
+//
+// 只有这种确定性的拒绝才能把本地订单置为 failed；超时、5xx、响应解析失败都属于
+// 「结果未知」—— 上游可能已受理并会继续推送通知，把订单置失败会造成钱到了却不入账。
+var errHuifuRejected = errors.New("汇付明确拒绝下单")
+
+// 这三项单独抽成变量，方便单测用 httptest 服务器替换（生产永远是上面的官方地址）。
+var (
+	huifuPreorderURL   = huifuPreorderEndpoint
+	huifuQueryOrderURL = huifuQueryOrderEndpoint
+	huifuHTTPClient    = &http.Client{Timeout: 20 * time.Second}
+)
+
+// huifuNotifyAck 是异步通知的应答体。
 //
 // 汇付要求「业务处理成功」后回动态 ACK：RECV_ORD_ID_ + 商户请求流水号(req_seq_id)。
 // 回固定字符串会让汇付认为通知未被消费而持续重试；处理失败时回 fail 让它继续重试。
@@ -105,6 +122,15 @@ func isHuifuTopUpEnabled() bool {
 		strings.TrimSpace(operation_setting.HuifuProjectID) != "" &&
 		strings.TrimSpace(operation_setting.HuifuPrivateKey) != "" &&
 		strings.TrimSpace(operation_setting.HuifuPublicKey) != ""
+}
+
+// isHuifuNotifyProcessable 判断回调是否还应该处理。
+//
+// 它**故意**不检查 HuifuEnabled / 合规确认 / 私钥 / 下单凭据：那些开关决定
+// 「能不能新下单」，而已经付款成功的订单必须还能入账。把两者绑在一起的结果是：
+// 管理员关掉汇付或重配凭据的那一刻，旧订单的钱进了、通知却被拒，只能人工补单。
+func isHuifuNotifyProcessable() bool {
+	return strings.TrimSpace(operation_setting.HuifuPublicKey) != ""
 }
 
 // huifuJSONString 把字符串编码成 JSON 字面量（不转义 HTML 字符与 Unicode），
@@ -285,50 +311,11 @@ func huifuReturnURL() string {
 // 同步返参会验签：**返参的 data 需要排序后**再用汇付公钥验签
 // （官方规则：同步返参按参数字典顺序排序生成字符串，异步返参不需要排序）。
 func huifuPreOrder(data map[string]string) (*huifuPreOrderResult, error) {
-	privateKey, err := parseHuifuPrivateKey(operation_setting.HuifuPrivateKey)
+	parsed, err := huifuPostSignedRequest(huifuPreorderURL, data)
 	if err != nil {
 		return nil, err
 	}
-	sign, err := huifuSign(privateKey, data)
-	if err != nil {
-		return nil, fmt.Errorf("汇付加签失败: %w", err)
-	}
-	payload, err := json.Marshal(huifuAPIRequest{
-		SysID:     strings.TrimSpace(operation_setting.HuifuSysID),
-		ProductID: strings.TrimSpace(operation_setting.HuifuProductID),
-		Data:      data,
-		Sign:      sign,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	client := &http.Client{Timeout: 20 * time.Second}
-	request, err := http.NewRequest(http.MethodPost, huifuPreorderEndpoint, bytes.NewReader(payload))
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("Accept", "application/json")
-
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("汇付下单请求失败: %w", err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-	if err != nil {
-		return nil, fmt.Errorf("汇付下单响应读取失败: %w", err)
-	}
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("汇付下单 HTTP %d: %s", response.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	var parsed huifuAPIResponse
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("汇付下单响应解析失败: %w", err)
-	}
-	return huifuParsePreOrderResponse(parsed)
+	return huifuParsePreOrderResponse(*parsed)
 }
 
 // huifuParsePreOrderResponse 校验并解析预下单响应。
@@ -341,17 +328,8 @@ func huifuParsePreOrderResponse(parsed huifuAPIResponse) (*huifuPreOrderResult, 
 	if len(parsed.Data) == 0 {
 		return nil, errors.New("汇付下单响应缺少 data")
 	}
-	var rawData map[string]json.RawMessage
-	if err := json.Unmarshal(parsed.Data, &rawData); err != nil {
-		return nil, fmt.Errorf("汇付下单响应 data 解析失败: %w", err)
-	}
-	publicKey, err := parseHuifuPublicKey(operation_setting.HuifuPublicKey)
-	if err != nil {
-		return nil, err
-	}
-	verified, err := huifuVerify(publicKey, huifuCanonicalJSONRawMessage(rawData), parsed.Sign)
-	if err != nil || !verified {
-		return nil, fmt.Errorf("汇付下单响应验签失败: %v", err)
+	if err := huifuVerifyResponseSignature(parsed); err != nil {
+		return nil, fmt.Errorf("汇付下单响应验签失败: %w", err)
 	}
 
 	var preOrderData struct {
@@ -366,7 +344,7 @@ func huifuParsePreOrderResponse(parsed huifuAPIResponse) (*huifuPreOrderResult, 
 		return nil, fmt.Errorf("汇付下单响应 data 解析失败: %w", err)
 	}
 	if preOrderData.RespCode != "" && preOrderData.RespCode != huifuRespCodeSuccess {
-		return nil, fmt.Errorf("汇付下单失败：%s %s", preOrderData.RespCode, preOrderData.RespDesc)
+		return nil, fmt.Errorf("%w：%s %s", errHuifuRejected, preOrderData.RespCode, preOrderData.RespDesc)
 	}
 	if strings.TrimSpace(preOrderData.JumpURL) == "" {
 		return nil, errors.New("汇付下单未返回收银台跳转地址")
@@ -449,12 +427,214 @@ func RequestHuifu(c *gin.Context, amount int64, group string) {
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"url": result.JumpURL, "trade_no": tradeNo}})
 }
 
+// huifuValidateNotifyMerchant 校验通知确实属于本站商户。
+//
+// 验签只能证明报文来自汇付，不能证明是打给本站的钱（同一平台公钥覆盖所有商户）。
+// 汇付的支付通知里商户号可能出现在 huifu_id 或 sys_id，两个都认，但必须有一个非空
+// 且严格等于本站配置 —— 缺失无法证明归属时直接拒（会让汇付重试，留给人工发现配置异常）。
+func huifuValidateNotifyMerchant(callback huifuCallbackData) error {
+	configuredSysID := strings.TrimSpace(operation_setting.HuifuSysID)
+	if configuredSysID == "" {
+		return errors.New("本站未配置汇付商户号，无法校验通知归属")
+	}
+	notifySysID := strings.TrimSpace(callback.HuifuID)
+	if notifySysID == "" {
+		notifySysID = strings.TrimSpace(callback.SysID)
+	}
+	if notifySysID == "" {
+		return errors.New("汇付通知未携带商户号")
+	}
+	if notifySysID != configuredSysID {
+		return fmt.Errorf("汇付通知商户号不匹配：notify=%q configured=%q", notifySysID, configuredSysID)
+	}
+	return nil
+}
+
+// huifuVerifyResponseSignature 校验收到的同步返参（data + sign）。
+//
+// 同步返参用**排序后的紧凑 JSON** 作为签名原文（与异步通知相反），所以这里
+// 不能直接用原始字节，必须先用 huifuCanonicalJSONRawMessage 归一化。
+func huifuVerifyResponseSignature(parsed huifuAPIResponse) error {
+	var rawData map[string]json.RawMessage
+	if err := json.Unmarshal(parsed.Data, &rawData); err != nil {
+		return fmt.Errorf("data 解析失败: %w", err)
+	}
+	publicKey, err := parseHuifuPublicKey(operation_setting.HuifuPublicKey)
+	if err != nil {
+		return err
+	}
+	verified, err := huifuVerify(publicKey, huifuCanonicalJSONRawMessage(rawData), parsed.Sign)
+	if err != nil {
+		return err
+	}
+	if !verified {
+		return errors.New("签名不匹配")
+	}
+	return nil
+}
+
+// huifuPostSignedRequest 用商户私钥对 data 加签，向汇付 V2 接口投递并返回原始响应。
+func huifuPostSignedRequest(endpoint string, data map[string]string) (*huifuAPIResponse, error) {
+	privateKey, err := parseHuifuPrivateKey(operation_setting.HuifuPrivateKey)
+	if err != nil {
+		return nil, err
+	}
+	sign, err := huifuSign(privateKey, data)
+	if err != nil {
+		return nil, fmt.Errorf("汇付加签失败: %w", err)
+	}
+	payload, err := json.Marshal(huifuAPIRequest{
+		SysID:     strings.TrimSpace(operation_setting.HuifuSysID),
+		ProductID: strings.TrimSpace(operation_setting.HuifuProductID),
+		Data:      data,
+		Sign:      sign,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	request, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json")
+
+	response, err := huifuHTTPClient.Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("汇付请求失败: %w", err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("汇付响应读取失败: %w", err)
+	}
+	if response.StatusCode != http.StatusOK {
+		bodyText := strings.TrimSpace(string(body))
+		if response.StatusCode >= 400 && response.StatusCode < 500 {
+			return nil, fmt.Errorf("%w: HTTP %d: %s", errHuifuRejected, response.StatusCode, bodyText)
+		}
+		return nil, fmt.Errorf("汇付 HTTP %d: %s", response.StatusCode, bodyText)
+	}
+
+	var parsed huifuAPIResponse
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("汇付响应解析失败: %w", err)
+	}
+	return &parsed, nil
+}
+
+// huifuQueryOrder 主动查询原交易状态（异步通知丢失/延迟时的兜底）。
+//
+// 返回 trans_stat 与 trans_amt；只有响应验签通过后才采信。
+func huifuQueryOrder(originalReqDate string, tradeNo string) (*huifuQueryOrderResult, error) {
+	querySeqID := fmt.Sprintf("Q%s%d", common.GetRandomString(6), common.GetTimestamp())
+	data := map[string]string{
+		"req_date":       time.Now().Format("20060102"),
+		"req_seq_id":     querySeqID,
+		"huifu_id":       strings.TrimSpace(operation_setting.HuifuSysID),
+		"org_req_date":   originalReqDate,
+		"org_req_seq_id": tradeNo,
+	}
+	parsed, err := huifuPostSignedRequest(huifuQueryOrderURL, data)
+	if err != nil {
+		return nil, err
+	}
+	if len(parsed.Data) == 0 {
+		return nil, errors.New("汇付查单响应缺少 data")
+	}
+	if err := huifuVerifyResponseSignature(*parsed); err != nil {
+		return nil, fmt.Errorf("汇付查单响应验签失败: %w", err)
+	}
+	var result huifuQueryOrderResult
+	if err := json.Unmarshal(parsed.Data, &result); err != nil {
+		return nil, fmt.Errorf("汇付查单响应 data 解析失败: %w", err)
+	}
+	return &result, nil
+}
+
+// huifuQueryOrderResult 是查单响应里我们关心的字段。
+type huifuQueryOrderResult struct {
+	RespCode  string `json:"resp_code"`
+	RespDesc  string `json:"resp_desc"`
+	TransStat string `json:"trans_stat"`
+	TransAmt  string `json:"trans_amt"`
+	ReqSeqID  string `json:"req_seq_id"`
+	HFSeqID   string `json:"hf_seq_id"`
+}
+
+// QueryHuifuTopUp 是充值的查单兜底：本地订单仍 pending 时主动向汇付查询，
+// 查到成功就走**同一个** RechargeHuifu 入账（与异步通知谁先到谁入账）。
+func QueryHuifuTopUp(c *gin.Context) {
+	if strings.TrimSpace(operation_setting.HuifuPublicKey) == "" || strings.TrimSpace(operation_setting.HuifuPrivateKey) == "" {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "汇付直连尚未完成配置"})
+		return
+	}
+	var req struct {
+		TradeNo string `json:"trade_no"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.TradeNo) == "" {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "参数错误"})
+		return
+	}
+	topUp := model.GetTopUpByTradeNo(req.TradeNo)
+	if topUp == nil || topUp.UserId != c.GetInt("id") || topUp.PaymentProvider != model.PaymentProviderHuifu {
+		c.JSON(http.StatusOK, gin.H{"message": "error", "data": "订单不存在"})
+		return
+	}
+	if topUp.Status == common.TopUpStatusSuccess {
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "paid", "trade_no": topUp.TradeNo}})
+		return
+	}
+	if topUp.Status != common.TopUpStatusPending {
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "closed", "trade_no": topUp.TradeNo}})
+		return
+	}
+
+	result, err := huifuQueryOrder(time.Unix(topUp.CreateTime, 0).Format("20060102"), topUp.TradeNo)
+	if err != nil {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("汇付查单请求失败 trade_no=%s error=%v", topUp.TradeNo, err))
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "pending", "trade_no": topUp.TradeNo}})
+		return
+	}
+	if result.RespCode != "" && result.RespCode != huifuRespCodeSuccess {
+		logger.LogInfo(c.Request.Context(), fmt.Sprintf("汇付查单业务返回非成功 trade_no=%s resp_code=%s resp_desc=%s", topUp.TradeNo, result.RespCode, result.RespDesc))
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "pending", "trade_no": topUp.TradeNo, "trans_stat": result.TransStat}})
+		return
+	}
+	if result.TransStat != huifuTransStatSuccess {
+		if result.TransStat == "F" {
+			c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "failed", "trade_no": topUp.TradeNo}})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "pending", "trade_no": topUp.TradeNo, "trans_stat": result.TransStat}})
+		return
+	}
+
+	totalAmount, err := decimal.NewFromString(result.TransAmt)
+	if err != nil {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("汇付查单金额解析失败 trade_no=%s trans_amt=%s", topUp.TradeNo, result.TransAmt))
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "pending", "trade_no": topUp.TradeNo}})
+		return
+	}
+
+	LockOrder(topUp.TradeNo)
+	defer UnlockOrder(topUp.TradeNo)
+	if err := model.RechargeHuifu(topUp.TradeNo, totalAmount, c.ClientIP()); err != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("汇付查单入账失败 trade_no=%s error=%q", topUp.TradeNo, err.Error()))
+		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "pending", "trade_no": topUp.TradeNo}})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"status": "paid", "trade_no": topUp.TradeNo}})
+}
+
 // huifuCallbackData 是异步通知里我们关心的字段。
 type huifuCallbackData struct {
 	RespCode  string `json:"resp_code"`
 	ReqSeqID  string `json:"req_seq_id"`
 	ReqDate   string `json:"req_date"`
 	HuifuID   string `json:"huifu_id"`
+	SysID     string `json:"sys_id"`
 	TransAmt  string `json:"trans_amt"`
 	TransStat string `json:"trans_stat"`
 	TransType string `json:"trans_type"`
@@ -468,7 +648,7 @@ type huifuCallbackData struct {
 // 验签用**收到的原始 data 文本**：汇付的异步返参不排序，
 // 重新序列化会因为空白/键序差异验签失败（钱到了、额度不加）。
 func HuifuNotify(c *gin.Context) {
-	if !isHuifuTopUpEnabled() {
+	if !isHuifuNotifyProcessable() {
 		c.String(http.StatusOK, "fail")
 		return
 	}
@@ -522,8 +702,8 @@ func HuifuNotify(c *gin.Context) {
 		c.String(http.StatusOK, huifuNotifyAck(callback.ReqSeqID))
 		return
 	}
-	if configuredSysID := strings.TrimSpace(operation_setting.HuifuSysID); configuredSysID != "" && callback.HuifuID != "" && callback.HuifuID != configuredSysID {
-		logger.LogWarn(c.Request.Context(), fmt.Sprintf("汇付回调商户号不匹配 req_seq_id=%s notify_huifu_id=%q configured_huifu_id=%q", callback.ReqSeqID, callback.HuifuID, configuredSysID))
+	if err := huifuValidateNotifyMerchant(callback); err != nil {
+		logger.LogWarn(c.Request.Context(), fmt.Sprintf("汇付回调商户校验失败 req_seq_id=%s error=%v", callback.ReqSeqID, err))
 		c.String(http.StatusOK, "fail")
 		return
 	}

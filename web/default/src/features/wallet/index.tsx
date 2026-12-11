@@ -18,11 +18,14 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
 
 import { SectionPageLayout } from '@/components/layout'
 import { useStatus } from '@/hooks/use-status'
 import { useSystemConfig } from '@/hooks/use-system-config'
 import { getSelf } from '@/lib/api'
+
+import { isApiSuccess, queryHuifuPayment } from './api'
 
 import { AffiliateRewardsCard } from './components/affiliate-rewards-card'
 import { BillingHistoryDialog } from './components/dialogs/billing-history-dialog'
@@ -134,6 +137,39 @@ export function Wallet(props: WalletProps) {
   useEffect(() => {
     fetchUser()
   }, [fetchUser])
+
+  // 汇付收银台是整页跳转，回跳后本地订单可能仍是 pending（异步通知延迟或丢失）。
+  // 这里用下单前存下的订单号主动查单（后端会验签并向汇付查询），
+  // 查到成功就走与回调相同的幂等入账，避免「已付款却一直显示未到账」。
+  useEffect(() => {
+    const tradeNo = window.sessionStorage.getItem('huifu_pending_trade_no')
+    if (!tradeNo) {
+      return
+    }
+    let cancelled = false
+    const reconcile = async () => {
+      try {
+        const response = await queryHuifuPayment(tradeNo)
+        if (cancelled || !isApiSuccess(response)) {
+          return
+        }
+        const status = response.data?.status
+        if (status === 'paid') {
+          window.sessionStorage.removeItem('huifu_pending_trade_no')
+          toast.success(t('Payment successful'))
+          void fetchUser()
+        } else if (status === 'failed' || status === 'closed') {
+          window.sessionStorage.removeItem('huifu_pending_trade_no')
+        }
+      } catch {
+        // 网络/网关异常：保留订单号，下次进入钱包页再查一次。
+      }
+    }
+    void reconcile()
+    return () => {
+      cancelled = true
+    }
+  }, [fetchUser, t])
 
   useEffect(() => {
     if (props.initialShowHistory) {

@@ -31,6 +31,7 @@ import type {
   StripePaymentResponse,
   WechatPaymentResponse,
   WechatPaymentStatusResponse,
+  HuifuPaymentStatusResponse,
   AffiliateCodeResponse,
   AffiliateTransferResponse,
   BillingHistoryResponse,
@@ -151,6 +152,23 @@ export async function queryWechatPayment(
 ): Promise<WechatPaymentStatusResponse> {
   const res = await api.post(
     '/api/user/wechat/query',
+    { trade_no: tradeNo },
+    { skipBusinessError: true } as Record<string, unknown>
+  )
+  return res.data
+}
+
+/**
+ * 查询一笔汇付收银台订单。
+ *
+ * 汇付是整页跳转，回跳后本地订单可能仍是 pending（异步通知延迟/丢失）。
+ * 后端在本地 pending 时主动向汇付查单，查单响应同样验签，入账走与回调相同的幂等函数。
+ */
+export async function queryHuifuPayment(
+  tradeNo: string
+): Promise<HuifuPaymentStatusResponse> {
+  const res = await api.post(
+    '/api/user/huifu/query',
     { trade_no: tradeNo },
     { skipBusinessError: true } as Record<string, unknown>
   )

@@ -74,6 +74,18 @@ export type WechatPaymentStatusResponse = ApiResponse<{
 }>
 
 /**
+ * 汇付收银台查单结果。
+ *
+ * `pending` 表示网关仍显示处理中（含查单失败），`closed` 表示本地订单已是失败/过期终态，
+ * `paid` 表示查单确认成功并已入账（入账与异步通知共用同一个幂等函数）。
+ */
+export type HuifuPaymentStatusResponse = ApiResponse<{
+  status: 'paid' | 'pending' | 'failed' | 'closed'
+  trade_no: string
+  trans_stat?: string
+}>
+
+/**
  * Creem product configuration
  */
 export interface CreemProduct {

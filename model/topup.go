@@ -7,7 +7,6 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
 
-	"github.com/bytedance/gopkg/util/gopool"
 	"github.com/shopspring/decimal"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -272,11 +271,7 @@ func RechargeAlipay(referenceId string, totalAmount decimal.Decimal, callerIp st
 	if quotaToAdd > 0 {
 		// 同步 Redis 里的用户额度缓存：读余额时 GetUserQuota 优先读缓存，
 		// 这里不加缓存，用户付完款会看到旧余额，且额度差值会持续漂移。
-		gopool.Go(func() {
-			if cacheErr := cacheIncrUserQuota(topUp.UserId, int64(quotaToAdd)); cacheErr != nil {
-				common.SysLog("failed to increase user quota cache: " + cacheErr.Error())
-			}
-		})
+		SyncUserQuotaCacheDelta(topUp.UserId, int64(quotaToAdd))
 		RecordTopupLog(topUp.UserId,
 			fmt.Sprintf("支付宝官方直连充值成功，充值额度: %v，支付金额：%s", logger.FormatQuota(quotaToAdd), totalAmount.StringFixed(2)),
 			callerIp, PaymentMethodAlipay, PaymentProviderAlipay)
@@ -349,11 +344,7 @@ func RechargeWechat(outTradeNo string, paidCents int64, callerIp string) error {
 		return err
 	}
 	if quotaToAdd > 0 {
-		gopool.Go(func() {
-			if cacheErr := cacheIncrUserQuota(topUp.UserId, int64(quotaToAdd)); cacheErr != nil {
-				common.SysLog("failed to increase user quota cache: " + cacheErr.Error())
-			}
-		})
+		SyncUserQuotaCacheDelta(topUp.UserId, int64(quotaToAdd))
 		RecordTopupLog(topUp.UserId,
 			fmt.Sprintf("微信支付直连充值成功，充值额度: %v，支付金额：%s",
 				logger.FormatQuota(quotaToAdd),
@@ -429,11 +420,7 @@ func RechargeHuifu(referenceId string, totalAmount decimal.Decimal, callerIp str
 		return err
 	}
 	if quotaToAdd > 0 {
-		gopool.Go(func() {
-			if cacheErr := cacheIncrUserQuota(topUp.UserId, int64(quotaToAdd)); cacheErr != nil {
-				common.SysLog("failed to increase user quota cache: " + cacheErr.Error())
-			}
-		})
+		SyncUserQuotaCacheDelta(topUp.UserId, int64(quotaToAdd))
 		RecordTopupLog(topUp.UserId,
 			fmt.Sprintf("汇付斗拱收银台充值成功，充值额度: %v，支付金额：%s",
 				logger.FormatQuota(quotaToAdd),
@@ -499,11 +486,7 @@ func CompleteEpayTopUp(tradeNo string, actualPaymentMethod string) (credited boo
 	}
 	if quotaToAdd > 0 {
 		// 同步 Redis 里的用户额度缓存（读余额时优先读缓存）
-		gopool.Go(func() {
-			if cacheErr := cacheIncrUserQuota(topUp.UserId, int64(quotaToAdd)); cacheErr != nil {
-				common.SysLog("failed to increase user quota cache: " + cacheErr.Error())
-			}
-		})
+		SyncUserQuotaCacheDelta(topUp.UserId, int64(quotaToAdd))
 	}
 	return quotaToAdd > 0, nil
 }
@@ -745,6 +728,9 @@ func ManualCompleteTopUp(tradeNo string, callerIp string) error {
 	// 只有真的加了额度才记日志：幂等分支（订单已是 success / 并发补单被抢）
 	// 里 quotaToAdd 为 0、userId 为 0，记下来会是一条 user_id=0 的假「补单成功」日志。
 	if quotaToAdd > 0 {
+		// 管理员补单走的是另一条入账路径，同样必须同步额度缓存：
+		// 漏掉这一步时数据库已经加完额度，但读余额仍命中旧缓存。
+		SyncUserQuotaCacheDelta(userId, int64(quotaToAdd))
 		RecordTopupLog(userId, fmt.Sprintf("管理员补单成功，充值金额: %v，支付金额：%f", logger.FormatQuota(quotaToAdd), payMoney), callerIp, paymentMethod, "admin")
 	}
 	return nil
@@ -881,6 +867,7 @@ func RechargeWaffo(tradeNo string, callerIp string) (err error) {
 	}
 
 	if quotaToAdd > 0 {
+		SyncUserQuotaCacheDelta(topUp.UserId, int64(quotaToAdd))
 		RecordTopupLog(topUp.UserId, fmt.Sprintf("Waffo充值成功，充值额度: %v，支付金额: %.2f", logger.FormatQuota(quotaToAdd), topUp.Money), callerIp, topUp.PaymentMethod, PaymentMethodWaffo)
 	}
 
@@ -942,6 +929,7 @@ func RechargeWaffoPancake(tradeNo string) (err error) {
 	}
 
 	if quotaToAdd > 0 {
+		SyncUserQuotaCacheDelta(topUp.UserId, int64(quotaToAdd))
 		RecordLog(topUp.UserId, LogTypeTopup, fmt.Sprintf("Waffo Pancake充值成功，充值额度: %v，支付金额: %.2f", logger.FormatQuota(quotaToAdd), topUp.Money))
 	}
 

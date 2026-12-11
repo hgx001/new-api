@@ -272,6 +272,36 @@ func RedisIncr(key string, delta int64) error {
 	return nil
 }
 
+// redisIncrHashFieldIfExists 只在键存在时原子地增减哈希字段并保留剩余 TTL。
+//
+// 旧实现是「读 TTL → 判断 → pipeline HINCRBY + EXPIRE」三段，键在这中间过期时
+// pipeline 会重建一个**只含单个字段**的残缺哈希：额度在、Group/Status 全是零值，
+// 于是用户被当成空分组、可能被当成禁用。Lua 把判断与写入合成一个原子步骤。
+var redisIncrHashFieldIfExists = redis.NewScript(`
+if redis.call('EXISTS', KEYS[1]) == 0 then
+  return -1
+end
+local ttl = redis.call('TTL', KEYS[1])
+local value = redis.call('HINCRBY', KEYS[1], ARGV[1], ARGV[2])
+if ttl > 0 then
+  redis.call('EXPIRE', KEYS[1], ttl)
+end
+return value
+`)
+
+// RedisHIncrByIfExists 在键存在时原子增减字段，键不存在时不做任何事（返回 -1）。
+// 键不存在是正常情况：读路径会回源数据库并重建缓存，绝不能凭空造一个残缺口哈希。
+func RedisHIncrByIfExists(key, field string, delta int64) error {
+	if DebugEnabled {
+		SysLog(fmt.Sprintf("Redis HINCRBY if exists: key=%s, field=%s, delta=%d", key, field, delta))
+	}
+	_, err := redisIncrHashFieldIfExists.Run(context.Background(), RDB, []string{key}, field, delta).Result()
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 func RedisHIncrBy(key, field string, delta int64) error {
 	if DebugEnabled {
 		SysLog(fmt.Sprintf("Redis HINCRBY: key=%s, field=%s, delta=%d", key, field, delta))

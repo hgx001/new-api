@@ -337,6 +337,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/pay", middleware.CriticalRateLimit(), controller.RequestEpay)
 				// 微信支付扫码后的状态轮询：通知丢失时主动查单兼容，入账口径与回调一致。
 				selfRoute.POST("/wechat/query", middleware.CriticalRateLimit(), controller.QueryWechatTopUp)
+				// 汇付收银台回跳后的状态轮询：异步通知丢失时主动查单兜底，验签与入账口径同回调。
+				selfRoute.POST("/huifu/query", middleware.CriticalRateLimit(), controller.QueryHuifuTopUp)
 				selfRoute.POST("/vpn/order", middleware.CriticalRateLimit(), controller.RequestVpnOrder)
 				selfRoute.GET("/vpn/orders", controller.GetVpnMyOrders)
 				selfRoute.GET("/vpn/key", controller.GetVpnMyKey)
