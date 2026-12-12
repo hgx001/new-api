@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "UnionPay": "UnionPay（銀聯）",
+    "Scan the code with WeChat, Alipay or any scanner, then choose your payment method.": "WeChat・Alipay もしくは他の読み取りアプリでQRコードを読み取り、決済画面で支払い方法を選んでください。",
     "Payment session expired": "決済セッションの有効期限が切れました",
     "Please start a new payment.": "新しい支払い手続きを開始してください。",
     "Checkout": "お支払い",

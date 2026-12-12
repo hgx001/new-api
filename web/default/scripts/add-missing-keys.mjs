@@ -42,6 +42,9 @@ const newKeys = {
       'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.',
     'Payment session expired': 'Payment session expired',
     'Please start a new payment.': 'Please start a new payment.',
+    UnionPay: 'UnionPay',
+    'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.':
+      'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.',
   },
   zh: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -75,6 +78,9 @@ const newKeys = {
       '支付结果由支付服务商确认，付款成功后额度自动到账。',
     'Payment session expired': '支付会话已过期',
     'Please start a new payment.': '请重新发起支付。',
+    UnionPay: '云闪付',
+    'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.':
+      '使用微信、支付宝或任意扫码工具扫描二维码，然后在收银台选择支付方式。',
   },
   fr: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -113,6 +119,9 @@ const newKeys = {
       'Le paiement est confirmé par le prestataire. Votre solde est crédité automatiquement dès que le paiement aboutit.',
     'Payment session expired': 'Session de paiement expirée',
     'Please start a new payment.': 'Veuillez relancer un paiement.',
+    UnionPay: 'UnionPay',
+    'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.':
+      'Scannez le code avec WeChat, Alipay ou tout autre lecteur, puis choisissez votre moyen de paiement.',
   },
   ja: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -148,6 +157,9 @@ const newKeys = {
       'お支払いの確認は決済事業者が行います。支払いが完了すると残高は自動で加算されます。',
     'Payment session expired': '決済セッションの有効期限が切れました',
     'Please start a new payment.': '新しい支払い手続きを開始してください。',
+    UnionPay: 'UnionPay（銀聯）',
+    'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.':
+      'WeChat・Alipay もしくは他の読み取りアプリでQRコードを読み取り、決済画面で支払い方法を選んでください。',
   },
   ru: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -186,6 +198,9 @@ const newKeys = {
       'Оплату подтверждает платёжный провайдер. Баланс пополняется автоматически после успешной оплаты.',
     'Payment session expired': 'Сессия платежа истекла',
     'Please start a new payment.': 'Начните новый платёж.',
+    UnionPay: 'UnionPay (Юньфаньпэй)',
+    'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.':
+      'Отсканируйте код в WeChat, Alipay или любом другом приложении, затем выберите способ оплаты.',
   },
   vi: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -222,6 +237,9 @@ const newKeys = {
       'Kết quả thanh toán do bên cung cấp dịch vụ xác nhận. Số dư được cộng tự động khi thanh toán thành công.',
     'Payment session expired': 'Phiên thanh toán đã hết hạn',
     'Please start a new payment.': 'Vui lòng bắt đầu giao dịch mới.',
+    UnionPay: 'UnionPay',
+    'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.':
+      'Quét mã bằng WeChat, Alipay hoặc ứng dụng quét mã khác, rồi chọn phương thức thanh toán.',
   },
 }
 

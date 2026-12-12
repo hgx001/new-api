@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "UnionPay": "UnionPay",
+    "Scan the code with WeChat, Alipay or any scanner, then choose your payment method.": "Scan the code with WeChat, Alipay or any scanner, then choose your payment method.",
     "Payment session expired": "Payment session expired",
     "Please start a new payment.": "Please start a new payment.",
     "Checkout": "Checkout",

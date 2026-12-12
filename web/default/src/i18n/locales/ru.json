@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "UnionPay": "UnionPay (Юньфаньпэй)",
+    "Scan the code with WeChat, Alipay or any scanner, then choose your payment method.": "Отсканируйте код в WeChat, Alipay или любом другом приложении, затем выберите способ оплаты.",
     "Payment session expired": "Сессия платежа истекла",
     "Please start a new payment.": "Начните новый платёж.",
     "Checkout": "Оплата",

@@ -420,7 +420,9 @@ function QrPanel({ info, phase }: QrPanelProps) {
         {t('Scan to pay')}
       </p>
       <p className='text-muted-foreground mt-1 text-center text-xs'>
-        {t('Open WeChat, tap + and choose Scan, then confirm the payment.')}
+        {t(
+          'Scan the code with WeChat, Alipay or any scanner, then choose your payment method.'
+        )}
       </p>
 
       <div className='border-border/60 bg-background mt-5 rounded-2xl border p-3 shadow-inner'>
@@ -434,11 +436,30 @@ function QrPanel({ info, phase }: QrPanelProps) {
         />
       </div>
 
+      {/* 支持的支付方式。
+          本站只画**一个**二维码（内容是汇付收银台地址），微信/支付宝/云闪付都能扫，
+          具体选哪个支付方式在扫码后的收银台里选 —— 所以这里只能列“支持哪些”，
+          不能做成可切换的标签：服务端无法预知用户用哪个 App 扫码，
+          把同一笔预下单绑死到某个渠道反而会让另一个渠道付不了。 */}
+      <div className='mt-4 flex flex-wrap items-center justify-center gap-2'>
+        <PaymentMethodBadge label={t('WeChat Pay')} />
+        <PaymentMethodBadge label={t('Alipay')} />
+        <PaymentMethodBadge label={t('UnionPay')} />
+      </div>
+
       <div className='text-muted-foreground mt-5 flex items-center gap-2 text-xs'>
         <Smartphone aria-hidden className='size-3.5' />
         {t('Waiting for payment confirmation...')}
       </div>
     </div>
+  )
+}
+
+function PaymentMethodBadge({ label }: { label: string }) {
+  return (
+    <span className='border-border/60 bg-background/60 text-muted-foreground rounded-full border px-3 py-1 text-xs'>
+      {label}
+    </span>
   )
 }
 

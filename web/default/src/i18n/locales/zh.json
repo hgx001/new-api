@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "UnionPay": "云闪付",
+    "Scan the code with WeChat, Alipay or any scanner, then choose your payment method.": "使用微信、支付宝或任意扫码工具扫描二维码，然后在收银台选择支付方式。",
     "Payment session expired": "支付会话已过期",
     "Please start a new payment.": "请重新发起支付。",
     "Checkout": "收银台",

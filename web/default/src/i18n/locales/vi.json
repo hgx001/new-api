@@ -3,6 +3,8 @@
     "360": "360",
     "1000": "1000",
     "10000": "10000",
+    "UnionPay": "UnionPay",
+    "Scan the code with WeChat, Alipay or any scanner, then choose your payment method.": "Quét mã bằng WeChat, Alipay hoặc ứng dụng quét mã khác, rồi chọn phương thức thanh toán.",
     "Payment session expired": "Phiên thanh toán đã hết hạn",
     "Please start a new payment.": "Vui lòng bắt đầu giao dịch mới.",
     "Checkout": "Thanh toán",
