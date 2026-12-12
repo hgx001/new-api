@@ -283,22 +283,26 @@ export function HuifuCashierPage({
                       value={info?.trade_no ?? tradeNo}
                       mono
                     />
-                    <OrderField
-                      label={t('Payment Countdown')}
-                      value={formatCountdown(remaining)}
-                      mono
-                      icon={
-                        <Clock
-                          aria-hidden
-                          className={cn(
-                            'size-3.5',
-                            remaining > 0 && remaining <= 60
-                              ? 'text-destructive'
-                              : 'text-muted-foreground'
-                          )}
-                        />
-                      }
-                    />
+                    {/* 倒计时只在还能付的时候有意义：已支付/已过期/出错时都不展示，
+                        免得「支付剩余时间 00:00」这种无意义字段占位置。 */}
+                    {phase === 'ready' && (
+                      <OrderField
+                        label={t('Payment Countdown')}
+                        value={formatCountdown(remaining)}
+                        mono
+                        icon={
+                          <Clock
+                            aria-hidden
+                            className={cn(
+                              'size-3.5',
+                              remaining > 0 && remaining <= 60
+                                ? 'text-destructive'
+                                : 'text-muted-foreground'
+                            )}
+                          />
+                        }
+                      />
+                    )}
                     <OrderField
                       label={t('Item')}
                       value={info?.goods_desc ?? t('Account top-up')}
