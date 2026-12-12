@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Payment session expired": "決済セッションの有効期限が切れました",
     "Please start a new payment.": "新しい支払い手続きを開始してください。",
     "Checkout": "お支払い",
@@ -15,9 +18,6 @@
     "Checkout unavailable": "決済画面を利用できません",
     "Your balance has been credited.": "残高が加算されました。",
     "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "お支払いの確認は決済事業者が行います。支払いが完了すると残高は自動で加算されます。",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "Payment Summary": "お支払い内容",
     "Review the amount and pick a payment method": "金額をご確認のうえ、お支払い方法を選んでください",
     "Credited automatically after payment": "お支払いの完了後に自動で入金されます",

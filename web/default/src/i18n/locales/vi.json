@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Payment session expired": "Phiên thanh toán đã hết hạn",
     "Please start a new payment.": "Vui lòng bắt đầu giao dịch mới.",
     "Checkout": "Thanh toán",
@@ -15,9 +18,6 @@
     "Checkout unavailable": "Trang thanh toán không khả dụng",
     "Your balance has been credited.": "Số dư đã được cộng.",
     "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "Kết quả thanh toán do bên cung cấp dịch vụ xác nhận. Số dư được cộng tự động khi thanh toán thành công.",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "Payment Summary": "Tóm tắt thanh toán",
     "Review the amount and pick a payment method": "Kiểm tra số tiền và chọn phương thức thanh toán",
     "Credited automatically after payment": "Số dư được cộng tự động sau khi thanh toán",

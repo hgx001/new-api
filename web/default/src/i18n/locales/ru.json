@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Payment session expired": "Сессия платежа истекла",
     "Please start a new payment.": "Начните новый платёж.",
     "Checkout": "Оплата",
@@ -15,9 +18,6 @@
     "Checkout unavailable": "Страница оплаты недоступна",
     "Your balance has been credited.": "Баланс пополнен.",
     "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "Оплату подтверждает платёжный провайдер. Баланс пополняется автоматически после успешной оплаты.",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "Payment Summary": "Сводка платежа",
     "Review the amount and pick a payment method": "Проверьте сумму и выберите способ оплаты",
     "Credited automatically after payment": "Зачисление происходит автоматически после оплаты",

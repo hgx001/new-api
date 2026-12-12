@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Payment session expired": "Session de paiement expirée",
     "Please start a new payment.": "Veuillez relancer un paiement.",
     "Checkout": "Paiement",
@@ -15,9 +18,6 @@
     "Checkout unavailable": "Paiement indisponible",
     "Your balance has been credited.": "Votre solde a été crédité.",
     "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "Le paiement est confirmé par le prestataire. Votre solde est crédité automatiquement dès que le paiement aboutit.",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "Payment Summary": "Récapitulatif du paiement",
     "Review the amount and pick a payment method": "Vérifiez le montant et choisissez un moyen de paiement",
     "Credited automatically after payment": "Crédité automatiquement après le paiement",

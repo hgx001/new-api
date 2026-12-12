@@ -1,5 +1,8 @@
 {
   "translation": {
+    "360": "360",
+    "1000": "1000",
+    "10000": "10000",
     "Payment session expired": "支付会话已过期",
     "Please start a new payment.": "请重新发起支付。",
     "Checkout": "收银台",
@@ -15,9 +18,6 @@
     "Checkout unavailable": "收银台不可用",
     "Your balance has been credited.": "额度已到账。",
     "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "支付结果由支付服务商确认，付款成功后额度自动到账。",
-    "360": "360",
-    "1000": "1000",
-    "10000": "10000",
     "Payment Summary": "支付摘要",
     "Review the amount and pick a payment method": "确认金额并选择支付方式",
     "Credited automatically after payment": "支付成功后额度自动到账",
