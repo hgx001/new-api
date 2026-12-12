@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Payment session expired": "Сессия платежа истекла",
+    "Please start a new payment.": "Начните новый платёж.",
     "Checkout": "Оплата",
     "Secure Checkout": "Безопасная оплата",
     "Back to Wallet": "Назад в кошелёк",

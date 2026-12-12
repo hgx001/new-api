@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Payment session expired": "Phiên thanh toán đã hết hạn",
+    "Please start a new payment.": "Vui lòng bắt đầu giao dịch mới.",
     "Checkout": "Thanh toán",
     "Secure Checkout": "Thanh toán an toàn",
     "Back to Wallet": "Quay lại ví",

@@ -336,11 +336,13 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/topup", middleware.CriticalRateLimit(), controller.TopUp)
 				selfRoute.POST("/pay", middleware.CriticalRateLimit(), controller.RequestEpay)
 				// 微信支付扫码后的状态轮询：通知丢失时主动查单兼容，入账口径与回调一致。
-				selfRoute.POST("/wechat/query", middleware.CriticalRateLimit(), controller.QueryWechatTopUp)
+				// 用支付状态轮询专用限流（按用户计数），不用 CriticalRateLimit ——
+				// 那是给敏感写接口的，20 次/20 分钟会让扫码页轮询直接 429。
+				selfRoute.POST("/wechat/query", middleware.PaymentStatusRateLimit(), controller.QueryWechatTopUp)
 				// 汇付收银台回跳后的状态轮询：异步通知丢失时主动查单兜底，验签与入账口径同回调。
-				selfRoute.POST("/huifu/query", middleware.CriticalRateLimit(), controller.QueryHuifuTopUp)
+				selfRoute.POST("/huifu/query", middleware.PaymentStatusRateLimit(), controller.QueryHuifuTopUp)
 				// 自有品牌收银台：只读取展示信息（金额/倒计时/商品/商户/二维码内容），不改订单状态。
-				selfRoute.GET("/huifu/cashier/info", middleware.CriticalRateLimit(), controller.HuifuCashierInfo)
+				selfRoute.GET("/huifu/cashier/info", middleware.PaymentStatusRateLimit(), controller.HuifuCashierInfo)
 				selfRoute.POST("/vpn/order", middleware.CriticalRateLimit(), controller.RequestVpnOrder)
 				selfRoute.GET("/vpn/orders", controller.GetVpnMyOrders)
 				selfRoute.GET("/vpn/key", controller.GetVpnMyKey)

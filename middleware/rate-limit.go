@@ -219,6 +219,18 @@ func QuotaQueryRateLimit() func(c *gin.Context) {
 	return userRateLimitFactory(6, 60, "QQ")
 }
 
+// PaymentStatusRateLimit 返回支付状态轮询专用的限流。
+//
+// 收款页需要**持续轮询**支付状态（默认 3 秒一次），而 CriticalRateLimit 是
+// 20 次/20 分钟 —— 那是给「下单/改配置」这类敏感写接口用的，用在轮询上会让
+// 用户在收银台页面上看到 429。
+//
+// 40 次/分钟/用户：3 秒轮询约 20 次/分钟，留一倍余量；
+// 按**用户 ID** 计数（不是 IP），换代理 IP 也绕不过去；且必须挂在 TokenAuth 之后。
+func PaymentStatusRateLimit() func(c *gin.Context) {
+	return userRateLimitFactory(40, 60, "PS")
+}
+
 // SearchRateLimit returns a per-user rate limiter for search endpoints.
 // Configurable via SEARCH_RATE_LIMIT_ENABLE / SEARCH_RATE_LIMIT / SEARCH_RATE_LIMIT_DURATION.
 func SearchRateLimit() func(c *gin.Context) {

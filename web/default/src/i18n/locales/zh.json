@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Payment session expired": "支付会话已过期",
+    "Please start a new payment.": "请重新发起支付。",
     "Checkout": "收银台",
     "Secure Checkout": "安全结算",
     "Back to Wallet": "返回钱包",

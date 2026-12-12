@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Payment session expired": "Payment session expired",
+    "Please start a new payment.": "Please start a new payment.",
     "Checkout": "Checkout",
     "Secure Checkout": "Secure Checkout",
     "Back to Wallet": "Back to Wallet",

@@ -53,7 +53,7 @@ interface HuifuCashierPageProps {
   backUrl: string
 }
 
-type CashierPhase = 'loading' | 'ready' | 'paid' | 'failed'
+type CashierPhase = 'loading' | 'ready' | 'paid' | 'expired' | 'failed'
 
 const POLL_INTERVAL_MS = 3000
 
@@ -126,7 +126,14 @@ export function HuifuCashierPage({
         return
       }
       setInfo(payload)
-      setRemaining(payload.remaining_seconds ?? 0)
+      const seconds = payload.remaining_seconds ?? 0
+      setRemaining(seconds)
+      // 页面在预下单过期后才打开：剩余时间为 0，直接进过期态，
+      // 别让用户对着一个扫不动的二维码干等。
+      if (seconds <= 0) {
+        setPhase('expired')
+        return
+      }
       setPhase('ready')
     }
 
@@ -137,13 +144,23 @@ export function HuifuCashierPage({
   }, [preOrderId, t, tradeNo])
 
   // 倒计时。
+  //
+  // 归零 = 汇付侧预下单已过期（默认 10 分钟窗口），此时二维码不再能付，
+  // 停止轮询并转「已过期」态。
   useEffect(() => {
     if (phase !== 'ready') return
     const timer = setInterval(() => {
-      setRemaining((previous) => (previous > 0 ? previous - 1 : 0))
+      setRemaining((previous) => {
+        if (previous <= 1) {
+          stopPolling()
+          setPhase('expired')
+          return 0
+        }
+        return previous - 1
+      })
     }, 1000)
     return () => clearInterval(timer)
-  }, [phase])
+  }, [phase, stopPolling])
 
   // 轮询支付状态。
   //
@@ -367,6 +384,9 @@ function CashierPanel({
   if (phase === 'paid') {
     return <PaidState backUrl={backUrl} />
   }
+  if (phase === 'expired') {
+    return <ExpiredState backUrl={backUrl} />
+  }
   if (phase === 'failed') {
     return <FailedState message={errorMessage} backUrl={backUrl} />
   }
@@ -437,6 +457,44 @@ function PaidState({ backUrl }: PaidStateProps) {
         </p>
       </div>
       <Button
+        className='mt-2'
+        onClick={() => {
+          window.location.href = backUrl
+        }}
+      >
+        {t('Back to Wallet')}
+      </Button>
+    </div>
+  )
+}
+
+interface ExpiredStateProps {
+  backUrl: string
+}
+
+/**
+ * 预下单已过期。
+ *
+ * 汇付的预下单窗口默认 10 分钟，过了就付不了；这时不该让用户对着一个扫不动的
+ * 二维码干等，直接给回钱包重新下单的入口。
+ */
+function ExpiredState({ backUrl }: ExpiredStateProps) {
+  const { t } = useTranslation()
+  return (
+    <div className='flex flex-col items-center gap-4 py-8 text-center'>
+      <span className='flex size-14 items-center justify-center rounded-full bg-muted/20'>
+        <Clock aria-hidden className='text-muted-foreground size-7' />
+      </span>
+      <div>
+        <p className='text-foreground text-base font-semibold'>
+          {t('Payment session expired')}
+        </p>
+        <p className='text-muted-foreground mt-1 text-sm'>
+          {t('Please start a new payment.')}
+        </p>
+      </div>
+      <Button
+        variant='outline'
         className='mt-2'
         onClick={() => {
           window.location.href = backUrl

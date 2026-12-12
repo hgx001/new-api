@@ -1,5 +1,7 @@
 {
   "translation": {
+    "Payment session expired": "決済セッションの有効期限が切れました",
+    "Please start a new payment.": "新しい支払い手続きを開始してください。",
     "Checkout": "お支払い",
     "Secure Checkout": "安全な決済",
     "Back to Wallet": "ウォレットに戻る",

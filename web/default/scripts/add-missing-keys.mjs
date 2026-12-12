@@ -40,6 +40,8 @@ const newKeys = {
     'Your balance has been credited.': 'Your balance has been credited.',
     'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
       'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.',
+    'Payment session expired': 'Payment session expired',
+    'Please start a new payment.': 'Please start a new payment.',
   },
   zh: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -71,6 +73,8 @@ const newKeys = {
     'Your balance has been credited.': '额度已到账。',
     'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
       '支付结果由支付服务商确认，付款成功后额度自动到账。',
+    'Payment session expired': '支付会话已过期',
+    'Please start a new payment.': '请重新发起支付。',
   },
   fr: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -107,6 +111,8 @@ const newKeys = {
     'Your balance has been credited.': 'Votre solde a été crédité.',
     'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
       'Le paiement est confirmé par le prestataire. Votre solde est crédité automatiquement dès que le paiement aboutit.',
+    'Payment session expired': 'Session de paiement expirée',
+    'Please start a new payment.': 'Veuillez relancer un paiement.',
   },
   ja: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -140,6 +146,8 @@ const newKeys = {
     'Your balance has been credited.': '残高が加算されました。',
     'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
       'お支払いの確認は決済事業者が行います。支払いが完了すると残高は自動で加算されます。',
+    'Payment session expired': '決済セッションの有効期限が切れました',
+    'Please start a new payment.': '新しい支払い手続きを開始してください。',
   },
   ru: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -176,6 +184,8 @@ const newKeys = {
     'Your balance has been credited.': 'Баланс пополнен.',
     'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
       'Оплату подтверждает платёжный провайдер. Баланс пополняется автоматически после успешной оплаты.',
+    'Payment session expired': 'Сессия платежа истекла',
+    'Please start a new payment.': 'Начните новый платёж.',
   },
   vi: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -210,6 +220,8 @@ const newKeys = {
     'Your balance has been credited.': 'Số dư đã được cộng.',
     'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
       'Kết quả thanh toán do bên cung cấp dịch vụ xác nhận. Số dư được cộng tự động khi thanh toán thành công.',
+    'Payment session expired': 'Phiên thanh toán đã hết hạn',
+    'Please start a new payment.': 'Vui lòng bắt đầu giao dịch mới.',
   },
 }
 
