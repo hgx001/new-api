@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -236,9 +237,13 @@ func HuifuCashierInfo(c *gin.Context) {
 		return
 	}
 	// 已支付或已关闭的订单直接告诉前端状态，不再去汇付拉展示信息。
+	//
+	// 金额用**本地订单**的 money（这是实际付掉的数，也是入账依据），不能空着 ——
+	// 支付成功的页面上金额显示「--」很奇怪。
 	if topUp.Status == common.TopUpStatusSuccess {
 		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{
 			"trade_no": topUp.TradeNo,
+			"amount":   strconv.FormatFloat(topUp.Money, 'f', 2, 64),
 			"status":   string(topUp.Status),
 		}})
 		return
@@ -246,6 +251,7 @@ func HuifuCashierInfo(c *gin.Context) {
 	if topUp.Status != common.TopUpStatusPending {
 		c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{
 			"trade_no": topUp.TradeNo,
+			"amount":   strconv.FormatFloat(topUp.Money, 'f', 2, 64),
 			"status":   string(topUp.Status),
 		}})
 		return

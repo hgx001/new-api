@@ -207,6 +207,7 @@ func TestHuifuCashierInfoReturnsPaidStatusWithoutUpstream(t *testing.T) {
 	const tradeNo = "USR28HUIFUcashier0005"
 	topUp := huifuCashierTestTopUp(t, db, 28, tradeNo)
 	topUp.Status = common.TopUpStatusSuccess
+	topUp.Money = 7.3
 	require.NoError(t, db.Save(topUp).Error)
 
 	// 桩即使被调用也返回失败；正确实现不该走到这里
@@ -215,6 +216,8 @@ func TestHuifuCashierInfoReturnsPaidStatusWithoutUpstream(t *testing.T) {
 	w := callHuifuCashierInfo(t, 28, tradeNo, "H202612121200000000000005")
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"status":"success"`)
+	// 金额取本地订单（实际付掉的数），不能空着
+	assert.Contains(t, w.Body.String(), `"amount":"7.30"`)
 	assert.NotContains(t, w.Body.String(), "收银台信息失败")
 }
 

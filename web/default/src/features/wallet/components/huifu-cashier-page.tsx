@@ -123,6 +123,11 @@ export function HuifuCashierPage({
       // 已支付的订单直接进成功态，不必再等轮询。
       if (payload.status === 'success') {
         paidRef.current = true
+        // 已支付时后端只回状态与金额（不再去汇付拉展示信息），
+        // 把它填进去，支付成功的页面上金额不该是「--」。
+        if (payload.amount) {
+          setInfo(payload)
+        }
         setPhase('paid')
         return
       }
