@@ -34,6 +34,7 @@ import {
   isWaffoPancakePayment,
   submitPaymentForm,
 } from '../lib'
+import { rememberPendingHuifuOrder } from '../lib/huifu-pending'
 
 // ============================================================================
 // Payment Hook
@@ -152,8 +153,7 @@ export function usePayment() {
               }
               // 记住这笔订单号：收银台是整页跳转，回跳后用它主动查单，
               // 避免异步通知延迟/丢失时用户已付款却一直显示未到账。
-              window.sessionStorage.setItem(
-                'huifu_pending_trade_no',
+              rememberPendingHuifuOrder(
                 String('trade_no' in response.data ? response.data.trade_no : '')
               )
               window.location.assign(url)

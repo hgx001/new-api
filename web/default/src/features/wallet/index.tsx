@@ -52,6 +52,7 @@ import {
   getMinTopupAmount,
   isWaffoPancakePayment,
 } from './lib'
+import { takePendingHuifuOrder } from './lib/huifu-pending'
 import type {
   UserWalletData,
   PaymentMethod,
@@ -141,7 +142,7 @@ export function Wallet(props: WalletProps) {
   // 这里用下单前存下的订单号主动查单（后端会验签并向汇付查询），
   // 查到成功就走与回调相同的幂等入账，避免「已付款却一直显示未到账」。
   useEffect(() => {
-    const tradeNo = window.sessionStorage.getItem('huifu_pending_trade_no')
+    const tradeNo = takePendingHuifuOrder()
     if (!tradeNo) {
       return
     }
@@ -154,14 +155,13 @@ export function Wallet(props: WalletProps) {
         }
         const status = response.data?.status
         if (status === 'paid') {
-          window.sessionStorage.removeItem('huifu_pending_trade_no')
           toast.success(t('Payment successful'))
           void fetchUser()
-        } else if (status === 'failed' || status === 'closed') {
-          window.sessionStorage.removeItem('huifu_pending_trade_no')
         }
+        // 仍 pending：订单可能还在汇付那边异步通知，回调会入账，不必再查。
+        // failed/closed：已明确失败，无需再管。
       } catch {
-        // 网络/网关异常：保留订单号，下次进入钱包页再查一次。
+        // 网络/网关异常：忽略，回调与用户下次支付会兜底。
       }
     }
     void reconcile()

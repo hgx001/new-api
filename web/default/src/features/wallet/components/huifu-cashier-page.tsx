@@ -35,6 +35,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 import { fetchHuifuCashierInfo, queryHuifuPayment } from '../api'
+import { clearPendingHuifuOrder } from '../lib/huifu-pending'
 import type { HuifuCashierInfo } from '../types'
 /**
  * 自有品牌收银台。
@@ -131,6 +132,7 @@ export function HuifuCashierPage({
       // 页面在预下单过期后才打开：剩余时间为 0，直接进过期态，
       // 别让用户对着一个扫不动的二维码干等。
       if (seconds <= 0) {
+        clearPendingHuifuOrder()
         setPhase('expired')
         return
       }
@@ -153,6 +155,9 @@ export function HuifuCashierPage({
       setRemaining((previous) => {
         if (previous <= 1) {
           stopPolling()
+          // 这笔订单不可能再付款了，清掉待确认记录：
+          // 回钱包页时不用再白问汇付一次。
+          clearPendingHuifuOrder()
           setPhase('expired')
           return 0
         }
