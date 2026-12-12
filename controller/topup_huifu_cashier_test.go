@@ -252,6 +252,26 @@ func TestHuifuCashierQRContentMatchesHuifuFormat(t *testing.T) {
 	assert.Equal(t, "6666000263717032", query.Get("huifu_id"))
 	assert.Equal(t, "20261212", query.Get("req_date"))
 	assert.Equal(t, "sysid-6666000263717032~hf_cloud_flag-aliyun", query.Get("c"))
+	// bank_switch 必须从 jump_url 带过来：漏掉它汇付页面会拼成 bank_switch=undefined。
+	assert.Equal(t, "Y", query.Get("bank_switch"))
+}
+
+// jump_url 指向别的域名时，只取参数不取来源地址 —— 不能让外部地址进二维码。
+func TestHuifuCashierQRContentIgnoresForeignJumpURL(t *testing.T) {
+	preOrder := &huifuHostingPreOrder{
+		PreOrderID: "H202612121200000000000010",
+		ReqDate:    "20261212",
+		HuifuID:    "6666000263717032",
+		JumpURL:    "https://evil.example.com/hostingh5/?jump_id=X&bank_switch=Z",
+	}
+
+	content, err := huifuCashierQRContent(preOrder, "USR28HUIFUqrcontent0002")
+	require.NoError(t, err)
+
+	parsed, err := url.Parse(content)
+	require.NoError(t, err)
+	assert.Equal(t, "api.huifu.com", parsed.Host)
+	assert.Equal(t, "", parsed.Query().Get("bank_switch"))
 }
 
 // 剩余时间用汇付给的两个时间串相减，不依赖服务器本地时区。

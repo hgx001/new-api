@@ -147,7 +147,18 @@ func huifuCashierQRContent(preOrder *huifuHostingPreOrder, tradeNo string) (stri
 	if strings.TrimSpace(preOrder.PreOrderID) == "" {
 		return "", errors.New("汇付收银台缺少 pre_order_id")
 	}
+
+	// 优先从预下单返回的 jump_url **派生**：那是汇付自己给的地址，参数最全。
+	// 汇付官方 PC 收银台的地址里除 jump_id/huifu_id/c 外还带 bank_switch 等参数，
+	// 漏抄一个会让汇付把 bank_switch 拼成 undefined（实测确实如此）。
+	// 但 origin 仍固定用本站写死的汇付地址 —— 只取参数，不取来源地址。
 	values := url.Values{}
+	if parsed, err := url.Parse(preOrder.JumpURL); err == nil && parsed.Host == "api.huifu.com" {
+		for key, list := range parsed.Query() {
+			values[key] = list
+		}
+	}
+
 	values.Set("source", "pc")
 	values.Set("order_id", tradeNo)
 	values.Set("jump_id", preOrder.PreOrderID)

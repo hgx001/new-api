@@ -177,8 +177,12 @@ logo/品牌色只能在斗拱控制台改，布局动不了。想要「自己说
   前端整页跳转过去，该页自己渲染金额、倒计时、订单票券、二维码。
 - **二维码内容**：仍是汇付收银台地址，但由本站拼（`huifuCashierQRContent`）：
   `https://api.huifu.com/hostingh5/?source=pc&order_id=&jump_id=&huifu_id=&req_date=&c=`，
-  参数与汇付官方 PC 收银台内部拼法一致，`c`（部署标识）**从预下单返回的 jump_url 原样取**，
-  不自己拼（拼错会让汇付走错环境）。
+  参数与汇付官方 PC 收银台内部拼法一致。
+  ⚠️ **必须从预下单返回的 `jump_url` 派生参数，不能只挑几个自己拼**：
+  汇付官方地址里除 `jump_id/huifu_id/c` 外还带 `bank_switch=Y`，漏掉它汇付页面会拼成
+  `bank_switch=undefined`（实测可见）。派生时**只取参数、origin 仍用写死的汇付地址** ——
+  防止外部地址混进二维码。
+  `c`（部署标识）从 `jump_url` 原样取，**不自己拼**（拼错会让汇付走错环境）。
 - ⚠️ **微信不能用「服务端直接拿二维码」**：汇付托管支付的微信通道只有 `T_JSAPI`（JSAPI），
   JSAPI 必须带用户 openId，而 openId 只在微信客户端内才有 —— 实测服务端调
   `hostingpay/hosting/hostingpay` 建 `T_JSAPI` 支付返回「openId和subOpenId不能都为空」。
@@ -200,6 +204,13 @@ logo/品牌色只能在斗拱控制台改，布局动不了。想要「自己说
   （部署到不同时区也不会算错）。
 - **回退**：前端跳转前校验是**站内相对路径**（`isSameSitePath`，拒绝 `//host`、`/\host` 这类
   协议相对 URL），不再跳站外。汇付 `jump_url` 仍随下单响应返回，便于排障与回退。
+- **轮询限流**：收银台 3 秒轮询一次支付状态，**不能用 `CriticalRateLimit`**（20 次/20 分钟，
+  是给「下单/改配置」这类敏感写接口用的，用在轮询上会让用户在收银台看到 429）。
+  三个只读轮询接口（`wechat/query`、`huifu/query`、`huifu/cashier/info`）统一走
+  `PaymentStatusRateLimit`（40 次/分钟/**按用户 ID** 计数，换 IP 绕不过），必须挂在 TokenAuth 之后。
+- **预下单过期**：汇付预下单窗口默认 10 分钟，过期后二维码扫不动。
+  页面按汇付给的 `time_expire`/`current_time` 算剩余时间，归零即停止轮询并转「已过期」态；
+  页面在过期后才打开（剩余时间为 0）也直接进过期态 —— 别让用户对着扫不动的二维码干等。
 
 
 
