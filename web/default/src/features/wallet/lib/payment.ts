@@ -33,7 +33,7 @@ import type { PresetAmount, TopupInfo } from '../types'
  */
 function isSafariBrowser(): boolean {
   return (
-    navigator.userAgent.indexOf('Safari') > -1 &&
+    navigator.userAgent.includes('Safari') &&
     navigator.userAgent.indexOf('Chrome') < 1
   )
 }
@@ -165,4 +165,34 @@ export function mergePresetAmounts(
     value: amount,
     discount: discounts[amount] || 1.0,
   }))
+}
+
+/**
+ * 支付方式副标题对应的 i18n key。
+ *
+ * 这里只返回 key，由组件用 t() 渲染（lib 不是 React 组件，拿不到响应式的 t）。
+ * 这些 key 是动态查表拿到的，不会被 t('...') 正则扫到，必须登记到
+ * src/i18n/static-keys.ts。
+ */
+const PAYMENT_METHOD_SUBTITLE_KEYS: Record<string, string> = {
+  [PAYMENT_TYPES.HUIFU]: 'Supports WeChat, Alipay and UnionPay',
+  [PAYMENT_TYPES.ALIPAY]: 'Pay with your Alipay account',
+  [PAYMENT_TYPES.WECHAT]: 'Scan and pay with WeChat Pay',
+  [PAYMENT_TYPES.WECHAT_NATIVE]: 'Scan and pay with WeChat Pay',
+  [PAYMENT_TYPES.STRIPE]: 'International cards accepted',
+  [PAYMENT_TYPES.CREEM]: 'Bank card and crypto payments',
+  [PAYMENT_TYPES.WAFFO]: 'Global payment methods',
+  [PAYMENT_TYPES.WAFFO_PANCAKE]: 'Global payment methods',
+}
+
+/**
+ * Get the i18n key describing a payment method, or undefined when unknown.
+ */
+export function getPaymentMethodSubtitleKey(
+  paymentType: string | undefined
+): string | undefined {
+  if (!paymentType) {
+    return undefined
+  }
+  return PAYMENT_METHOD_SUBTITLE_KEYS[paymentType]
 }

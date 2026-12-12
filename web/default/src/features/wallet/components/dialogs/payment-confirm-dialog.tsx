@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { Loader2 } from 'lucide-react'
+import { Loader2, ShieldCheck } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import {
@@ -48,25 +48,22 @@ interface PaymentConfirmDialogProps {
   usdExchangeRate?: number
 }
 
-export function PaymentConfirmDialog({
-  open,
-  onOpenChange,
-  onConfirm,
-  topupAmount,
-  paymentAmount,
-  paymentMethod,
-  calculating,
-  processing,
-  discountRate = DEFAULT_DISCOUNT_RATE,
-  usdExchangeRate = 1,
-}: PaymentConfirmDialogProps) {
+/**
+ * 付款确认弹窗：做成「票据」样式。
+ *
+ * 大号金额是唯一的主角，其余信息（充值金额、优惠、支付方式）退成次级行，
+ * 用户一眼能确认「我要付多少、怎么付」。
+ */
+export function PaymentConfirmDialog(props: PaymentConfirmDialogProps) {
   const { t } = useTranslation()
-  const hasDiscount = discountRate > 0 && discountRate < 1 && paymentAmount > 0
-  const originalAmount = hasDiscount ? paymentAmount / discountRate : 0
-  const discountAmount = hasDiscount ? originalAmount - paymentAmount : 0
-
+  const discountRate = props.discountRate ?? DEFAULT_DISCOUNT_RATE
+  const usdExchangeRate = props.usdExchangeRate ?? 1
+  const hasDiscount =
+    discountRate > 0 && discountRate < 1 && props.paymentAmount > 0
+  const originalAmount = hasDiscount ? props.paymentAmount / discountRate : 0
+  const discountAmount = hasDiscount ? originalAmount - props.paymentAmount : 0
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={props.open} onOpenChange={props.onOpenChange}>
       <AlertDialogContent className='max-sm:w-[calc(100vw-1.5rem)] sm:max-w-md'>
         <AlertDialogHeader>
           <AlertDialogTitle className='text-xl font-semibold'>
@@ -77,71 +74,91 @@ export function PaymentConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        <div className='space-y-3 py-3 sm:space-y-4 sm:py-4'>
-          <div className='flex items-center justify-between'>
-            <span className='text-muted-foreground text-sm'>
-              {t('Recharge Amount')}
-            </span>
-            <span className='text-lg font-semibold'>
-              {formatLocalMoney(topupAmount * usdExchangeRate)}
-            </span>
-          </div>
-
-          <div className='flex items-center justify-between'>
-            <span className='text-muted-foreground text-sm'>
+        {/* 金额票据 */}
+        <div className='border-border/60 bg-background/50 relative overflow-hidden rounded-2xl border p-5'>
+          <div
+            aria-hidden
+            className='from-primary/12 pointer-events-none absolute inset-0 bg-linear-to-b to-transparent'
+          />
+          <div className='relative text-center'>
+            <div className='text-muted-foreground text-xs font-medium tracking-wider uppercase'>
               {t('You Pay')}
-            </span>
-            {calculating ? (
-              <Skeleton className='h-6 w-24' />
-            ) : (
-              <div className='flex items-baseline gap-2'>
-                <span className='text-2xl font-semibold'>
-                  {formatLocalMoney(paymentAmount)}
+            </div>
+            <div className='mt-2 flex items-baseline justify-center gap-2'>
+              {props.calculating ? (
+                <Skeleton className='h-10 w-40' />
+              ) : (
+                <span className='text-foreground font-mono text-4xl font-bold tracking-tight tabular-nums'>
+                  {formatLocalMoney(props.paymentAmount)}
                 </span>
-                {hasDiscount && (
-                  <span className='text-muted-foreground text-sm line-through'>
-                    {formatLocalMoney(originalAmount)}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {hasDiscount && !calculating && (
-            <div className='bg-muted/50 rounded-lg p-3'>
-              <div className='flex items-center justify-between text-sm'>
-                <span className='text-muted-foreground'>{t('You save')}</span>
-                <span className='font-semibold text-green-600'>
+              )}
+              {hasDiscount && !props.calculating ? (
+                <span className='text-muted-foreground text-sm line-through'>
+                  {formatLocalMoney(originalAmount)}
+                </span>
+              ) : null}
+            </div>
+            {hasDiscount && !props.calculating ? (
+              <div className='mt-2 text-sm'>
+                <span className='text-muted-foreground'>{t('You save')}</span>{' '}
+                <span className='font-semibold text-emerald-600 dark:text-emerald-400'>
                   {formatLocalMoney(discountAmount)}
                 </span>
               </div>
-            </div>
-          )}
+            ) : null}
+          </div>
+          {/* 票据齿孔 */}
+          <div
+            aria-hidden
+            className='border-border/60 absolute inset-x-4 bottom-0 border-t border-dashed'
+          />
+        </div>
 
-          <div className='border-t pt-4'>
-            <div className='flex items-center justify-between'>
-              <span className='text-muted-foreground text-sm'>
-                {t('Payment Method')}
-              </span>
-              <div className='flex items-center gap-2'>
+        {/* 明细 */}
+        <div className='space-y-2.5'>
+          <div className='flex items-center justify-between gap-3'>
+            <span className='text-muted-foreground text-sm'>
+              {t('Recharge Amount')}
+            </span>
+            <span className='font-medium tabular-nums'>
+              {formatLocalMoney(props.topupAmount * usdExchangeRate)}
+            </span>
+          </div>
+          <div className='flex items-center justify-between gap-3'>
+            <span className='text-muted-foreground text-sm'>
+              {t('Payment Method')}
+            </span>
+            <span className='flex min-w-0 items-center gap-2'>
+              <span className='bg-muted/60 flex size-7 shrink-0 items-center justify-center rounded-lg'>
                 {getPaymentIcon(
-                  paymentMethod?.type,
-                  'h-4 w-4',
-                  paymentMethod?.icon,
-                  paymentMethod?.name
+                  props.paymentMethod?.type,
+                  'size-4',
+                  props.paymentMethod?.icon,
+                  props.paymentMethod?.name
                 )}
-                <span className='font-medium'>{paymentMethod?.name}</span>
-              </div>
-            </div>
+              </span>
+              <span className='truncate font-medium'>
+                {props.paymentMethod?.name}
+              </span>
+            </span>
+          </div>
+          <div className='text-muted-foreground flex items-center gap-2 pt-1 text-xs'>
+            <ShieldCheck aria-hidden className='text-primary/70 size-3.5' />
+            {t('Secure checkout, no extra fees')}
           </div>
         </div>
 
         <AlertDialogFooter className='grid grid-cols-2 gap-2 sm:flex'>
-          <AlertDialogCancel disabled={processing}>
+          <AlertDialogCancel disabled={props.processing}>
             {t('Cancel')}
           </AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm} disabled={processing}>
-            {processing && <Loader2 className='mr-2 h-4 w-4 animate-spin' />}
+          <AlertDialogAction
+            onClick={props.onConfirm}
+            disabled={props.processing}
+          >
+            {props.processing ? (
+              <Loader2 className='mr-2 h-4 w-4 animate-spin' />
+            ) : null}
             {t('Confirm Payment')}
           </AlertDialogAction>
         </AlertDialogFooter>

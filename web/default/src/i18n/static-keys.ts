@@ -565,4 +565,12 @@ export const STATIC_I18N_KEYS = [
   'Bandwidth',
   'Other',
   'Refund',
+
+  // Wallet payment method subtitles (looked up dynamically by payment type)
+  'Supports WeChat, Alipay and UnionPay',
+  'Pay with your Alipay account',
+  'Scan and pay with WeChat Pay',
+  'International cards accepted',
+  'Bank card and crypto payments',
+  'Global payment methods',
 ] as const
