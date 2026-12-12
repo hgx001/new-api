@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Checkout": "Thanh toán",
+    "Secure Checkout": "Thanh toán an toàn",
+    "Back to Wallet": "Quay lại ví",
+    "Loading checkout...": "Đang tải trang thanh toán...",
+    "Failed to load checkout": "Không tải được trang thanh toán",
+    "Order Number": "Mã đơn hàng",
+    "Payment Countdown": "Thời gian còn lại",
+    "Item": "Sản phẩm",
+    "Payee": "Bên nhận",
+    "Scan to pay": "Quét mã để thanh toán",
+    "Checkout unavailable": "Trang thanh toán không khả dụng",
+    "Your balance has been credited.": "Số dư đã được cộng.",
+    "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "Kết quả thanh toán do bên cung cấp dịch vụ xác nhận. Số dư được cộng tự động khi thanh toán thành công.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -32,6 +32,7 @@ import type {
   WechatPaymentResponse,
   WechatPaymentStatusResponse,
   HuifuPaymentStatusResponse,
+  HuifuCashierInfoResponse,
   AffiliateCodeResponse,
   AffiliateTransferResponse,
   BillingHistoryResponse,
@@ -172,6 +173,26 @@ export async function queryHuifuPayment(
     { trade_no: tradeNo },
     { skipBusinessError: true } as Record<string, unknown>
   )
+  return res.data
+}
+
+/**
+ * 取自有品牌收银台的展示信息。
+ *
+ * 只读接口：查一次汇付的预下单信息（金额/倒计时/商户名），并生成二维码内容。
+ * 订单归属由后端校验，前端拿不到别人的订单。
+ */
+export async function fetchHuifuCashierInfo(params: {
+  tradeNo: string
+  preOrderId: string
+}): Promise<HuifuCashierInfoResponse> {
+  const res = await api.get('/api/user/huifu/cashier/info', {
+    params: {
+      trade_no: params.tradeNo,
+      pre_order_id: params.preOrderId,
+    },
+    skipBusinessError: true,
+  } as Record<string, unknown>)
   return res.data
 }
 

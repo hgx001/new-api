@@ -23,6 +23,7 @@ import { Route as PricingIndexRouteImport } from './routes/pricing/index'
 import { Route as CanvasIndexRouteImport } from './routes/canvas/index'
 import { Route as BlogIndexRouteImport } from './routes/blog/index'
 import { Route as AboutIndexRouteImport } from './routes/about/index'
+import { Route as PayHuifuRouteImport } from './routes/pay/huifu'
 import { Route as OauthProviderRouteImport } from './routes/oauth/$provider'
 import { Route as ConsoleTopupRouteImport } from './routes/console/topup'
 import { Route as ConsoleLogRouteImport } from './routes/console/log'
@@ -144,6 +145,11 @@ const BlogIndexRoute = BlogIndexRouteImport.update({
 const AboutIndexRoute = AboutIndexRouteImport.update({
   id: '/about/',
   path: '/about/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PayHuifuRoute = PayHuifuRouteImport.update({
+  id: '/pay/huifu',
+  path: '/pay/huifu',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OauthProviderRoute = OauthProviderRouteImport.update({
@@ -471,6 +477,7 @@ export interface FileRoutesByFullPath {
   '/console/log': typeof ConsoleLogRoute
   '/console/topup': typeof ConsoleTopupRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/pay/huifu': typeof PayHuifuRoute
   '/about/': typeof AboutIndexRoute
   '/blog/': typeof BlogIndexRoute
   '/canvas/': typeof CanvasIndexRoute
@@ -538,6 +545,7 @@ export interface FileRoutesByTo {
   '/console/log': typeof ConsoleLogRoute
   '/console/topup': typeof ConsoleTopupRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/pay/huifu': typeof PayHuifuRoute
   '/about': typeof AboutIndexRoute
   '/blog': typeof BlogIndexRoute
   '/canvas': typeof CanvasIndexRoute
@@ -609,6 +617,7 @@ export interface FileRoutesById {
   '/console/log': typeof ConsoleLogRoute
   '/console/topup': typeof ConsoleTopupRoute
   '/oauth/$provider': typeof OauthProviderRoute
+  '/pay/huifu': typeof PayHuifuRoute
   '/about/': typeof AboutIndexRoute
   '/blog/': typeof BlogIndexRoute
   '/canvas/': typeof CanvasIndexRoute
@@ -679,6 +688,7 @@ export interface FileRouteTypes {
     | '/console/log'
     | '/console/topup'
     | '/oauth/$provider'
+    | '/pay/huifu'
     | '/about/'
     | '/blog/'
     | '/canvas/'
@@ -746,6 +756,7 @@ export interface FileRouteTypes {
     | '/console/log'
     | '/console/topup'
     | '/oauth/$provider'
+    | '/pay/huifu'
     | '/about'
     | '/blog'
     | '/canvas'
@@ -816,6 +827,7 @@ export interface FileRouteTypes {
     | '/console/log'
     | '/console/topup'
     | '/oauth/$provider'
+    | '/pay/huifu'
     | '/about/'
     | '/blog/'
     | '/canvas/'
@@ -878,6 +890,7 @@ export interface RootRouteChildren {
   ConsoleLogRoute: typeof ConsoleLogRoute
   ConsoleTopupRoute: typeof ConsoleTopupRoute
   OauthProviderRoute: typeof OauthProviderRoute
+  PayHuifuRoute: typeof PayHuifuRoute
   AboutIndexRoute: typeof AboutIndexRoute
   BlogIndexRoute: typeof BlogIndexRoute
   CanvasIndexRoute: typeof CanvasIndexRoute
@@ -988,6 +1001,13 @@ declare module '@tanstack/react-router' {
       path: '/about'
       fullPath: '/about/'
       preLoaderRoute: typeof AboutIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pay/huifu': {
+      id: '/pay/huifu'
+      path: '/pay/huifu'
+      fullPath: '/pay/huifu'
+      preLoaderRoute: typeof PayHuifuRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/oauth/$provider': {
@@ -1524,6 +1544,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConsoleLogRoute: ConsoleLogRoute,
   ConsoleTopupRoute: ConsoleTopupRoute,
   OauthProviderRoute: OauthProviderRoute,
+  PayHuifuRoute: PayHuifuRoute,
   AboutIndexRoute: AboutIndexRoute,
   BlogIndexRoute: BlogIndexRoute,
   CanvasIndexRoute: CanvasIndexRoute,

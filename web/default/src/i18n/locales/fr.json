@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Checkout": "Paiement",
+    "Secure Checkout": "Paiement sécurisé",
+    "Back to Wallet": "Retour au portefeuille",
+    "Loading checkout...": "Chargement du paiement...",
+    "Failed to load checkout": "Échec du chargement du paiement",
+    "Order Number": "Numéro de commande",
+    "Payment Countdown": "Temps restant",
+    "Item": "Article",
+    "Payee": "Bénéficiaire",
+    "Scan to pay": "Scannez pour payer",
+    "Checkout unavailable": "Paiement indisponible",
+    "Your balance has been credited.": "Votre solde a été crédité.",
+    "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "Le paiement est confirmé par le prestataire. Votre solde est crédité automatiquement dès que le paiement aboutit.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

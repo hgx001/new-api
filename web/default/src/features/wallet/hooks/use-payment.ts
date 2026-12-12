@@ -39,6 +39,20 @@ import {
 // Payment Hook
 // ============================================================================
 
+/**
+ * 校验跳转地址是本站的站内相对路径。
+ *
+ * 汇付收银台是本站自有页面（后端返回 `/pay/huifu?...`），所以只允许站内路径：
+ * 既防止后端被改坏/被篡改时把用户送去站外，也避免 `//evil.com` 这种
+ * 「协议相对 URL」被当成站内地址。
+ */
+function isSameSitePath(url: string): boolean {
+  if (!url.startsWith('/')) return false
+  // `//host` 与 `/\host` 都会被浏览器当成站外地址。
+  if (url.startsWith('//') || url.startsWith('/\\')) return false
+  return true
+}
+
 export function usePayment() {
   const [amount, setAmount] = useState<number>(0)
   const [calculating, setCalculating] = useState(false)
@@ -128,16 +142,11 @@ export function usePayment() {
               }
               window.location.assign(checkoutUrl.href)
             } else if (paymentType === PAYMENT_TYPES.HUIFU) {
-              // 汇付斗拱「统一收银台」：后端返回收银台跳转地址（jump_url），
-              // 浏览器直接跳转过去付款，额度只由异步通知入账。
-              const cashierUrl = new URL(url)
-              if (
-                cashierUrl.protocol !== 'https:' ||
-                !(
-                  cashierUrl.hostname === 'huifu.com' ||
-                  cashierUrl.hostname.endsWith('.huifu.com')
-                )
-              ) {
+              // 汇付斗拱「统一收银台」：后端返回**本站自有收银台**地址，
+              // 金额/倒计时/二维码都由本站渲染（汇付的收银台页面由汇付托管，改不了样式）。
+              // 跳转目标必须是本站地址 —— 站点地址由浏览器当前 origin 解析，
+              // 这里只校验它是站内相对路径，防止把用户送去站外。
+              if (!isSameSitePath(url)) {
                 toast.error(i18next.t('Invalid payment redirect URL'))
                 return false
               }
@@ -147,7 +156,7 @@ export function usePayment() {
                 'huifu_pending_trade_no',
                 String('trade_no' in response.data ? response.data.trade_no : '')
               )
-              window.location.assign(cashierUrl.href)
+              window.location.assign(url)
             } else {
               submitPaymentForm(url, response.data)
             }

@@ -86,6 +86,33 @@ export type HuifuPaymentStatusResponse = ApiResponse<{
 }>
 
 /**
+ * 自有品牌收银台的展示数据。
+ *
+ * `qr_content` 是二维码里的文本：汇付收银台地址（微信扫码后由微信客户端完成
+ * JSAPI 支付）。本站只渲染界面，不参与支付与入账。
+ */
+export type HuifuCashierInfo = {
+  trade_no: string
+  pre_order_id?: string
+  req_date?: string
+  /** 应付金额（元，字符串） */
+  amount?: string
+  /** 商品名 */
+  goods_desc?: string
+  /** 收款商户名 */
+  merchant_name?: string
+  /** 二维码内容 */
+  qr_content?: string
+  /** 剩余支付秒数 */
+  remaining_seconds?: number
+  /** 汇付侧过期时间 yyyyMMddHHmmss */
+  time_expire?: string
+  status?: string
+}
+
+export type HuifuCashierInfoResponse = ApiResponse<HuifuCashierInfo>
+
+/**
  * Creem product configuration
  */
 export interface CreemProduct {

@@ -167,7 +167,41 @@ PC 网站收款只有 Native 一种形态（H5 要手机浏览器、JSAPI 要微
 - 支付宝直连的代码**保留**（服务器购买、VPN 订阅两条业务线仍复用它的回调），
   本轮只是把它从充值页的 `PayMethods` 里摘掉。
 
-## 汇付密钥轮换（2026-12-11 已实际执行一次）
+## 自有品牌收银台（2026-12-12 接入，取代汇付托管的收银台页面）
+
+汇付的收银台页面（`api.huifu.com/hostingh5/...`）由汇付托管，商户**改不了它的样式** ——
+logo/品牌色只能在斗拱控制台改，布局动不了。想要「自己说了算」的收银台，只能由本站自己渲染界面。
+
+- **结构**：`/api/user/pay` 下单后不再跳汇付页面，而是返回**本站**收银台地址
+  `/pay/huifu?trade_no=<>&pre_order_id=<>`（后端 `huifuCashierPageURL`）。
+  前端整页跳转过去，该页自己渲染金额、倒计时、订单票券、二维码。
+- **二维码内容**：仍是汇付收银台地址，但由本站拼（`huifuCashierQRContent`）：
+  `https://api.huifu.com/hostingh5/?source=pc&order_id=&jump_id=&huifu_id=&req_date=&c=`，
+  参数与汇付官方 PC 收银台内部拼法一致，`c`（部署标识）**从预下单返回的 jump_url 原样取**，
+  不自己拼（拼错会让汇付走错环境）。
+- ⚠️ **微信不能用「服务端直接拿二维码」**：汇付托管支付的微信通道只有 `T_JSAPI`（JSAPI），
+  JSAPI 必须带用户 openId，而 openId 只在微信客户端内才有 —— 实测服务端调
+  `hostingpay/hosting/hostingpay` 建 `T_JSAPI` 支付返回「openId和subOpenId不能都为空」。
+  所以微信扫码必须走「URL 二维码」：扫一扫打开汇付地址 → 微信客户端内带 openId → 完成 JSAPI。
+  这与汇付官方收银台的行为完全一致（它内部也是拼这个 URL 再转二维码）。
+  支付宝（`A_NATIVE`）服务端可拿到真二维码（`qr.alipay.com/...`），但同一笔预下单
+  **只能绑一个支付方式**（第二次返回「您在支付宝已存在订单」），切换方式需重新预下单。
+- **两条链路的边界（不可混淆）**：
+  - `hostingpay/querypreorder`：**不验签**，只用于「读展示信息」（金额/倒计时/商品/商户/二维码内容）。
+    它**绝不能做入账依据**。
+  - `v2` 已签名接口（preorder / queryorderinfo）：唯一能改钱的两条路。
+  - **入账仍然只认**已验签的异步通知（`HuifuNotify`）与已验签的主动查单（`QueryHuifuTopUp`）。
+    收银台页面只负责「展示」与「轮询读状态」，前端轮询不会自己加额度。
+- **归属校验**（`huifuCashierInfo`）：本地订单必须属于当前用户且 `PaymentProvider=huifu`；
+  拿到汇付数据后还要核对 `req_seq_id` 与本地 `trade_no` 一致、`huifu_id` 与 `HuifuSysID` 一致 ——
+  防止前端传了别人的 `pre_order_id` 套出金额/商户名。
+- **展示接口不依赖 IP 白名单**：`querypreorder` 实测最小请求头即可通（`hostingpay` 的写接口才要白名单）。
+- **倒计时**：用汇付给的 `time_expire` 与 `current_time` 两串相减，不依赖服务器本地时区
+  （部署到不同时区也不会算错）。
+- **回退**：前端跳转前校验是**站内相对路径**（`isSameSitePath`，拒绝 `//host`、`/\host` 这类
+  协议相对 URL），不再跳站外。汇付 `jump_url` 仍随下单响应返回，便于排障与回退。
+
+
 
 两对密钥，职责不能混：
 

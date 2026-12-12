@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Checkout": "お支払い",
+    "Secure Checkout": "安全な決済",
+    "Back to Wallet": "ウォレットに戻る",
+    "Loading checkout...": "読み込み中...",
+    "Failed to load checkout": "決済情報の読み込みに失敗しました",
+    "Order Number": "注文番号",
+    "Payment Countdown": "残り時間",
+    "Item": "商品",
+    "Payee": "受取先",
+    "Scan to pay": "スキャンして支払う",
+    "Checkout unavailable": "決済画面を利用できません",
+    "Your balance has been credited.": "残高が加算されました。",
+    "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "お支払いの確認は決済事業者が行います。支払いが完了すると残高は自動で加算されます。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

@@ -25,6 +25,21 @@ const newKeys = {
     'International cards accepted': 'International cards accepted',
     'Bank card and crypto payments': 'Bank card and crypto payments',
     'Global payment methods': 'Global payment methods',
+    // 自有品牌收银台
+    Checkout: 'Checkout',
+    'Secure Checkout': 'Secure Checkout',
+    'Back to Wallet': 'Back to Wallet',
+    'Loading checkout...': 'Loading checkout...',
+    'Failed to load checkout': 'Failed to load checkout',
+    'Order Number': 'Order Number',
+    'Payment Countdown': 'Payment Countdown',
+    Item: 'Item',
+    Payee: 'Payee',
+    'Scan to pay': 'Scan to pay',
+    'Checkout unavailable': 'Checkout unavailable',
+    'Your balance has been credited.': 'Your balance has been credited.',
+    'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
+      'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.',
   },
   zh: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -41,6 +56,21 @@ const newKeys = {
     'International cards accepted': '支持境外银行卡',
     'Bank card and crypto payments': '支持银行卡与加密货币支付',
     'Global payment methods': '全球支付方式',
+    // 自有品牌收银台
+    Checkout: '收银台',
+    'Secure Checkout': '安全结算',
+    'Back to Wallet': '返回钱包',
+    'Loading checkout...': '正在加载收银台...',
+    'Failed to load checkout': '获取收银台信息失败',
+    'Order Number': '订单编号',
+    'Payment Countdown': '支付剩余时间',
+    Item: '商品',
+    Payee: '收款方',
+    'Scan to pay': '扫码支付',
+    'Checkout unavailable': '收银台不可用',
+    'Your balance has been credited.': '额度已到账。',
+    'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
+      '支付结果由支付服务商确认，付款成功后额度自动到账。',
   },
   fr: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -62,6 +92,21 @@ const newKeys = {
     'Bank card and crypto payments':
       'Paiement par carte bancaire ou cryptomonnaie',
     'Global payment methods': 'Modes de paiement internationaux',
+    // 自有品牌收银台
+    Checkout: 'Paiement',
+    'Secure Checkout': 'Paiement sécurisé',
+    'Back to Wallet': 'Retour au portefeuille',
+    'Loading checkout...': 'Chargement du paiement...',
+    'Failed to load checkout': 'Échec du chargement du paiement',
+    'Order Number': 'Numéro de commande',
+    'Payment Countdown': 'Temps restant',
+    Item: 'Article',
+    Payee: 'Bénéficiaire',
+    'Scan to pay': 'Scannez pour payer',
+    'Checkout unavailable': 'Paiement indisponible',
+    'Your balance has been credited.': 'Votre solde a été crédité.',
+    'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
+      'Le paiement est confirmé par le prestataire. Votre solde est crédité automatiquement dès que le paiement aboutit.',
   },
   ja: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -80,6 +125,21 @@ const newKeys = {
     'International cards accepted': '海外カードも利用可能です',
     'Bank card and crypto payments': 'クレジットカードと暗号資産に対応',
     'Global payment methods': '世界の支払い方法',
+    // 自有品牌收银台
+    Checkout: 'お支払い',
+    'Secure Checkout': '安全な決済',
+    'Back to Wallet': 'ウォレットに戻る',
+    'Loading checkout...': '読み込み中...',
+    'Failed to load checkout': '決済情報の読み込みに失敗しました',
+    'Order Number': '注文番号',
+    'Payment Countdown': '残り時間',
+    Item: '商品',
+    Payee: '受取先',
+    'Scan to pay': 'スキャンして支払う',
+    'Checkout unavailable': '決済画面を利用できません',
+    'Your balance has been credited.': '残高が加算されました。',
+    'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
+      'お支払いの確認は決済事業者が行います。支払いが完了すると残高は自動で加算されます。',
   },
   ru: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -101,6 +161,21 @@ const newKeys = {
     'Bank card and crypto payments':
       'Оплата банковской картой или криптовалютой',
     'Global payment methods': 'Международные способы оплаты',
+    // 自有品牌收银台
+    Checkout: 'Оплата',
+    'Secure Checkout': 'Безопасная оплата',
+    'Back to Wallet': 'Назад в кошелёк',
+    'Loading checkout...': 'Загрузка страницы оплаты...',
+    'Failed to load checkout': 'Не удалось загрузить страницу оплаты',
+    'Order Number': 'Номер заказа',
+    'Payment Countdown': 'Осталось времени',
+    Item: 'Товар',
+    Payee: 'Получатель',
+    'Scan to pay': 'Отсканируйте для оплаты',
+    'Checkout unavailable': 'Страница оплаты недоступна',
+    'Your balance has been credited.': 'Баланс пополнен.',
+    'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
+      'Оплату подтверждает платёжный провайдер. Баланс пополняется автоматически после успешной оплаты.',
   },
   vi: {
     'Requests carrying a reference video, or more than 10 reference images or 5 reference audios, stay on the Youzan channel.':
@@ -120,6 +195,21 @@ const newKeys = {
     'Bank card and crypto payments':
       'Thanh toán bằng thẻ ngân hàng hoặc tiền mã hóa',
     'Global payment methods': 'Phương thức thanh toán toàn cầu',
+    // 自有品牌收银台
+    Checkout: 'Thanh toán',
+    'Secure Checkout': 'Thanh toán an toàn',
+    'Back to Wallet': 'Quay lại ví',
+    'Loading checkout...': 'Đang tải trang thanh toán...',
+    'Failed to load checkout': 'Không tải được trang thanh toán',
+    'Order Number': 'Mã đơn hàng',
+    'Payment Countdown': 'Thời gian còn lại',
+    Item: 'Sản phẩm',
+    Payee: 'Bên nhận',
+    'Scan to pay': 'Quét mã để thanh toán',
+    'Checkout unavailable': 'Trang thanh toán không khả dụng',
+    'Your balance has been credited.': 'Số dư đã được cộng.',
+    'Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.':
+      'Kết quả thanh toán do bên cung cấp dịch vụ xác nhận. Số dư được cộng tự động khi thanh toán thành công.',
   },
 }
 

@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Checkout": "收银台",
+    "Secure Checkout": "安全结算",
+    "Back to Wallet": "返回钱包",
+    "Loading checkout...": "正在加载收银台...",
+    "Failed to load checkout": "获取收银台信息失败",
+    "Order Number": "订单编号",
+    "Payment Countdown": "支付剩余时间",
+    "Item": "商品",
+    "Payee": "收款方",
+    "Scan to pay": "扫码支付",
+    "Checkout unavailable": "收银台不可用",
+    "Your balance has been credited.": "额度已到账。",
+    "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "支付结果由支付服务商确认，付款成功后额度自动到账。",
     "360": "360",
     "1000": "1000",
     "10000": "10000",

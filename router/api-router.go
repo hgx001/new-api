@@ -339,6 +339,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.POST("/wechat/query", middleware.CriticalRateLimit(), controller.QueryWechatTopUp)
 				// 汇付收银台回跳后的状态轮询：异步通知丢失时主动查单兜底，验签与入账口径同回调。
 				selfRoute.POST("/huifu/query", middleware.CriticalRateLimit(), controller.QueryHuifuTopUp)
+				// 自有品牌收银台：只读取展示信息（金额/倒计时/商品/商户/二维码内容），不改订单状态。
+				selfRoute.GET("/huifu/cashier/info", middleware.CriticalRateLimit(), controller.HuifuCashierInfo)
 				selfRoute.POST("/vpn/order", middleware.CriticalRateLimit(), controller.RequestVpnOrder)
 				selfRoute.GET("/vpn/orders", controller.GetVpnMyOrders)
 				selfRoute.GET("/vpn/key", controller.GetVpnMyKey)

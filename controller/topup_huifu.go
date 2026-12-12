@@ -424,7 +424,21 @@ func RequestHuifu(c *gin.Context, amount int64, group string) {
 		return
 	}
 	logger.LogInfo(c.Request.Context(), fmt.Sprintf("汇付收银台下单成功 user_id=%d trade_no=%s pre_order_id=%s money=%s", userID, tradeNo, result.PreOrderID, payMoney.StringFixed(2)))
-	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{"url": result.JumpURL, "trade_no": tradeNo}})
+	// 自有品牌收银台：前端跳到本站的收银台页面，由本站渲染金额/倒计时/二维码，
+	// 汇付只负责收款。二维码内容与入账口径都仍由汇付侧完成，见 topup_huifu_cashier.go。
+	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{
+		"url":         huifuCashierPageURL(tradeNo, result.PreOrderID),
+		"trade_no":    tradeNo,
+		"pre_order_id": result.PreOrderID,
+		"jump_url":    result.JumpURL,
+	}})
+}
+
+// huifuCashierPageURL 返回本站自有收银台页面地址。
+//
+// 相对路径：前端拿去做整页跳转，最终落点由浏览器解析成当前站点地址。
+func huifuCashierPageURL(tradeNo string, preOrderID string) string {
+	return fmt.Sprintf("/pay/huifu?trade_no=%s&pre_order_id=%s", url.QueryEscape(tradeNo), url.QueryEscape(preOrderID))
 }
 
 // huifuValidateNotifyMerchant 校验通知确实属于本站商户。

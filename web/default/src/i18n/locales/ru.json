@@ -1,5 +1,18 @@
 {
   "translation": {
+    "Checkout": "Оплата",
+    "Secure Checkout": "Безопасная оплата",
+    "Back to Wallet": "Назад в кошелёк",
+    "Loading checkout...": "Загрузка страницы оплаты...",
+    "Failed to load checkout": "Не удалось загрузить страницу оплаты",
+    "Order Number": "Номер заказа",
+    "Payment Countdown": "Осталось времени",
+    "Item": "Товар",
+    "Payee": "Получатель",
+    "Scan to pay": "Отсканируйте для оплаты",
+    "Checkout unavailable": "Страница оплаты недоступна",
+    "Your balance has been credited.": "Баланс пополнен.",
+    "Payment is confirmed by the payment provider. Your balance is credited automatically once the payment succeeds.": "Оплату подтверждает платёжный провайдер. Баланс пополняется автоматически после успешной оплаты.",
     "360": "360",
     "1000": "1000",
     "10000": "10000",
