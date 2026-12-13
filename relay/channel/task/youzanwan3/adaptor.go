@@ -320,14 +320,16 @@ func validateWan30PxExplicitResolution(req relaycommon.TaskSubmitReq, info *rela
 	return nil
 }
 
-// validateSd25YgExplicitResolution 校验 sd2.5-yg 请求显式要的分辨率。
+// validateSd25YgExplicitResolution 校验 sd2.5-yg 请求显式要的档位。
 //
-// 上游只有 **480p / 720p** 两档（/api/pricing 的 resolution enum 只有这两个值），
+// 上游只支持 **480p / 720p** 两档（/api/pricing 的 resolution enum 只有这两个值），
 // 1080P / 4K / 2K 这些写法上游没有。所以显式越界**必须 400**：
 // normalizeResolutionForModel 对 sd2.5-yg 遇到不认识的档位返回空串，
 // resolve 一路找不到就会落到缺省 **720P** —— 不拦就是「客户要 1080P、
-// 拿到 720P 的片，一声不吭」。本商品两档同价，改档不涉及钱，但涉及交付质量，
-// 静默降档照样是错交付。
+// 拿到 720P 的片，一声不吭」，而且 720P 现在比 480P 贵，静默改档还会偷换价。
+//
+// ⚠️ `size` 也要卡：客户只传 `size:\\\\1920x1080` 不带 resolution 时，上面那道
+// 档位归一根本用不上（size 只用来推档位），不在这里拦就会静默降成 720P。
 func validateSd25YgExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskError {
 	if !isSd25YgModel(req.Model) {
 		return nil
@@ -354,6 +356,21 @@ func validateSd25YgExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskEr
 		// 客户要的档位就这样静默消失了。
 		if normalizeResolutionForModel(sd25YgModel, normalizeResolution(trimmed)) == "" {
 			return rejected(trimmed)
+		}
+	}
+	// size：只在显式给了 size 且推不出档位时拒。推得出（1280x720 / 854x480 等）放行。
+	sizes := make([]string, 0, 2)
+	if strings.TrimSpace(req.Size) != "" {
+		sizes = append(sizes, req.Size)
+	}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["size"].(string); ok && strings.TrimSpace(raw) != "" {
+			sizes = append(sizes, raw)
+		}
+	}
+	for _, raw := range sizes {
+		if sd25YgResolutionFromSize(raw) == "" {
+			return rejected(raw)
 		}
 	}
 	return nil
@@ -875,6 +892,9 @@ func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycomm
 				// 家族的 30 秒合计口径（kivo / mw-sd2.5-flash 同值）。
 				// 取 30 而不是站内默认 15：15 秒是 wan3.0-video 的约束，套到 SD2.5
 				// 上会把上游接受的 16–30 秒素材本地 400 掉。
+				// 单条也与合计同值（30），只让「合计 30 秒」真正生效 —— 单条留 15 秒
+				// 仍会凭空拦掉一条 16–30 秒的参考片，而文档没这条限制。
+				singleLimit = sd25YgMaxReferenceVideoSeconds
 				totalLimit = sd25YgMaxReferenceVideoSeconds
 			}
 		}
@@ -1378,11 +1398,11 @@ func normalizeResolutionForModel(model, resolution string) string {
 		}
 	}
 	if isSd25YgModel(model) {
-		// sd2.5-yg：上游只有 **480P / 720P** 两档，且两档**同价**（¥4.5/条）。
+		// sd2.5-yg：上游只有 **480P / 720P** 两档（逐档定价 480P ¥4.50 / 720P ¥5.00）。
 		//
-		// 两档都放行：同价不存在「要便宜档、按贵档收」的问题，客户要 480P 就给
-		// 480P 的片。1080P 上游没有这一档 —— 显式要 1080P 在校验阶段 400
-		// （静默降档 =「付了 1080P 的钱拿 720P 的片」）。
+		// 两档都放行：客户要 480P 就给 480P 的片、按 480P 收费。1080P 上游没有这一档
+		//——显式要 1080P 在校验阶段 400（静默降档 =「付了 720P 的钱拿 720P 的片」，
+		// 而客户本来可能只想要 480P）。
 		switch resolution {
 		case "480P", "720P":
 			return resolution
@@ -1461,7 +1481,7 @@ func defaultResolutionForModel(model string) string {
 		return kivoDefaultResolution
 	}
 	if isSd25YgModel(model) {
-		// sd2.5-yg 缺省 720P（文档示例值；同价时不替客户降质）。
+		// sd2.5-yg 缺省 720P（文档示例值）：按 720P 交付并收 ¥5.00，不替客户降质。
 		return sd25YgDefaultResolution
 	}
 	if isWan30PxModel(model) {
@@ -2872,6 +2892,29 @@ func hkWan3AudioEnabled(req relaycommon.TaskSubmitReq) bool {
 //   - seconds 是**整数**（其它模型下发的是字符串，那是旧协议的习惯）；
 //   - size 必须是四个固定值之一（由分辨率档 × 画幅推导，见 wan30ProSizeByRatio）；
 //   - 素材是三个**顶层数组**，不是 media。
+func buildWan30ProRequestBody(
+	req relaycommon.TaskSubmitReq,
+	upstreamModel, prompt string,
+	media []relaycommon.TaskMedia,
+) ([]byte, error) {
+	resolution := resolveResolutionForModel(req, req.Model)
+	ratio := resolveRatio(req)
+	size := wan30ProSizeByRatio[resolution+"/"+ratio]
+	if size == "" {
+		// 理论上到不了：分辨率已归一为 720P/1080P、画幅已归一到白名单。
+		// 真到了说明调用顺序被人改坏了 —— 明确报错，不要静默发一个上游不认的 size。
+		return nil, errors.Errorf(
+			"wan-3.0-pro 无法推导合法 size：resolution=%q ratio=%q", resolution, ratio)
+	}
+	body := map[string]interface{}{
+		"model":   upstreamModel,
+		"prompt":  prompt,
+		"seconds": resolveDurationForModel(req, req.Model),
+		"size":    size,
+	}
+	appendMediaArrays(body, media)
+	return common.Marshal(body)
+}
 
 // buildSd25YgRequestBody 按上游 sd2.5-yg 的契约构造请求体。
 //
@@ -2913,30 +2956,6 @@ func buildSd25YgRequestBody(
 	return common.Marshal(body)
 }
 
-func buildWan30ProRequestBody(
-	req relaycommon.TaskSubmitReq,
-	upstreamModel, prompt string,
-	media []relaycommon.TaskMedia,
-) ([]byte, error) {
-	resolution := resolveResolutionForModel(req, req.Model)
-	ratio := resolveRatio(req)
-	size := wan30ProSizeByRatio[resolution+"/"+ratio]
-	if size == "" {
-		// 理论上到不了：分辨率已归一为 720P/1080P、画幅已归一到白名单。
-		// 真到了说明调用顺序被人改坏了 —— 明确报错，不要静默发一个上游不认的 size。
-		return nil, errors.Errorf(
-			"wan-3.0-pro 无法推导合法 size：resolution=%q ratio=%q", resolution, ratio)
-	}
-	body := map[string]interface{}{
-		"model":   upstreamModel,
-		"prompt":  prompt,
-		"seconds": resolveDurationForModel(req, req.Model),
-		"size":    size,
-	}
-	appendMediaArrays(body, media)
-	return common.Marshal(body)
-}
-
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
 	req, err := relaycommon.GetTaskRequest(c)
 	if err != nil {
@@ -2964,16 +2983,17 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	if isPerCallModel(modelName) {
 		return nil
 	}
-	// sd2.5-yg：**按条一口价 ¥4.5**，与分辨率、时长、参考素材全部无关。
+	// sd2.5-yg：**按条 + 分辨率档**（2026-12-13 定价：480P ¥4.50 / 720P ¥5.00）。
 	//
-	// 上游 billing_expr 四个 tier 都是 per_call 3.0（480p/720p × 有无参考视频），
-	// 所以本站也对两档一价。这里返回 **nil**（不是 {"size":1}）：
-	//   - 返回 nil = 「售价就是 ModelPrice 本身」，与按次档同一契约；
-	//   - 千万不能带 seconds：¥4.5 × 30 秒 = ¥135（超收 30 倍）；
-	//   - 也不需要 size 倍率：两档同价，放一个 1.0 进去只是多一层可错的地方。
-	// 配套前提：sd2.5-yg 已登记进 constant.TaskPerCallModels（否则路由层补秒数时照乘）。
+	// 两档不同价 → 走 size 倍率；**绝不能带 seconds**
+	//（带了就是 ¥4.5 × 30 秒 = ¥135，与 wan-3.0-pro 那条注释记的是同一个坑）。
+	//
+	// ⚠️ 本模型**不能**进 constant.TaskPerCallModels：那个名单会在
+	// mergeEstimatedRatios / applyBillingRatios / resolveSubmitQuota 三处
+	// 清空全部倍率，720P 的 1.111111 被抹掉 → 每单少收 ¥0.50。
 	if isSd25YgModel(modelName) {
-		return nil
+		resolution := resolveResolutionForModel(req, modelName)
+		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
 	}
 	// wan-3.0-pro 是「按条 + 分辨率档」：¥5.0/条（720P）、¥7.0/条（1080P），
 	// **与时长无关**、参考视频秒数也不并入。
@@ -3098,9 +3118,15 @@ func resolutionRatioForModel(model, resolution string) float64 {
 	if isPerCallModel(model) {
 		return 1
 	}
-	// sd2.5-yg：两档同价（¥4.5/条），倍率恒 1。
-	// EstimateBilling 已返回 nil（不产生 size 倍率），这里是双保险。
+	// sd2.5-yg：逐档定价（480P ¥4.50 / 720P ¥5.00），先读动态倍率（价格同步任务
+	// 写入的 YouzanWan3Pricing），读不到再用代码常量表。
 	if isSd25YgModel(model) {
+		if ratio, ok := youzanwan3_setting.GetResolutionRatio(sd25YgModel, resolution); ok {
+			return ratio
+		}
+		if ratio := sd25YgResolutionSizeRatio[resolution]; ratio > 0 {
+			return ratio
+		}
 		return 1
 	}
 	if isTehuiModel(model) {

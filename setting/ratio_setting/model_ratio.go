@@ -506,12 +506,14 @@ var defaultModelPrice = map[string]float64{
 	"happywan":       0.18 / USD2RMB,
 	"happywan-prime": 0.258 / USD2RMB,
 	// sd2.5-yg（有赞 Wan3，type=63）2026-12-12 上架：
-	// 上游 billing_expr **按条一口价** ¥3.0/条（480p/720p × 有无参考视频 四个 tier 同价），
-	// 对外设备 2026-12-12 口径 **¥4.5/条**（毛利 ¥1.5/条）。
+	// 上游 billing_expr **按条** ¥3.0/条（480p/720p × 有无参考视频 四个 tier 同成本）。
+	// 对外（2026-12-13 用户口径）480P **¥4.50** / 720P **¥5.00**。
 	//
 	// ⚠️ 这是**按条**键，值单位是「人民币/条」（不是 ¥/秒）：4.5/7.3 ≈ 0.6164383561643836。
-	// 两档分辨率**同价**，所以不需要 size 倍率；adaptor 的 EstimateBilling 返回 nil。
-	// ⚠️ 与 youzanwan3_setting.FixedPrices 成对：那边改价，这里同步改。
+	// 只能写 **480P 基准档**（最低价档），720P 由
+	// sd25YgResolutionSizeRatio（5.00/4.50）/ YouzanWan3Pricing.Ratios 乘上去，
+	// 多处必须成对改。
+	// ⚠️ 两档不同价 → 本模型**不能**进 constant.TaskPerCallModels（会清空 size 倍率）。
 	"sd2.5-yg": 4.5 / USD2RMB,
 	// T3-seedance-2.5 已于 2026-11-24 下架（同渠道换成上面两档），
 	// 2026-11-30 重新上架（720p 一档 ¥4.8/次），见上方价格键。

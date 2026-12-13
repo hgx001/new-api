@@ -61,24 +61,39 @@ func TestSd25YgIsNotPromoFamilyMember(t *testing.T) {
 	require.Equal(t, "sd2.5-yg", got, "sd2.5-yg 不得被改派到任何促销族/常驻目标")
 }
 
-// 按条一口价：必须登记进 TaskPerCallModels，否则路由层补秒数时会照乘。
-func TestSd25YgRegisteredAsPerCallModel(t *testing.T) {
-	require.True(t, constant.IsTaskPerCallModel(sd25YgModel),
-		"sd2.5-yg 是一口价商品，必须进 constant.TaskPerCallModels")
+// ⚠️ sd2.5-yg **必须不** 在 TaskPerCallModels 里：2026-12-13 起两档不同价
+// （480P ¥4.50 / 720P ¥5.00），靠 size 倍率表达 720P 溢价。名单会在
+// mergeEstimatedRatios / applyBillingRatios / resolveSubmitQuota 三处
+// 清空全部倍率 → 720P 只收 ¥4.50，每单少收 ¥0.50。
+func TestSd25YgNotInPerCallList(t *testing.T) {
+	require.False(t, constant.IsTaskPerCallModel(sd25YgModel),
+		"sd2.5-yg 两档不同价，登进按次名单会清空 size 倍率，少收 720P 的溢价")
+	require.False(t, constant.IsSeedance25Family(sd25YgModel))
 }
 
-// EstimateBilling 必须返回 nil：任何 seconds / size 倍率都会把 ¥4.5 乘歪。
-// 走真入口（gin context + RelayInfo）断言，覆盖不同分辨率与时长组合。
-func TestSd25YgEstimateBillingReturnsNil(t *testing.T) {
+// EstimateBilling 必须返 **{"size": ratio}**，且**绝不能带 seconds**：
+// 带了就把 ¥4.5 乘成 ¥4.5 × 30 = ¥135。
+// 走真入口（gin context + RelayInfo）断言。
+func TestSd25YgEstimateBillingSizeOnly(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, resolution := range []string{"", "480P", "720P"} {
+	cases := []struct {
+		resolution string
+		want       float64
+	}{
+		{"", 5.0 / 4.5},     // 不传 → 缺省 720P
+		{"480P", 1.0},       // 最低价档
+		{"720P", 5.0 / 4.5}, // 溢价档
+	}
+	for _, tc := range cases {
 		for _, seconds := range []int{4, 5, 15, 30} {
 			context, _ := gin.CreateTestContext(httptest.NewRecorder())
-			context.Set("task_request", sd25YgReq(seconds, resolution, ""))
+			context.Set("task_request", sd25YgReq(seconds, tc.resolution, ""))
 			info := &relaycommon.RelayInfo{OriginModelName: sd25YgModel}
-			require.Nil(t, (&TaskAdaptor{}).EstimateBilling(context, info),
-				"sd2.5-yg 按条一口价，EstimateBilling 必须返回 nil（resolution=%q seconds=%d）",
-				resolution, seconds)
+			got := (&TaskAdaptor{}).EstimateBilling(context, info)
+			require.Equal(t, map[string]float64{"size": tc.want}, got,
+				"resolution=%q seconds=%d", tc.resolution, seconds)
+			require.NotContains(t, got, "seconds",
+				"按条计价绝不能带 seconds（¥4.5 × 30 = ¥135）")
 		}
 	}
 }
@@ -282,12 +297,23 @@ func TestSd25YgGenerationNotCappedWithReferenceVideo(t *testing.T) {
 }
 
 // 两档同价 → size 倍率恒 1。定价三处成对（ModelPrice 4.5/7.3 + 倍率 + 档位表）。
+// 两档逐档定价：480P ¥4.50（基准）→ 720P ¥5.00（倍率 5.0/4.5）。
 func TestSd25YgRatioTableConsistent(t *testing.T) {
-	for _, resolution := range sd25YgResolutions {
-		require.Equal(t, 1.0, resolutionRatioForModel(sd25YgModel, resolution),
-			"%s 的 size 倍率必须是 1（两档同价 ¥4.5/条）", resolution)
-	}
 	require.Len(t, sd25YgResolutions, 2, "上游只有 480p / 720p 两档")
+	require.Equal(t, 1.0, resolutionRatioForModel(sd25YgModel, "480P"),
+		"480P 是基准档（最低价）")
+	require.InDelta(t, 5.0/4.5, resolutionRatioForModel(sd25YgModel, "720P"), 1e-12,
+		"720P 倍率必须是 5.00/4.50")
+}
+
+// 定价成对关系：ModelPrice（4.50 基准）× 720P 倍率 = 5.00。
+// 任何一处改价另一处不改，这条就会报。
+func TestSd25YgPriceMath(t *testing.T) {
+	const basePrice = 4.5
+	const want720 = 5.0
+	require.InDelta(t, want720, basePrice*resolutionRatioForModel(sd25YgModel, "720P"), 1e-12,
+		"480P ¥4.50 + 倍率 5/4.5 应当等于 720P ¥5.00")
+	require.InDelta(t, basePrice, basePrice*resolutionRatioForModel(sd25YgModel, "480P"), 1e-12)
 }
 
 // 画幅表与上游文档一致：有 21:9，没有 adaptive / auto。
