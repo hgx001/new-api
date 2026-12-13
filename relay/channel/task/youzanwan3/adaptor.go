@@ -464,6 +464,10 @@ func validateExplicitDurationForModel(req relaycommon.TaskSubmitReq) *dto.TaskEr
 		// px：上游 2–30 秒（比 hk-wan3 的 4 秒更宽）。按条计费、秒数不影响成本，
 		// 下限就按上游真实边界走 —— 夹到 5 秒会让「客户要 2 秒」直接 400。
 		lowerBound = wan30PxMinDuration
+	case isSd25YgModel(req.Model):
+		// sd2.5-yg：上游文档「各档均为 4–30 整秒」—— 下界 4 秒、上界 30 秒。
+		// 按条计费、秒数不影响成本，所以按上游真实边界放行，不夹紧。
+		lowerBound = sd25YgMinDuration
 	case isPromoFamilyModel(req.Model):
 		// 母本特惠 5 秒起（常驻 SJ-wan3-prime 只接 15-30 秒，5-14 秒由
 		// 路由层改派豆包 Fast）；活动版按次档保持 4 秒下界。
@@ -777,6 +781,11 @@ func validateGenerationSecondsWithReferenceVideo(c *gin.Context, media []relayco
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isHappyWanModel(taskReq.Model) {
 			return nil
 		}
+		// sd2.5-yg：上游文档「各档均为 4–30 整秒」且参考视频参考上限另计
+		// （与生成时长是两条独立上限），没有「有参考就只能生成 15 秒」这条约束。
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isSd25YgModel(taskReq.Model) {
+			return nil
+		}
 	}
 	if generation <= maxGenerationSecondsWithVideo {
 		return nil
@@ -818,6 +827,12 @@ func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycomm
 			case isKivoModel(taskReq.Model):
 				// kivo：参考视频累计 ≤30 秒（同上游 -plus / -wx 线路口径）。
 				totalLimit = kivoMaxReferenceSeconds
+			case isSd25YgModel(taskReq.Model):
+				// sd2.5-yg：上游专节**未**声明参考视频时长上限，沿用同为 SD2.5
+				// 家族的 30 秒合计口径（kivo / mw-sd2.5-flash 同值）。
+				// 取 30 而不是站内默认 15：15 秒是 wan3.0-video 的约束，套到 SD2.5
+				// 上会把上游接受的 16–30 秒素材本地 400 掉。
+				totalLimit = sd25YgMaxReferenceVideoSeconds
 			}
 		}
 	}
@@ -1006,6 +1021,19 @@ func isWan30PxModel(model string) bool {
 	return strings.TrimSpace(model) == wan30PxModel
 }
 
+// isSd25YgModel 判断是不是 sd2.5-yg（Seedance 2.5 内卷专供，2026-12-12 接入）。
+//
+// 它不是促销族成员，也不是任何其它模型的别名 —— 而是有赞上游一条**独立商品**：
+// 480P / 720P 两档同价、按条一口价 ¥4.5、4–30 整秒。
+//
+// 判据必须单独成立，不能复用 isPerCallModel / isPromoResidentMw：
+//   - isPerCallModel 是种子2.5促销族的按次档（固定 30 秒 / 固定 720P / ¥4.5），
+//     它带一整套档位锁定规则；sd2.5-yg 两档都卖、时长逐秒可选，套上就是错档拒单。
+//   - isPromoResidentMw 会把请求当成「促销族母本」改写成 mw-sd2.5-flash。
+func isSd25YgModel(model string) bool {
+	return strings.TrimSpace(model) == sd25YgModel
+}
+
 func isPrimeModel(model string) bool {
 	// seedance2.5 促销族（母本 + 活动版）2026-11-15 起**默认**由标准版执行：
 	// 分辨率档位与默认值仍与 prime 旧口径一致（720P/1080P、缺省 720P），
@@ -1140,7 +1168,7 @@ func upstreamModelFor(model string) (string, error) {
 	case wan30ProModel:
 		// 公开名与上游 ID 完全一致（文档要求「请求使用精确模型 ID」）。
 		return wan30ProModel, nil
-	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel:
+	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel, sd25YgModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
 		return strings.TrimSpace(model), nil
 	case r2vModel:
@@ -1306,6 +1334,19 @@ func normalizeResolutionForModel(model, resolution string) string {
 			return ""
 		}
 	}
+	if isSd25YgModel(model) {
+		// sd2.5-yg：上游只有 **480P / 720P** 两档，且两档**同价**（¥4.5/条）。
+		//
+		// 两档都放行：同价不存在「要便宜档、按贵档收」的问题，客户要 480P 就给
+		// 480P 的片。1080P 上游没有这一档 —— 显式要 1080P 在校验阶段 400
+		// （静默降档 =「付了 1080P 的钱拿 720P 的片」）。
+		switch resolution {
+		case "480P", "720P":
+			return resolution
+		default:
+			return ""
+		}
+	}
 	if isWan30PxModel(model) {
 		// wan3.0-video-px：480P / 720P / 1080P 三档（按条分档计价 ¥3 / ¥3.5 / ¥4.5）。
 		// 三档全放行 —— 480P 是最便宜的一档，静默升 720P 就是「要便宜档、按贵档收」。
@@ -1375,6 +1416,10 @@ func defaultResolutionForModel(model string) string {
 	if isKivoModel(model) {
 		// kivo 缺省 720P（与 ModelPrice 基准档同档，避免「标一个价、默认交付另一个价」）。
 		return kivoDefaultResolution
+	}
+	if isSd25YgModel(model) {
+		// sd2.5-yg 缺省 720P（文档示例值；同价时不替客户降质）。
+		return sd25YgDefaultResolution
 	}
 	if isWan30PxModel(model) {
 		// px 文档缺省 720p（不是最便宜的 480P，也不是更贵的 1080P）。
@@ -1497,6 +1542,11 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 			// kivo 按秒计费：不传就按最短档 5 秒（上游示例值），
 			// 不能默认 10/30 秒 —— 那是替客户多买秒数。
 			return kivoDefaultDuration
+		case isSd25YgModel(model):
+			// sd2.5-yg 按条计费：不传按文档示例 5 秒。
+			// 不像 magi-2 那样取 30 秒 —— 该模型夜间会排队，替客户默认 30 秒
+			// 只会拉长等待且不多收一分钱（上游 per_call 同价）。
+			return sd25YgDefaultDuration
 		case isWan30PxModel(model):
 			// px 按条计费（秒数不影响上游成本），缺省取文档示例值 5 秒 ——
 			// 与促销族对外下界同值，客户不传时拿到的片长不低于承诺。
@@ -1597,6 +1647,17 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 		}
 		if duration > maxDuration {
 			return maxDuration
+		}
+		return duration
+	}
+	if isSd25YgModel(model) {
+		// sd2.5-yg：4–30 整秒。显式越界已在 validate 阶段 400，
+		// 这里夹紧只是兜底（例如路由层改写进来的秒数）。
+		if duration < sd25YgMinDuration {
+			return sd25YgMinDuration
+		}
+		if duration > sd25YgMaxDuration {
+			return sd25YgMaxDuration
 		}
 		return duration
 	}
@@ -1716,6 +1777,12 @@ func resolveRatio(req relaycommon.TaskSubmitReq) string {
 	if isWan30PxModel(req.Model) {
 		allowedRatios = wan30PxRatios
 		fallback = wan30PxDefaultRatio
+	}
+	// sd2.5-yg：16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9（**有** 21:9、**无** adaptive/auto），
+	// 缺省 16:9。不在白名单的写法回退 16:9、不 400。
+	if isSd25YgModel(req.Model) {
+		allowedRatios = sd25YgRatios
+		fallback = sd25YgDefaultRatio
 	}
 	candidates := make(relaycommon.TaskRatioCandidates, len(allowedRatios))
 	for _, ratio := range allowedRatios {
@@ -1928,11 +1995,10 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 			if isHappyWanModel(model) {
 				return errors.New("该模型不支持首尾帧（first_frame / last_frame），请改用全能参考：media 里的 reference_image / reference_video / reference_audio")
 			}
-			// ⚠️ hk-wan3 例外（2026-11-19）：上游文档明确它支持首帧 / 首尾帧
-			// （first_frame / last_frame，兼容 startImage / endImage）。拦掉等于
-			// 把这个模型的一半能力禁掉；但仍要走组合校验（见
-			// validateHkWan3FrameMedia），避免把上游必拒的组合放进去。
-			if !isHkWan3Model(model) && !isPromoResidentMw(model) && !isWan30PxModel(model) {
+			// ⚠️ sd2.5-yg（2026-12-12）：上游文档明确支持首帧 / 首尾帧
+			// （media 里 first_frame / last_frame，各一张，尾帧需首帧）。
+			// 与 hk-wan3 同一条上游组合规则，走 validateFrameMedia。
+			if !isHkWan3Model(model) && !isPromoResidentMw(model) && !isWan30PxModel(model) && !isSd25YgModel(model) {
 				return errors.New("youzan wan3 no longer supports first_frame/last_frame, use reference_image instead")
 			}
 			counts[item.Type]++
@@ -1954,6 +2020,13 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 	// 报错里出现 mw-sd2.5-flash 等于告诉客户「你调 A 实际跑 B」。
 	if isPromoResidentMw(model) {
 		if err := validateFrameMedia(counts, "该模型"); err != nil {
+			return err
+		}
+	}
+	// sd2.5-yg：上游文档同一条规则（尾帧需首帧、首尾帧与普通参考素材互斥），
+	// 公开名 == 上游 ID，可以直接写名字。
+	if isSd25YgModel(model) {
+		if err := validateFrameMedia(counts, sd25YgModel); err != nil {
 			return err
 		}
 	}
@@ -1982,6 +2055,14 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 			happyWanMaxReferenceImages, happyWanMaxReferenceVideos,
 			happyWanMaxReferenceAudios, happyWanMaxTotalMedia
 	}
+	// sd2.5-yg：上游 docs 只给了「图片 / 视频 / 音频参考**合计 ≤50 项**」一个数，
+	// 没有分类型上限 —— 所以这里只让合计这条绑住，各类上限都放到 50，
+	// 不发明文档没写的分类型限制（那会把上游本可接受的材料本地 400 掉）。
+	if isSd25YgModel(model) {
+		limitImages, limitVideos, limitAudios, limitTotal =
+			sd25YgMaxReferenceImages, sd25YgMaxReferenceVideos,
+			sd25YgMaxReferenceAudios, sd25YgMaxTotalMedia
+	}
 	if counts["reference_image"] > limitImages {
 		return errors.Errorf("youzan wan3 accepts at most %d reference images", limitImages)
 	}
@@ -2009,7 +2090,7 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 	// 变成「比原来更窄的能力」—— 原来音视频靠规则九改派 CapCut，现在直达。
 	if !isPrimeOnlyModel(model) && !isWan30ProModel(model) && !isWan30Model(model) && !isHkWan3Model(model) &&
 		!isPromoResidentMw(model) && !isMagi2Model(model) && !isKivoModel(model) && !isWan30PxModel(model) &&
-		!isHappyWanModel(model) &&
+		!isHappyWanModel(model) && !isSd25YgModel(model) &&
 		(counts["reference_video"] > 0 || counts["reference_audio"] > 0) {
 		return errors.New("参考视频/参考音频已不再支持：上游 2026-11-15 切换后该链路仅接受 reference_image 参考图，请去掉视频/音频素材后重试（需要参考音视频请改用支持它们的模型）")
 	}
@@ -2277,6 +2358,11 @@ func (a *TaskAdaptor) buildRequestBodyWithOptions(req relaycommon.TaskSubmitReq,
 		// px：与 hk-wan3 同形态（seconds + 小写 resolution + ratio + media），
 		// 但成片音轨默认开、只支持首帧。
 		return buildWan30PxRequestBody(req, upstreamModel, prompt, media)
+	case isSd25YgModel(req.Model):
+		// sd2.5-yg：seconds + 小写 resolution + ratio + media（与 hk-wan3 同形）。
+		// 与 mw-sd2.5-flash / kivo 的区别：时长字段**叫 seconds**，且分辨率只有
+		// 480p / 720p 两档（同价）。
+		return buildSd25YgRequestBody(req, upstreamModel, prompt, media)
 	}
 	body := map[string]interface{}{
 		"model":      upstreamModel,
@@ -2695,6 +2781,47 @@ func hkWan3AudioEnabled(req relaycommon.TaskSubmitReq) bool {
 //   - seconds 是**整数**（其它模型下发的是字符串，那是旧协议的习惯）；
 //   - size 必须是四个固定值之一（由分辨率档 × 画幅推导，见 wan30ProSizeByRatio）；
 //   - 素材是三个**顶层数组**，不是 media。
+
+// buildSd25YgRequestBody 按上游 sd2.5-yg 的契约构造请求体。
+//
+// 上游文档示例（sd2.5-yg 专节）：
+//
+//	{"model":"sd2.5-yg","prompt":"...","seconds":5,
+//	 "resolution":"720p","ratio":"16:9","media":[...]}
+//
+// 要点：
+//   - 时长只发 **seconds**（整数），不双发 duration —— 文档只写了 seconds，
+//     只发一个就不存在「上游认哪个」的不确定性；
+//   - resolution 下发**小写**（480p / 720p），两档同价；
+//   - 素材统一走 media（reference_image / reference_video / reference_audio /
+//     first_frame / last_frame）；
+//   - **不传 audio**：文档未声明该字段的默认值，不替客户做决定（与 hk-wan3
+//     不同：后者业务口径必须有声，这里没有这条口径）。
+func buildSd25YgRequestBody(
+	req relaycommon.TaskSubmitReq,
+	upstreamModel, prompt string,
+	media []relaycommon.TaskMedia,
+) ([]byte, error) {
+	resolution := strings.ToLower(resolveResolutionForModel(req, req.Model))
+	if resolution == "" {
+		// 理论上到不了：分辨率已归一为 480P/720P。
+		// 真到了说明调用顺序被人改坏了 —— 明确报错，不要给上游发一个不认的档位。
+		return nil, errors.Errorf(
+			"sd2.5-yg 无法推导合法分辨率：resolution=%q", req.Resolution)
+	}
+	body := map[string]interface{}{
+		"model":      upstreamModel,
+		"prompt":     prompt,
+		"seconds":    resolveDurationForModel(req, req.Model),
+		"resolution": resolution,
+		"ratio":      resolveRatio(req),
+	}
+	if len(media) > 0 {
+		body["media"] = media
+	}
+	return common.Marshal(body)
+}
+
 func buildWan30ProRequestBody(
 	req relaycommon.TaskSubmitReq,
 	upstreamModel, prompt string,
@@ -2744,6 +2871,17 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	//   - 而且按次档连参考视频秒数都不该并入（上游按秒计费，参考视频时长
 	//     不影响我们的售价口径）。
 	if isPerCallModel(modelName) {
+		return nil
+	}
+	// sd2.5-yg：**按条一口价 ¥4.5**，与分辨率、时长、参考素材全部无关。
+	//
+	// 上游 billing_expr 四个 tier 都是 per_call 3.0（480p/720p × 有无参考视频），
+	// 所以本站也对两档一价。这里返回 **nil**（不是 {"size":1}）：
+	//   - 返回 nil = 「售价就是 ModelPrice 本身」，与按次档同一契约；
+	//   - 千万不能带 seconds：¥4.5 × 30 秒 = ¥135（超收 30 倍）；
+	//   - 也不需要 size 倍率：两档同价，放一个 1.0 进去只是多一层可错的地方。
+	// 配套前提：sd2.5-yg 已登记进 constant.TaskPerCallModels（否则路由层补秒数时照乘）。
+	if isSd25YgModel(modelName) {
 		return nil
 	}
 	// wan-3.0-pro 是「按条 + 分辨率档」：¥5.0/条（720P）、¥7.0/条（1080P），
@@ -2867,6 +3005,11 @@ func resolutionRatioForModel(model, resolution string) float64 {
 	// 已经返回 nil（不产生 size 倍率），这里返回 1 是**双保险** ——
 	// 万一将来有人改动 EstimateBilling，倍率也不会把固定价乘歪。
 	if isPerCallModel(model) {
+		return 1
+	}
+	// sd2.5-yg：两档同价（¥4.5/条），倍率恒 1。
+	// EstimateBilling 已返回 nil（不产生 size 倍率），这里是双保险。
+	if isSd25YgModel(model) {
 		return 1
 	}
 	if isTehuiModel(model) {

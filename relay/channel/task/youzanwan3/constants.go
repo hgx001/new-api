@@ -248,6 +248,8 @@ var ModelList = []string{
 	// 按秒 + 分辨率档计费，参考视频秒数并入）。公开名 == 上游 ID。
 	happyWanModel,
 	happyWanPrimeModel,
+	// 2026-12-12：sd2.5-yg（Seedance 2.5 内卷专供，480P/720P 同价、按条 ¥4.5）。
+	sd25YgModel,
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1001,6 +1003,85 @@ const (
 	// ⚠️ 不能沿用标准版的 15 秒：那是 wan3.0-video 的约束，套到 magi-2 上会把
 	// 上游接受的 16–30 秒素材本地 400 掉（客户照上游文档传 20 秒参考片被拒）。
 	magi2MaxReferenceSeconds = 30
+)
+
+// ════════════════════════════════════════════════════════════════════════════
+// sd2.5-yg（Seedance 2.5 · 内卷专供，2026-12-12 上架）
+// ════════════════════════════════════════════════════════════════════════════
+//
+// 公开名 == 上游 ID sd2.5-yg（上游卡片名「SD2.5内卷专供」，tags 「系列:SD2.5」）。
+//
+// 上游契约（api.youzan666.vip/docs 的 sd2.5-yg 专节 + /api/pricing 2026-12-12 实查）：
+//   - 分辨率 **480p / 720p** 两档；两档**同价**（billing_expr 里 480p:3、720p:3）；
+//   - 时长 **4–30 整数秒**，文档示例缺省 5 秒；
+//   - 画幅 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9，缺省 16:9；
+//   - 素材：图片 / 视频 / 音频参考**合计 ≤50 项**，按提示词引用顺序排列，
+//     使用可下载的 HTTPS 直链；首尾帧可传一张 first_frame，也可再传一张
+//     last_frame；同一任务里「全参考」与「首尾帧」二选一；
+//   - 参数形态是 **seconds + 小写 resolution + ratio + media**（与 hk-wan3 / px 同形）。
+//
+// 计费（本模型最关键的一条）：上游 billing_mode = tiered_expr，四个 tier 全部
+// **per_call 3.0**（480p/720p × 有无参考视频四个组合同价）= 上游成本 **¥3.0/条**。
+// 老板 2026-12-12 定价：对外 **¥4.5/条**（毛利 ¥1.5/条）。
+//
+// 所以本模型是**按条一口价**，与分辨率、时长、参考素材**全都无关**：
+// EstimateBilling 必须返回 **nil**（不是 {"size":1} 也不是 {"seconds":N}），
+// 并登记到 constant.TaskPerCallModels —— 两件事缺一就会静默错价：
+//   - 给 seconds → ¥4.5 × 30 秒 = ¥135（超收 30 倍）；
+//   - 名额漏登 → 改派/路由补秒数时照乘，同一笔单子价随秒数漂。
+const sd25YgModel = "sd2.5-yg"
+
+// sd25YgResolutions 是 sd2.5-yg 在售的两档分辨率。
+//
+// 两档**同价**（¥4.5/条），所以既不升档也不降档 —— 客户要 480p 就给 480p 的片、
+// 收同一个价，没有「静默改档」的风险。
+var sd25YgResolutions = []string{"480P", "720P"}
+
+// sd25YgDefaultResolution 是没传分辨率时的缺省档。
+//
+// 取 **720P**：与文档示例一致，也是两档里更好的一档（同价时不替客户降质）。
+const sd25YgDefaultResolution = "720P"
+
+// sd25YgRatios 是 sd2.5-yg 支持的成片画幅（文档原话：16:9、9:16、1:1、4:3、3:4、21:9）。
+//
+// 不含 adaptive / auto —— 两者都不在白名单里就是「未指定」，落缺省 16:9（不 400，
+// 画幅不是计费硬参数）。
+var sd25YgRatios = []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}
+
+// sd25YgDefaultRatio 是没传画幅时的缺省值（与上游文档示例一致）。
+const sd25YgDefaultRatio = "16:9"
+
+const (
+	// sd25YgMinDuration / sd25YgMaxDuration / sd25YgDefaultDuration：
+	// 上游文档「各档均为 4–30 整秒」；缺省 **5 秒**（文档示例值）。
+	//
+	// 按条计费、秒数不影响成本，所以不传时取文档示例 5 秒而不是 30 秒 ——
+	// magi-2「同价给最长」的口径在这里不适用：该模型夜间会排队，
+	// 替客户默认 30 秒只会拉长等待且不多收一分钱。
+	sd25YgMinDuration     = 4
+	sd25YgMaxDuration     = 30
+	sd25YgDefaultDuration = 5
+
+	// sd25YgMaxTotalMedia 是参考素材（图片 + 视频 + 音频）**合计**上限。
+	//
+	// 上游 docs 对该模型只给了「合计 ≤50 项」这一个数，没有分类型上限。所以这里
+	// 只卡合计，各类型的上限都设成 50（= 让合计这条先绑住），
+	// **不发明**文档没写的分类型限制 —— 那会把上游本可接受的材料本地 400 掉。
+	sd25YgMaxTotalMedia      = 50
+	sd25YgMaxReferenceImages = 50
+	sd25YgMaxReferenceVideos = 50
+	sd25YgMaxReferenceAudios = 50
+
+	// sd25YgMaxReferenceVideoSeconds 是参考视频时长合计上限（秒）。
+	//
+	// 上游该模型专节**没有**声明参考视频时长上限，本站沿用同为 SD2.5 家族的
+	// 30 秒口径（kivo / mw-sd2.5-flash 都是 30 秒合计）。取 30 而不是站内默认
+	// 的 15：15 秒是 wan3.0-video 的约束，套到 SD2.5 上会把上游接受的
+	// 16–30 秒素材本地 400 掉。
+	//
+	// 参考视频**不并入计费**（上游 billing_expr 的 reference_video none/present
+	// 同价，本站又是按条一口价），这个上限只用于挡上游必拒的超长素材。
+	sd25YgMaxReferenceVideoSeconds = 30
 )
 
 // 导出的限制值，供条件路由中间件（middleware/seedance_route.go）在**改派前**

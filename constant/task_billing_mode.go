@@ -110,6 +110,18 @@ var TaskPerCallModels = map[string]bool{
 	// 补登的价值：px 直连时若将来有人给 EstimateBilling 加了 seconds，
 	// 本名单能挡住「¥4.5/条 × 30 秒 = ¥135」的超收。
 	"wan3.0-video-px": true,
+
+	// sd2.5-yg（有赞 SD2.5 内卷专供，2026-12-12 上架）：上游 billing_expr 四个
+	// tier 全是 per_call 3.0（480p/720p × 有无参考视频同价），对外 **¥4.5/条**。
+	//
+	// ⚠️ adaptor 的 EstimateBilling 对它返回 **nil**，两边必须一致：名单说按次、
+	// adaptor 却给了 seconds → 本函数只负责挡倍率合并与差额结算，描不回
+	// 那笔 ¥4.5 × 30 秒 = ¥135 的预扣。
+	//
+	// 它**不是** seedance2.5 促销族成员（不进 Seedance25PerCallModels）：
+	// 那个族是「同一货源两种售价形态」的领域定义，带一整套档位锁定规则；
+	// sd2.5-yg 是上游独立商品，480p/720p 两档都卖、4–30 秒逐秒可选。
+	"sd2.5-yg": true,
 }
 
 // IsTaskPerCallModel 判断模型是否按「次」计费。

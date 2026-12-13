@@ -591,6 +591,12 @@ func isAllowedPricingModel(name string) bool {
 	if name == "happywan" || name == "happywan-prime" {
 		return true
 	}
+	// 有赞 Wan3 的 sd2.5-yg（2026-12-12 上架）：上游 SD2.5 内卷专供，
+	// **按条一口价 ¥4.5/条**，480p/720p 两档同价、4–30 整秒。
+	// 精确匹配：站内还有 sd2.5 / seedance-2.5 / seedance-2.5-kivo 等相近名。
+	if name == "sd2.5-yg" {
+		return true
+	}
 	// 有赞 Wan3 的对外别名：客户看到 seedance2.5-特惠，实际由 wan3.0-video-prime
 	// 执行（2026-10-29 起）。此前它挂在 MegaAI 渠道按次卖 ¥5.0/条，2026-10-26
 	// 随该渠道停售而空置。现计费为**独立定价**：按秒 720P ¥0.20 / 1080P ¥0.30，
