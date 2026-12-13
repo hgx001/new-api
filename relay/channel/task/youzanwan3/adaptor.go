@@ -270,6 +270,10 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if taskErr := validateWan30PxExplicitResolution(req, info); taskErr != nil {
 		return taskErr
 	}
+	// sd2.5-yg 只有 480P / 720P 两档：显式 1080P / 4K 等必须 400（见函数注释）。
+	if taskErr := validateSd25YgExplicitResolution(req); taskErr != nil {
+		return taskErr
+	}
 	return nil
 }
 
@@ -311,6 +315,45 @@ func validateWan30PxExplicitResolution(req relaycommon.TaskSubmitReq, info *rela
 		}
 		if normalized := normalizeResolution(raw); normalized != "" && normalized != wan30PxDefaultResolution {
 			return rejected(raw)
+		}
+	}
+	return nil
+}
+
+// validateSd25YgExplicitResolution 校验 sd2.5-yg 请求显式要的分辨率。
+//
+// 上游只有 **480p / 720p** 两档（/api/pricing 的 resolution enum 只有这两个值），
+// 1080P / 4K / 2K 这些写法上游没有。所以显式越界**必须 400**：
+// normalizeResolutionForModel 对 sd2.5-yg 遇到不认识的档位返回空串，
+// resolve 一路找不到就会落到缺省 **720P** —— 不拦就是「客户要 1080P、
+// 拿到 720P 的片，一声不吭」。本商品两档同价，改档不涉及钱，但涉及交付质量，
+// 静默降档照样是错交付。
+func validateSd25YgExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskError {
+	if !isSd25YgModel(req.Model) {
+		return nil
+	}
+	rejected := func(raw string) *dto.TaskError {
+		return service.TaskErrorWrapperLocal(
+			errors.Errorf("分辨率 %q 不受支持：该模型只支持 480P / 720P，请把分辨率改为 480P / 720P 或不传",
+				strings.TrimSpace(raw)),
+			"invalid_resolution", http.StatusBadRequest)
+	}
+	candidates := []string{req.Resolution}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["resolution"].(string); ok {
+			candidates = append(candidates, raw)
+		}
+	}
+	for _, raw := range candidates {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		// 认不出的写法（2160P / 4K / 2K / "1920x1080"）一律拒：
+		// normalizeResolution 返回空串，照旧归一的话会一路落到缺省 720P，
+		// 客户要的档位就这样静默消失了。
+		if normalizeResolutionForModel(sd25YgModel, normalizeResolution(trimmed)) == "" {
+			return rejected(trimmed)
 		}
 	}
 	return nil
@@ -1461,7 +1504,55 @@ func resolveResolutionForModel(req relaycommon.TaskSubmitReq, model string) stri
 			}
 		}
 	}
+	// sd2.5-yg：客户只给 size 不给 resolution 时，按尺寸的**短边**推档位
+	//（短边 ≤480 → 480P、≤720 → 720P；更大的尺寸上游没有对应档位，
+	// 在校验阶段 400）。不推的话会一律落缺省 720P ——
+	// 客户传 1920x1080 的 size 却拿到 720p 的片，而且一声不吭。
+	if isSd25YgModel(model) {
+		if value := sd25YgResolutionFromSize(req.Size); value != "" {
+			return value
+		}
+		if req.Metadata != nil {
+			if raw, ok := req.Metadata["size"].(string); ok {
+				if value := sd25YgResolutionFromSize(raw); value != "" {
+					return value
+				}
+			}
+		}
+	}
 	return defaultResolutionForModel(model)
+}
+
+// sd25YgResolutionFromSize 把 "1280x720" 这类尺寸按**短边**推成 sd2.5-yg 的档位。
+//
+// 短边 ≤480 → 480P，≤720 → 720P，其余（≥1080 等上游没有的档位）返回空串，
+// 由 validateSd25YgExplicitResolution 统一 400 —— 不在这里猜。
+func sd25YgResolutionFromSize(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	parts := strings.Split(strings.ToLower(strings.ReplaceAll(raw, "×", "x")), "x")
+	if len(parts) != 2 {
+		return ""
+	}
+	width, errW := strconv.Atoi(strings.TrimSpace(parts[0]))
+	height, errH := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if errW != nil || errH != nil || width <= 0 || height <= 0 {
+		return ""
+	}
+	shortSide := width
+	if height < shortSide {
+		shortSide = height
+	}
+	switch {
+	case shortSide <= 480:
+		return "480P"
+	case shortSide <= 720:
+		return "720P"
+	default:
+		return ""
+	}
 }
 
 // resolutionFromWan30ProSize 按上游 wan-3.0-pro 文档的四个合法尺寸反推分辨率档。

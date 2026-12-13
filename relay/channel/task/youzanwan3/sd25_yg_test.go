@@ -103,13 +103,49 @@ func TestSd25YgResolutionNormalization(t *testing.T) {
 	require.Equal(t, "720P", defaultResolutionForModel(sd25YgModel))
 }
 
-// 1080P 归一不出合法档 —— 校验阶段必须拒；这里钉住「归一不会悄悄给出 1080P」。
-func TestSd25YgExplicit1080PNotAccepted(t *testing.T) {
-	require.Equal(t, "", normalizeResolutionForModel(sd25YgModel, "1080P"),
-		"sd2.5-yg 上游没有 1080P 这一档，归一必须落空串（由调用方 400）")
-	for _, resolution := range sd25YgResolutions {
-		require.NotEqual(t, "1080P", resolution)
+// 1080P 显式请求必须 400：上游没有这一档，归一落空串后会被静默降到 720P。
+func TestSd25YgExplicitUnsupportedResolutionRejected(t *testing.T) {
+	for _, resolution := range []string{"1080P", "1080p", "2160P", "4K", "2K"} {
+		taskErr := validateSd25YgExplicitResolution(sd25YgReq(5, resolution, ""))
+		require.NotNil(t, taskErr, "%s 应被拒", resolution)
+		require.Equal(t, 400, taskErr.StatusCode)
 	}
+	// 两档在售档位放行，空值也放行（走缺省 720P）。
+	for _, resolution := range []string{"480P", "720P", "480p", "720p", ""} {
+		require.Nil(t, validateSd25YgExplicitResolution(sd25YgReq(5, resolution, "")),
+			"%q 应放行", resolution)
+	}
+	// metadata 里的 resolution 同样要卡。
+	req := sd25YgReq(5, "", "")
+	req.Metadata = map[string]interface{}{"resolution": "1080p"}
+	require.NotNil(t, validateSd25YgExplicitResolution(req), "metadata 里的 1080p 也必须拒")
+	// 其它模型不受本校验影响（此处 model 不是 sd2.5-yg，必须放行）。
+	reqOther := sd25YgReq(5, "1080P", "")
+	reqOther.Model = hkWan3Model
+	require.Nil(t, validateSd25YgExplicitResolution(reqOther), "别的模型不应被本条校验误伤")
+}
+
+// 客户只给 size 不给 resolution 时按短边推档位，不静默落 720P。
+func TestSd25YgResolutionFromSize(t *testing.T) {
+	cases := map[string]string{
+		"854x480":   "480P",
+		"480x854":   "480P",
+		"640x480":   "480P",
+		"1280x720":  "720P",
+		"720x1280":  "720P",
+		"1920x1080": "", // 上游没有 1080P 档，交给校验阶段 400
+		"1080x1920": "",
+		"1080x1080": "",
+		"":          "",
+		"720p":      "",
+	}
+	for input, want := range cases {
+		require.Equal(t, want, sd25YgResolutionFromSize(input), "size %q", input)
+	}
+	// resolution 优先于 size（客户两个都传时以显式档位为准）。
+	req := sd25YgReq(5, "480P", "")
+	req.Size = "1920x1080"
+	require.Equal(t, "480P", resolveResolutionForModel(req, sd25YgModel))
 }
 
 // 时长：4–30 整秒；缺省 5 秒；越界在 validate 阶段 400（不夹紧）。
