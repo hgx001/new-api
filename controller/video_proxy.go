@@ -159,6 +159,33 @@ func writeVideoProxyContent(w gin.ResponseWriter, resp *http.Response) error {
 	return err
 }
 
+// artifactURLForProxy 从存下来的上游轮询回包里取成片直链，供取片代理直接回源。
+//
+// ⚠️ 2026-12-15 生产实障：有赞的 /v1/videos/{id}/content 对它自己的产物回
+// 502 “artifact_request_rejected“（Artifact redirect was rejected），而同一个
+// 回包里的 “video_url“ 直链能正常 206 取到（32MB mp4 实测）。那时任务已经是
+// SUCCESS、钱已扣，客户取片 150 次全 502，20 分钟后下游判失败并释放预扣 ——
+// 「钱收了、片没交」。所以取片路径必须优先用回包里已经给的直链。
+//
+// 只接受 http(s) 绝对地址，并**跳过**：
+//   - 带 archive_sig 的签名归档地址（happywan 族，约 10 分钟过期，走 happywan 分支）；
+//   - 与渠道 baseURL 同 host 的地址（那类需要渠道密钥，直连必 401，改回 /content 路径）。
+func artifactURLForProxy(data []byte, baseURL string) string {
+	raw := taskyouzan.DirectArtifactURL(data)
+	if raw == "" {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	base, berr := url.Parse(strings.TrimSpace(baseURL))
+	if berr == nil && base.Host != "" && parsed.Host == base.Host {
+		return ""
+	}
+	return raw
+}
+
 // resolveHappyWanSignedURL 回查有赞任务详情，取**当次有效**的成片签名直链。
 //
 // 为什么必须现查：happywan / happywan-prime（2026-12-11 实测）的
@@ -312,6 +339,17 @@ func VideoProxy(c *gin.Context) {
 				return
 			}
 			videoURL = signed
+		} else if artifact := artifactURLForProxy(task.Data, baseURL); artifact != "" {
+			// 上游 completed 回包里**给了**成片直链时，直接回源它，不再回 /content。
+			//
+			// ⚠️ 2026-12-15 生产实障：有赞的 /v1/videos/{id}/content 对它自己的
+			// 产物回 502 ``artifact_request_rejected``（Artifact redirect was rejected），
+			// 而同一张片子的直链能正常 200/206 取到（32MB mp4 实测）。
+			// 那时 Task 5090 已经 SUCCESS、钱已扣，客户连续 150 次取片全 502，
+			// 20 分钟后下游判定失败并释放预扣 ——「钱收了、片没交」。
+			//
+			// 直链在第三方 CDN 上，**不带**渠道密钥（req 的 Authorization 在此不设）。
+			videoURL = artifact
 		} else {
 			videoURL = fmt.Sprintf("%s/v1/videos/%s/content", baseURL, task.GetUpstreamTaskID())
 			req.Header.Set("Authorization", "Bearer "+channel.Key)

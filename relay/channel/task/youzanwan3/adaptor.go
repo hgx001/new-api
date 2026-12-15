@@ -3708,6 +3708,38 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 	return result, nil
 }
 
+// DirectArtifactURL 从存下来的上游轮询回包里取成片直链（供取片代理直接回源）。
+//
+// 只返回 http(s) 绝对地址；带 archive_sig 的签名归档地址（happywan 族）一律不返回：
+// 那类地址约 10 分钟过期，必须走「每次回查拿新签名」的路径，不能当稳定直链用。
+//
+// 为什么需要它：有赞的 /v1/videos/{id}/content 会对自己的部分产物回
+// 502 artifact_request_rejected，而回包里的 video_url 直链能正常取（见
+// controller/video_proxy.go 的 artifactURLForProxy）。
+func DirectArtifactURL(data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+	var response videoTaskResponse
+	if err := common.Unmarshal(data, &response); err != nil {
+		return ""
+	}
+	// 优先 ``video_url``：新协议里它才是**产物直链**，而顶层 ``url`` 可能是
+	// 需要密钥的 /content 端点（happywan 两个字段同为签名地址则都被过滤）。
+	raw := strings.TrimSpace(firstNonEmpty(response.VideoURL, response.Metadata.URL, response.URL))
+	if raw == "" || strings.Contains(raw, "archive_sig=") {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return ""
+	}
+	return raw
+}
+
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
