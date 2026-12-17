@@ -263,14 +263,14 @@ func artifactURLForProxy(data []byte, baseURL string) string {
 	return raw
 }
 
-// resolveHappyWanSignedURL 回查有赞任务详情，取**当次有效**的成片签名直链。
+// resolveYouzanSignedURL 回查有赞任务详情，取**当次有效**的成片签名直链。
 //
-// 为什么必须现查：happywan / happywan-prime（2026-12-11 实测）的
-// /v1/videos/{id}/content 只认 archive_exp/archive_sig 签名，带渠道密钥的裸地址
-// 一律 401；签名有效期约 10 分钟，而任务在库里长期是 SUCCESS —— 存下来的那份
-// 客户隔一会儿再取就必然失败。每次 GET /v1/videos/{id} 都会刷新签名，所以这里
-// 每次取片都问一次，不缓存。
-func resolveHappyWanSignedURL(baseURL, key, upstreamTaskID, proxy string) (string, error) {
+// 为什么必须现查：happywan / happywan-prime 与同渠道的 hk-wan3（2026-12-11 /
+// 12-17 实测）的 /v1/videos/{id}/content 只认 archive_exp/archive_sig 签名，
+// 带渠道密钥的裸地址一律 401 / 502；签名有效期约 10 分钟，而任务在库里长期是
+// SUCCESS —— 存下来的那份客户隔一会儿再取就必然失败。每次 GET
+// /v1/videos/{id} 都会刷新签名，所以这里每次取片都问一次，不缓存。
+func resolveYouzanSignedURL(baseURL, key, upstreamTaskID, proxy string) (string, error) {
 	client, err := service.GetHttpClientWithProxy(proxy)
 	if err != nil {
 		return "", err
@@ -312,6 +312,45 @@ func resolveHappyWanSignedURL(baseURL, key, upstreamTaskID, proxy string) (strin
 		return "", fmt.Errorf("upstream task %s has no usable signed content url (status=%s)", upstreamTaskID, doc.Status)
 	}
 	return signed, nil
+}
+
+// resolveYouzanVideoURL 决定有赞渠道（type 63）任务的取片地址与是否带渠道密钥。
+//
+// 优先级（2026-12-17 生产实测）：
+//  1. 回包里已有第三方 CDN 直链（seedance-2.5-kivo 等）→ 直接用，不带密钥；
+//  2. 回查任务详情拿当次签名直链（happywan / hk-wan3 / 缺模型名的旧任务都适用）；
+//  3. 回查失败 → 回落 <base>/v1/videos/<上游 id>/content + 渠道密钥（旧语义）。
+//
+// 回查给的是同 host 且没有 archive_sig 的地址时，说明它仍需渠道密钥（needsAuth）。
+func resolveYouzanVideoURL(ctx context.Context, baseURL, channelKey, proxy string, task *model.Task) (string, bool) {
+	if artifact := artifactURLForProxy(task.Data, baseURL); artifact != "" {
+		return artifact, false
+	}
+	upstreamTaskID := task.GetUpstreamTaskID()
+	signed, err := resolveYouzanSignedURL(baseURL, channelKey, upstreamTaskID, proxy)
+	if err == nil {
+		return signed, needsChannelAuth(baseURL, signed)
+	}
+	// 回查失败（上游抖动 / 旧任务查不到）不直接 502：回落旧路径，让上游状态码
+	// 决定成败 —— 与改造前对非 happywan 模型的行为一致，避免把「能用的」判死。
+	logger.LogError(ctx, fmt.Sprintf(
+		"Failed to resolve youzan signed url for task %s (upstream %s), fallback to /content: %s",
+		task.TaskID, upstreamTaskID, err.Error()))
+	return strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/v1/videos/" + url.PathEscape(upstreamTaskID) + "/content", true
+}
+
+// needsChannelAuth 判断回源地址是否仍需渠道密钥：与渠道 baseURL 同 host 且没有
+// archive_sig 签名时，上游只认 Bearer（例如部分 hashed 命名的旧模型产物）。
+func needsChannelAuth(baseURL, rawURL string) bool {
+	base, berr := url.Parse(strings.TrimSpace(baseURL))
+	if berr != nil || base.Host == "" {
+		return false
+	}
+	parsed, perr := url.Parse(rawURL)
+	if perr != nil {
+		return false
+	}
+	return strings.EqualFold(parsed.Host, base.Host) && parsed.Query().Get("archive_sig") == ""
 }
 
 func VideoProxy(c *gin.Context) {
@@ -401,21 +440,20 @@ func VideoProxy(c *gin.Context) {
 		// 请求 GET /v1/videos/{id}/content（302 到 HTTPS 签名地址，
 		// 跨 host 重定向时 Go 会自动剥掉 Authorization，不会把密钥带给第三方 CDN）。
 		// 与 OpenAI/Sora 同形，直接复用该分支。
-		// ⚠️ happywan / happywan-prime 是同渠道里的例外：上游对它们的 /content
-		// 只认 archive_exp/archive_sig 签名（裸地址带渠道密钥实测 401），
-		// 且签名只有约 10 分钟有效。所以这两个模型每次取片都回查一次任务、
-		// 拿当次的新签名再回源；字节走本机转发，**不能** 302 给客户端 ——
-		// 那会把 api.youzan666.vip 暴露出去。
-		if channel.Type == constant.ChannelTypeYouzanWan3 &&
-			taskyouzan.IsHappyWanModel(task.Properties.UpstreamModelName) {
-			signed, serr := resolveHappyWanSignedURL(baseURL, channel.Key, task.GetUpstreamTaskID(), proxy)
-			if serr != nil {
-				logger.LogError(c.Request.Context(), fmt.Sprintf(
-					"Failed to resolve happywan signed url for task %s: %s", taskID, serr.Error()))
-				videoProxyError(c, http.StatusBadGateway, "server_error", "Failed to resolve result URL")
-				return
+		// ⚠️ 有赞 Wan3（63）的三个子形态（2026-12-17 实测补齐）：
+		//   1. 回包里已给第三方 CDN 直链（seedance-2.5-kivo 等）→ 直接用，不带密钥；
+		//   2. happywan / happywan-prime，以及同渠道的 hk-wan3：上游 /content
+		//      只认 archive_exp/archive_sig 签名（裸地址带渠道密钥实测 401/502），
+		//      签名约 10 分钟有效 → 每次取片回查任务详情拿**当次**签名；
+		//   3. 旧任务常常没有 upstream_model_name：签名解析不依赖模型名，同样现签。
+		// 回查返回同 host 且无 archive_sig 的地址时仍需渠道密钥（needsAuth）。
+		// 字节走本机转发，**不能** 302 给客户端 —— 会把 api.youzan666.vip 暴露出去。
+		if channel.Type == constant.ChannelTypeYouzanWan3 {
+			var needsAuth bool
+			videoURL, needsAuth = resolveYouzanVideoURL(c.Request.Context(), baseURL, channel.Key, proxy, task)
+			if needsAuth {
+				req.Header.Set("Authorization", "Bearer "+channel.Key)
 			}
-			videoURL = signed
 		} else if artifact := artifactURLForProxy(task.Data, baseURL); artifact != "" {
 			// 上游 completed 回包里**给了**成片直链时，直接回源它，不再回 /content。
 			//
