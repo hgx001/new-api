@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -89,6 +90,82 @@ func videoProxyRedirectClient(base *http.Client) *http.Client {
 		return nil
 	}
 	return &clone
+}
+
+// videoProxyHTTP1FetchEnv 是「取片字节流回源用 HTTP/1.1」的开关，默认开启；
+// 显式关闭即可回到旧的 HTTP/2 行为 —— 与 VIDEO_PROXY_RELAY_REDIRECT 同口径，
+// 目的是**不重新构建镜像也能回滚**。
+//
+// 背景（2026-12-17 有赞取片限速事故）：有赞上游的 /content 按**连接**限速
+// 约 13~16 KB/s（单连接实测 13.5 KB/s，取 2MB 要 155 秒）。而
+// service.GetHttpClientWithProxy 的 Transport 一律 ForceAttemptHTTP2: true，
+// 客户端并发发 N 个 Range 请求时 Go 会把它们多路复用**同一条 TCP**，
+// 上游按连接限速 → 并发再高也只有一条连接的带宽（12 路合计仅 20~40 KB/s）。
+// 换 HTTP/1.1 后每个在途 Range 请求各占一条独立 TCP，并发才真正变成吞吐
+// （4 路直连实测合计约 38 KB/s）。
+const videoProxyHTTP1FetchEnv = "VIDEO_PROXY_HTTP1_FETCH"
+
+// videoProxyHTTP1FetchEnabled 判断是否用 HTTP/1.1 回源，默认开启。
+func videoProxyHTTP1FetchEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(videoProxyHTTP1FetchEnv))) {
+	case "0", "false", "off", "no":
+		return false
+	default:
+		return true
+	}
+}
+
+// videoProxyHTTP1Client 返回一个「禁用 HTTP/2」的客户端副本。
+//
+// 只改 Transport 的两项：
+//   - ForceAttemptHTTP2 = false；
+//   - TLSNextProto = 空 map（nil 表示「按需自动协商」，非 nil 空 map 才是真关）。
+//
+// 其它字段（Proxy / TLSClientConfig / 连接池参数 / Timeout / CheckRedirect）
+// 全部原样保留；Transport.Clone() 会建新的连接池，不改共享实例 —— service 层
+// 的 client 还有其它调用方（任务查询等）继续用 HTTP/2。
+func videoProxyHTTP1Client(base *http.Client) *http.Client {
+	clone := *base
+	transport, ok := base.Transport.(*http.Transport)
+	if !ok || transport == nil {
+		// 没设 Transport 时按 net/http 的默认值克隆一份，语义等价。
+		transport, ok = http.DefaultTransport.(*http.Transport)
+		if !ok {
+			return &clone
+		}
+	}
+	transport = transport.Clone()
+	transport.ForceAttemptHTTP2 = false
+	transport.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)
+	// 顺带把 ALPN 里的 h2 摘掉：如果上游/共享 TLS 配置里残留 "h2"，
+	// 握手仍会协商 h2，而客户端已没有 h2 实现 → 收到二进制帧报
+	// "malformed HTTP response"。必须克隆 TLS 配置，不能改共享的那份。
+	if transport.TLSClientConfig != nil && len(transport.TLSClientConfig.NextProtos) > 0 {
+		nextProtos := make([]string, 0, len(transport.TLSClientConfig.NextProtos))
+		for _, proto := range transport.TLSClientConfig.NextProtos {
+			if proto != "h2" {
+				nextProtos = append(nextProtos, proto)
+			}
+		}
+		transport.TLSClientConfig = transport.TLSClientConfig.Clone()
+		transport.TLSClientConfig.NextProtos = nextProtos
+	}
+	clone.Transport = transport
+	return &clone
+}
+
+// videoProxyFetchClient 组装「成片字节流」回源客户端：HTTP/1.1 + 跨主机 302 透传。
+//
+// 顺序固定：先换 Transport（h1），再套重定向策略（浅拷贝，不动 Transport）。
+func videoProxyFetchClient(base *http.Client) *http.Client {
+	client := base
+	if videoProxyHTTP1FetchEnabled() {
+		client = videoProxyHTTP1Client(client)
+	}
+	if videoProxyRelayRedirectEnabled() {
+		client = videoProxyRedirectClient(client)
+	}
+	return client
 }
 
 // isRelayableRedirect 判断这个状态码是不是可以透传给客户端。
@@ -533,10 +610,7 @@ func VideoProxy(c *gin.Context) {
 	// 断点续传：客户端带 Range/If-Range 时透传给上游，由上游回 206。
 	applyVideoProxyRangeHeaders(req, c.Request.Header)
 
-	fetchClient := client
-	if videoProxyRelayRedirectEnabled() {
-		fetchClient = videoProxyRedirectClient(client)
-	}
+	fetchClient := videoProxyFetchClient(client)
 
 	resp, err := fetchClient.Do(req)
 	if err != nil {
