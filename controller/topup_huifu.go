@@ -394,7 +394,7 @@ func RequestHuifu(c *gin.Context, amount int64, group string) {
 
 	hostingData := map[string]string{
 		"project_id":    strings.TrimSpace(operation_setting.HuifuProjectID),
-		"project_title": "New API 账户充值",
+		"project_title": "服务费",
 		"callback_url":  huifuReturnURL(),
 		"private_info":  tradeNo,
 	}
@@ -410,7 +410,7 @@ func RequestHuifu(c *gin.Context, amount int64, group string) {
 		"req_seq_id":     tradeNo,
 		"huifu_id":       strings.TrimSpace(operation_setting.HuifuSysID),
 		"trans_amt":      payMoney.StringFixed(2),
-		"goods_desc":     fmt.Sprintf("New API 账户充值 %d", amount),
+		"goods_desc":     "服务费",
 		"pre_order_type": huifuPreOrderTypePC,
 		"notify_url":     huifuNotifyURL(),
 		"hosting_data":   string(hostingJSON),
@@ -427,10 +427,10 @@ func RequestHuifu(c *gin.Context, amount int64, group string) {
 	// 自有品牌收银台：前端跳到本站的收银台页面，由本站渲染金额/倒计时/二维码，
 	// 汇付只负责收款。二维码内容与入账口径都仍由汇付侧完成，见 topup_huifu_cashier.go。
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{
-		"url":         huifuCashierPageURL(tradeNo, result.PreOrderID),
-		"trade_no":    tradeNo,
+		"url":          huifuCashierPageURL(tradeNo, result.PreOrderID),
+		"trade_no":     tradeNo,
 		"pre_order_id": result.PreOrderID,
-		"jump_url":    result.JumpURL,
+		"jump_url":     result.JumpURL,
 	}})
 }
 
