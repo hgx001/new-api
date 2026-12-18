@@ -155,6 +155,21 @@ sudo docker exec new-api md5sum /new-api      # 两台各跑一次
 - 传镜像流程绕过了脚本的 SHA 断言，所以 **`git rev-parse --short HEAD` + 二进制 md5 两样都要人工核对**。
 - 换容器后如健康检查不通过：`docker rm -f new-api` → `docker rename new-api-prev-<ts> new-api` → `docker start new-api`（见下方「后端回滚」）。
 
+### 2026-12-18 起：api2 已换 new-api-hh 版 —— 老机独立发版
+
+`DEPLOY_HOST=newapi DEPLOY_PORT=22 deploy/deploy-backend.sh` **不再可用**（会把本仓库镜像部署到 api2，覆盖 hh 版）。只发老机时：
+
+1. 用 `git worktree` / `git archive` 取**干净提交**构建（不要把带其它人 WIP 的工作树直接编译），先构建前端：
+   `cd web/default && bun run build`（`dist` 被 gitignore，需把 `web/default/dist` 与 `web/classic/dist` 拷进干净目录）。
+2. 本地交叉编译后端（Go 版本与 `Dockerfile.deploy` 对齐 1.26.1）：
+   `GOTOOLCHAIN=go1.26.1 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOEXPERIMENT=greenteagc go build -trimpath -ldflags "-s -w -X 'github.com/QuantumNous/new-api/common.Version=$(cat VERSION)'" -o new-api-linux .`
+3. 传二进制到老机，用**只 COPY 二进制**的 Dockerfile 基于当前在跑镜像做极小层构建（老机绝不做 Go 编译）：
+   `FROM new-api-custom:latest` → `COPY new-api-linux /new-api` → `RUN chmod +x /new-api` → `docker build`。
+   先 `docker tag new-api-custom:latest new-api-custom:latest-backup-<ts>` 留回滚点。
+4. 换容器按上方「换容器」段：env 从运行中的 `new-api` 导出，旧容器改名 `new-api-prev-<ts>`，`docker run` 同参数启动，`/api/status` 必须 200 且未回落 SQLite。
+5. 前端：把 `web/default/dist` 打包传到 `/opt/new-api/frontend/default/releases/<ts>-<sha>`，软链 `dist` 原子切到新 release，`nginx -t && systemctl reload nginx`。
+6. 老机 repo checkout 需用 `git bundle` 同步到同一 SHA（连不上 github），核对 `git rev-parse --short HEAD` 与镜像内二进制 md5。
+
 ## 回滚
 
 ### 前端回滚
