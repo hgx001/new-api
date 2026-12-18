@@ -24,6 +24,19 @@ Go/Gin/GORM API网关，前端为 `web/default/`（React/TypeScript/Rsbuild）�
 - 开发与生产的token/地址配对；客户端令牌、OpenAPI service token、Worker token不可互用。
 - 供应商联调可能还经自家sub2api；按请求ID、模型、时间联合取证，不以自动选渠道/降级成功证明目标渠道可用。
 
+### 新机 api2.heibaidao.cn 的代码在哪（2026-12-18 用户拍板）
+
+**本仓库子目录 `api2-hh-src/` 就是新机线上正在跑的源码快照**（`api2-hh-src/README-source.md` 有完整出处与差异清单）。
+
+- 内容 = hh 版（`gitee.com/singularity-sek/newapi-hh` @ `dafa53485`，2026-12-17）+ 汇付统一收银台移植；线上镜像 `new-api:heibaidao-20261217-huifu`，PG 库 `newapi_hh`。
+- **它是独立产品线**：目录内有自己的 `go.mod`，不参与本仓库的构建/测试（`go list ./...` 看不到它）；**绝不能与老机代码互相合并或.cherry-pick**——两台的渠道、模型公开名、定价口径、options 结构都不同。
+- 改 api2 只改这份副本（原工作副本仍是 `C:/work/new-api-hh-api2`），发版走自有流程：本地交叉编译 → `scp` 到 api2 `/home/ubuntu/huifu-build/` → api2 上 `docker build`（`FROM` 现有本地镜像，**不在服务器构建前端/不从外网拉 base**）→ 旧容器改名保留后换新容器。**不走 `deploy/README.md` 那套老机流程。**
+- 反向约束：**不要**把 api2 的改动写回 `C:/work/new-api-hh`（上游仓库，里面有他人未提交改动）；不要用 hh 的 options/渠道数据反推老机。
+- 目录被 `.gitignore` 忽略（未跟踪的本地快照），**勿 `git clean -fdx`**；要不要提交进历史另议。
+- 迁移历史（把老用户并入 hh 库、`new-api` → `newapi_hh`、回滚点）存档在 [docs/api2-switch-to-newapi-hh-migration.md](docs/api2-switch-to-newapi-hh-migration.md)，**仅作历史**：其中「双机同镜像」「用 `deploy-backend.sh` 发新机」「两台同一个 compose subnet / COS 桶 / 腾讯云子账户」等口径**一律已失效**，别再照做。
+- 本仓库（老机 `api.heibaidao.cn`）的服务器 / 库 / 渠道 / 页面口径见下文「自家生产实例」节；两套数据与部署互不覆盖。
+- api2 的服务器 / 域名 / 腾讯云子账户 / COS 桶等**运维事实**仍记在 [docs/new-server-migration-plan.md](docs/new-server-migration-plan.md)（迁移期写的方案，按现状自行复核；本文件不再复述）。
+
 ## 后端工程约束
 
 - 业务代码JSON编解码使用 `common/json.go` 包装，不能直接调用encoding/json的marshal/unmarshal；RawMessage/Number等类型引用允许。
@@ -53,27 +66,11 @@ Go/Gin/GORM API网关，前端为 `web/default/`（React/TypeScript/Rsbuild）�
 
 - 路由 = `channels` × `abilities`（group×model×channel_id 笛卡尔积）。**直接改 channels.models 不会同步 abilities**，须手动 INSERT abilities 行；`MEMORY_CACHE_ENABLED=true` 下 SyncChannelCache 每 60s 重建路由，改完等 60s 生效、无需重启。key 一律库内 INSERT...SELECT 复制，不走终端明文。
 - **真机测试统一令牌（2026-11-16 用户拍板）**：所有真机视频测试一律用 token **id=144**（user 28 `admin`，非无限额度）。key 从生产库 `SELECT key FROM tokens WHERE id=144` 取、拼 `sk-` 前缀使用，不落仓库、不各脚本自建；提交前查 `users.quota`。
-- **图片模型与 m3only 沙箱组**：`Nano Banana Pro` / `Seedream 4.5` / `Seedream 5.0 Flash` 走 `POST /v1/videos` 任务协议（`/v1/images/generations` 一律 404）；官方图片线只留 `gpt-image-2.6-flare`（¥0.1/张）/ `gpt-image-2.6-sunburst`（¥0.15/张），走同步 images 且只回 b64_json（2.5 变体与旧名 `gpt-image-2.5-官方` 已下架）。**老机 default 组已通（ch13），新机 `api2` 的 ch13 仍禁用 → default 组无路由**，别当两台都可用。m3only 兜底组 = user 53 / token 166 / ch26·ch29·ch30，改动前备份 `bak_20261107_img_*`。协议差异、参数矩阵反证与未决项见 [image-models.md](docs/agent-guides/image-models.md)。
+- **图片模型与 m3only 沙箱组**：`Nano Banana Pro` / `Seedream 4.5` / `Seedream 5.0 Flash` 走 `POST /v1/videos` 任务协议（`/v1/images/generations` 一律 404）；官方图片线只留 `gpt-image-2.6-flare`（¥0.1/张）/ `gpt-image-2.6-sunburst`（¥0.15/张），走同步 images 且只回 b64_json（2.5 变体与旧名 `gpt-image-2.5-官方` 已下架）。**default 组已通（ch13 `GPT-Pool`）**。m3only 兜底组 = user 53 / token 166 / ch26·ch29·ch30，改动前备份 `bak_20261107_img_*`。协议差异、参数矩阵反证与未决项见 [image-models.md](docs/agent-guides/image-models.md)。
 - **SeetaCloud（ch28，type 70）**：上游=自建 ArcReel-H3 ComfyUI 实例，对外只留 `minimax_h3_omni`（`minimax_h3_v2` 已于 2026-11-08 退役）；参考视频按秒并入计费，输入模式三档由 payload 派生。协议/计费/脱敏细节见 [channel-contracts.md](docs/agent-guides/channel-contracts.md) SeetaCloud 节。
-- **部署链路**：本地提交 → `git push fork main`（远端只有 `fork`，没有 `origin`）→ **新机构建上线** → 老机只 `docker load` 同一镜像再换容器（老机禁止 `docker build`，见下文硬约束）。**两台服务器都连不上 github**：push 后服务器 fetch 不到会 ABORT，须本地 `git bundle create x.bundle refs/heads/main ^<服务器HEAD>` 经 ssh 管道传入、服务器 `git fetch x.bundle main:refs/remotes/bundle/main` 后再 checkout。⚠️ ssh 管道写文件与后台化组合会把文件截断成 0 字节——传完必须 `wc -c` 验字节数。⚠️ `git bundle` 的正端**必须是引用名**（`main ^<sha>`），裸 SHA 当正端会报「Refusing to create empty bundle」（2026-11-14 实踩）。
+- **部署链路（2026-12-18 起只有老机一家）**：本地提交 → `git push fork main`（远端只有 `fork`，没有 `origin`；api2 不跟随本仓库发版）→ **本机交叉编译 linux 二进制**（`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w"`）→ 老机用「`FROM 现有镜像` + `COPY` 二进制」重建并换容器（**老机不做 go 编译、不做前端 bun build**，见下文硬约束）。老机连不上 github：push 后服务器 fetch 不到会 ABORT，须本地 `git bundle create x.bundle refs/heads/main ^<服务器HEAD>` 经 ssh 管道传入、服务器 `git fetch x.bundle main:refs/remotes/bundle/main` 后再 checkout。⚠️ ssh 管道写文件与后台化组合会把文件截断成 0 字节——传完必须 `wc -c` 验字节数。⚠️ `git bundle` 的正端**必须是引用名**（`main ^<sha>`），裸 SHA 当正端会报「Refusing to create empty bundle」（2026-11-14 实踩）。
 - **素材直传 COS（`POST /v1/files`，2026-11-14 上线）**：预签名直传腾讯云，字节不过网关（老机出口 3Mbps，代下载 60s 预算下单图 >4MB 必 400）。流程、路由位置与扩展名白名单同步要求见 [remote-generation.md](docs/agent-guides/remote-generation.md)「素材直传 COS」节。
 
-
-## 新生产实例（迁移目标机，2026-11-12 起建）
-
-| 项 | 值 |
-|---|---|
-| 服务器 | `ssh ubuntu@114.132.252.150`（root 同密钥可登；广州 ap-guangzhou，腾讯云轻量 2C4G/59G/5M） |
-| SSH 密钥 | 本机 `C:\Users\hgx\.ssh\id_ed25519_nopass`（公钥 `auto-gp-wencai`，已装入 ubuntu/root 的 authorized_keys） |
-| 基座 | Ubuntu 24.04；Docker 29.9.3 + compose v5.7.1（腾讯云/daocloud 镜像源）；swap 4G（/swap.img + /swapfile，swappiness=10）；nginx 1.24.0 + certbot（证书 2027-02-10 到期自动续期） |
-| 域名 | `https://api2.heibaidao.cn`（2026-11-12 上线；A 记录在 DNSPod，域名属另一账号 UIN `100046072329`，管理需该账号密钥；轻量防火墙 22/80/443/ICMP 已放行） |
-| 定位 | 已复刻老机 new-api + sub2api 全套（迁移完成记录见方案 §12），接**新业务**；老机 119.29.253.97 保持原样不动 |
-| 迁移方案 | `docs/new-server-migration-plan.md`（唯一权威；含范围、COS 中转、渠道核对清单、验收项、§12 完成记录与遗留项） |
-| 腾讯云子账户 | 主账号 `100005629999`（APPID `1256715892`），子用户 `hgx001`（`AdministratorAccess`；密钥源 `/root/.cos.env` 600，另经 `/root/cosdirect-provision.sh` 明文下发一份到 `options.CosDirectSetting`，两处同源须成对轮换；`TencentMPSSetting` 属另一账号密钥，轮换时勿改；不打印不入聊天） |
-| COS 桶 | `hbd-video-1256715892`（ap-guangzhou，私有，生命周期 30 天）。老机 `mps-test-1397292858` 属**另一个腾讯云账号**，其 secret 不可复用 |
-| 双机差异 | 新机 compose 固定 subnet `172.18.0.0/16`；sub2api 8080 只绑 `172.18.0.1`；options 三项已改 api2（备份 `bak_20261112_options_api2`）；new-api logs/ 属主须 1000:1001（compose 重建目录后需重新 chown） |
-| 新机部署 | `DEPLOY_HOST=newapi DEPLOY_PORT=22 deploy/deploy-backend.sh <sha>`（ssh config 别名 `newapi`/`newapi-root`；ubuntu 已入 docker 组）。**PowerShell 里裸 `bash` 是 WSL，env 不继承会误打老机**——必须走 Git Bash 且重定向到文件才能拿到输出。新机可直接 fetch github（不需要 bundle）。⚠️ 新机 new-api 容器由 deploy 脚本 `docker run` 管理，勿对 `/home/ubuntu/new-api/docker-compose.yml` 跑 `compose up`，会把镜像回退到迁移时的旧版 |
-| COS 直存 | options 键 `CosDirectSetting`（2026-11-12 已下发，密钥源 `/root/.cos.env`，下发脚本 `/root/cosdirect-provision.sh`）；wan3 非超分模型成片经 `SubmitDirectRelocate` 拉片直传桶 `hbd-video-1256715892`，占位符 `cos-proxy://` 取片时按桶匹配凭据预签名 302 |
 
 ## 按需必读索引
 
@@ -86,19 +83,20 @@ Go/Gin/GORM API网关，前端为 `web/default/`（React/TypeScript/Rsbuild）�
 | 支付/回调、补单、额度缓存、兑换码/订阅并发安全 | [payments.md](docs/agent-guides/payments.md) |
 | 发布护栏、安全探针、误建撤销、sub2api/OAuth | [production-operations.md](docs/agent-guides/production-operations.md) |
 | 无限画布（首页标签页）、iframe 凭据注入、new-api 任务协议脚本 | [infinite-canvas.md](docs/agent-guides/infinite-canvas.md) |
-| 实际发布/回滚步骤（单机执行体） | [deploy/README.md](deploy/README.md)（唯一权威流程）；双机同版本编排见本文「部署与计费硬约束」 |
+| 实际发布/回滚步骤（单机执行体） | [deploy/README.md](deploy/README.md)（唯一权威流程）；老机按本仓库发版，api2 独立维护 |
+| api2 现役源码位置与发版口径（**不属本仓库**） | [api2-hh-src/README-source.md](api2-hh-src/README-source.md)；历史迁移记录 [api2-switch-to-newapi-hh-migration.md](docs/api2-switch-to-newapi-hh-migration.md)（仅存档，其中「双机同镜像」等口径已失效） |
 | 有赞上游余额对账、怀疑异常扣款 | `bash scripts/audit-youzan-balance.sh <人工抄的余额>`（在生产服务器执行；节点与用法见脚本头注释） |
 | 表达式/动态分层计费 | [pkg/billingexpr/expr.md](pkg/billingexpr/expr.md) |
 
 ## 部署与计费硬约束
 
-- **双机部署、严格同版本（2026-11-12 用户拍板）**：生产是老机 `api.heibaidao.cn`（`ubuntu@119.29.253.97:877`）与新机 `api2.heibaidao.cn`（ssh 别名 `newapi`）并存。**每次发版两台都要发，且必须锚定同一个 commit SHA**；只发一台＝发版未完成，任何时刻两台版本不得分叉。前后端产物同锚定该 SHA，前端用 `DEPLOY_HOST`/`DEPLOY_PORT` 覆盖老机默认值、两台各发一次。
-  - 入口：新机 `DEPLOY_HOST=newapi DEPLOY_PORT=22 deploy/deploy-backend.sh <sha>`（必须 Git Bash，输出重定向到文件）。老机**不再构建**，只 load 新机导出的同 SHA 镜像再换容器，见下条与 [deploy/README.md](deploy/README.md)。
-  - 验收：逐机核对部署 SHA / 前端 release `<timestamp>-<sha>` 与 `/api/status`（`success+setup`、PostgreSQL、未回落 SQLite），**两边一致才算完成**；不一致立即补齐落后的那台，不留待下次。回滚同样双机同版本，一台回滚后另一台不得留在高版本。
-  - 版本对齐 ≠ 数据对齐：两台 DB/options/COS 凭据/sub2api 账号状态不随发版同步，差异见 `docs/new-server-migration-plan.md`；不得为追版本覆盖另一台的数据。
-- **老机禁止远程构建，构建只在新机（或本地）做（2026-11-27 用户拍板）**：老机根分区 40G、业务数据已占 33G，`docker build` 必把磁盘写满——实测构建到 96% 后 11:00 全机写失败停摆、22 分钟才重启，`new-api` 反复 `Exited (255)`，靠旧容器顶端口才没中断。
-  现行流程：新机 `deploy-backend.sh <sha>` 构建上线 → `ssh newapi 'sudo docker save new-api-custom:latest | gzip -1'`（约 76MB）→ 传老机 `docker load` → 从**在跑的**容器取 env 快照 → stop/rename 成 `new-api-prev-<ts>` → `docker run` 同参数 → 轮询 `/api/status`。
-  验收硬标准：两台 `docker exec new-api md5sum /new-api` **必须一致**（这是比 SHA 更硬的同二进制证据）。老机动手前 `df -h /` 需 ≥ 5G，不足先清构建残留（builder prune / 旧 prev 容器 / 旧 tag），不许靠重启腾空间。前端脚本也在目标机 `bun build`（临时占约 1G），两者同受此限。命令与回滚序列见 [deploy/README.md](deploy/README.md) 的「老机只 load 镜像」节；`/home/ubuntu/deploy-new-api.sh` 里那条 `docker build` 即事故根源，不再使用。
+- **两台各自维护、独立版本（2026-12-17 用户拍板，取代原「双机严格同版本」约束）**：老机 `api.heibaidao.cn`（`ubuntu@119.29.253.97:877`）继续跑本仓库版本；新机 `api2.heibaidao.cn`（ssh 别名 `newapi`）自 2026-12-17 起改跑 **new-api-hh 生产版本**（另一套产品：渠道/价格/前端/后端均为 hh 体系），**不跟随本仓库发版**。
+  - 两台版本允许且预期分叉：不再要求同一 commit SHA、不再要求 `md5sum /new-api` 一致、不再有「只发一台＝发版未完成」。
+  - 老机发版仍按本仓库 [deploy/README.md](deploy/README.md)；api2 的 hh 版本源码与发版口径见 [api2-hh-src/README-source.md](api2-hh-src/README-source.md)（在 api2 本地 `docker build` FROM 现有镜像，**绝不跑 `deploy-backend.sh`**——那会把它刷回本仓库镜像、毁掉 hh 版）。
+  - 数据同样各自独立：两台 DB/options/渠道/COS 凭据/sub2api 账号状态互不同步；不得为「对齐版本」覆盖另一台的数据。
+- **老机禁止远程编译（2026-11-27 拍板，2026-12-18 按现状收敛）**：老机根分区 40G、业务数据已占 33G，`docker build` 里跑 `go build`/`bun build` 必把磁盘写满——实测构建到 96% 后 11:00 全机写失败停摆、22 分钟才重启，`new-api` 反复 `Exited (255)`，靠旧容器顶端口才没中断。
+  现行流程：**本机交叉编译**（或本机 `docker build` 导出整镜像）→ 二进制 `scp` 到老机 `/home/ubuntu/backup/` → 老机 `docker build`「`FROM new-api-custom:latest` + `COPY <二进制> /new-api`」重建（只写本地层，不跑 go/bun）或 `docker load` 整镜像 → 从**在跑的**容器取 env 快照 → stop/rename 成 `new-api-prev-<ts>` → `docker run` 同参数 → 轮询 `/api/status`。
+  验收硬标准：老机 `docker exec new-api md5sum /new-api` 与本次构建产物一致（2026-12-17 起不再与另一台比对，两台已独立维护）。老机动手前 `df -h /` 需 ≥ 5G，不足先清构建残留（builder prune / 旧 prev 容器 / 旧 tag），不许靠重启腾空间。前端脚本也在目标机 `bun build`（临时占约 1G），两者同受此限。命令与回滚序列见 [deploy/README.md](deploy/README.md) 的「老机只 load 镜像」节；`/home/ubuntu/deploy-new-api.sh` 里那条 `docker build` 即事故根源，不再使用。
 - **执行体只在 [deploy/README.md](deploy/README.md)**：env 快照完整性、60s 未回落 SQLite、容器替换与自动回滚的判定都在脚本里，本文不复制。禁止临时脚本绕过 canonical 流程，前后端发布路径独立。
 - 模型变更**先发版、再改渠道/价表数据**；生产ModelPrice覆盖代码默认，价格与档位倍率/前端单位/最终结算一起核对。
 - 下架同步channels.models与abilities，AutoBan恢复同步status与enabled；缓存/目录/卡片是不同链路，不能只改一个字段宣布完成。
