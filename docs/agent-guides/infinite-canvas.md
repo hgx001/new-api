@@ -1,6 +1,6 @@
 # 无限画布（infinite-canvas）接入
 
-上游：`basketikun/infinite-canvas`（MIT）。本地 fork：`C:/work/infinite-canvas`；新机构建目录 `/home/ubuntu/infinite-canvas`。
+上游：`basketikun/infinite-canvas`（MIT）。本地 fork 与构建目录：`C:/work/infinite-canvas`（本机构建后把静态产物放进老机 nginx 的 `/canvas-app/` 目录；老机不在此编译）。
 
 定位：new-api **顶部导航**的一个入口（`/canvas`），用户用自己的平台令牌在画布里创作，额度/分组/限流全部沿用平台规则；画布本身**没有登录页**，身份完全由 new-api 会话决定。
 
@@ -18,7 +18,7 @@
 
 **两个路径必须分开**（踩过）：画布静态站与前端页面路由不能都叫 `/canvas`。nginx 的 `location /canvas/` 会把整个前缀代理给画布容器，前端 `/canvas` 路由就再也进不去（表现：打开 `/canvas` 直接是画布应用，没有页头）。现在页面走 `/canvas`，资源走 `/canvas-app/`。
 
-两台都跑同一个镜像，老机只 `docker load`，不在老机构建。
+老机发版：本机交叉编译 / 本机 `docker build` 导出镜像 → 老机 `docker load` 或「`FROM 现有镜像` + `COPY`」重建，**不在老机编译**。
 
 ## 凭据注入（关键契约）
 
@@ -27,7 +27,7 @@
 ```js
 // 画布启动时挂到 window 上；宿主按分组循环调用，一个分组一条渠道
 window.__infiniteCanvasApplyChannel({
-  baseUrl: 'https://api2.heibaidao.cn/v1',
+  baseUrl: 'https://api.heibaidao.cn/v1',
   apiKey: 'sk-…',                     // 当前登录用户的令牌明文
   models: [{ name, capability, scriptId }],
   channelId: 'newapi-<分组>',          // 按分组名固定，重复注入覆盖同一条，不堆重复渠道

@@ -95,7 +95,7 @@
 - 旧名 `gpt-image-2.5-官方`（映射 `gpt-image-2`）已失效并清理；它的失败根因是 Codex 链路驱动模型被写死且账号不支持，与模型名无关。
 - 客户侧入口仍是 `POST /v1/images/generations`，返回 `b64_json`（PNG，约 1.8-2 MB/张），按张固定价结算。
 - ⚠️ 上游对 size 不严格：请求 `1024x1024` 实收 1536x1024，日志仍记「大小 1024x1024」，按张固定计价不因此变化。
-- **双机路由现状（2026-11-29）**：老机 `api.heibaidao.cn` 已恢复 default 组（ch13 `GPT-Pool` 带 4 个 gpt-6 文本档 + 2.6 图片双变体）；**新机 `api2` 的 ch13 仍是禁用态（status=2），default 组无路由**，两台能力不一致待处理。m3only 组两边都走 ch29 `GPT-Pool-image(m3only)`。
+- **路由现状（仅老机，2026-12-18）**：`api.heibaidao.cn` default 组已恢复（ch13 `GPT-Pool` 带 4 个 gpt-6 文本档 + 2.6 图片双变体）；m3only 组走 ch29 `GPT-Pool-image(m3only)`。api2 已换 hh 产品线，本仓库这套渠道口径不适用于它。
 
 已下架（用户 2026-11-28 决定「GPT 文本只留 6.x」）：`gpt-5.2/5.3-codex-spark/5.4/5.4-mini/5.5/5.6*`。
 
@@ -446,9 +446,7 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   - **不占**豆包那条每日配额，也不受「豆包链路已关闭」闸门约束（两条路互不连坐）；
   - 数据行（`media` / `duration` / `ratio`）原样透传：MegaAI 的 adaptor 从
     `CaptureTaskRequestParams` 捕获的那份请求里自己读，只需要换 `model` 与 `resolution`。
-- ⚠️ 两台服务器各有一套 options：**配额计数按机器各算一份**，不是全站合计。
-  新机 `api2` 的 ch20 目前没有 `seedance-2-5` / `seedance-2-0-fast` 渠道，
-  开关在 api2 打开也不会真正改派（改派前会探到「目标无渠道」而放行原链路）。
+- 配额计数写在老机库的 options 里，按日重置；本仓库这套开关只对老机路由生效（api2 是 hh 产品线，不读这组开关）。
 
 ### MegaAI T3-flash / T5 改派到豆包（2026-12-06）
 
@@ -480,17 +478,19 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   落到 `seedance-2-0`（满血档开关统一控制），计费原点不变。
 - 不满足条件的请求（窗口外 / 配额满 / 带参考音视频 / 参考图 >10 /
   目标无渠道 / 带首尾帧）一律留在 MegaAI 原链路 —— 所以**源模型必须自己有渠道**，
-  否则这些请求会变成 503。两台现在都有：老机 ch33、新机 ch34（见下表）。
+  否则这些请求会变成 503。老机现有 ch33 MegaAI（flash + T5）。
 
-**落地状态（2026-12-06 生效，两台同 SHA `7f5ffe546`）**
+**落地状态（2026-12-06 生效，老机 ch33）**
 
-| 项 | 老机 api.heibaidao.cn | 新机 api2.heibaidao.cn |
-|---|---|---|
-| 源商品渠道 | ch33 MegaAI（flash + T5） | ch34 MegaAI（本轮补上 flash，models id 121 + abilities + `channels.models`） |
-| 目标渠道 | ch20 漫屋 `seedance-2-5` | ch20 漫屋 `seedance-2-5`（同日补路由） |
-| T3/T5 开关 | 开：每日 15 条 + ≥25 秒 | 开：每日 15 条 + ≥25 秒 |
-| kivo 开关 | 开：每日 15 条 + ≥25 秒（12-04 起） | 开：每日 15 条 + ≥25 秒（本轮打开） |
-| 按次价 `ModelPrice` | 0.6575342465753424（¥4.80/次） | 同日补同值 |
+| 项 | 老机 api.heibaidao.cn |
+|---|---|
+| 源商品渠道 | ch33 MegaAI（flash + T5） |
+| 目标渠道 | ch20 漫屋 `seedance-2-5` |
+| T3/T5 开关 | 开：每日 15 条 + ≥25 秒 |
+| kivo 开关 | 开：每日 15 条 + ≥25 秒（12-04 起） |
+| 按次价 `ModelPrice` | 0.6575342465753424（¥4.80/次） |
+
+（api2 侧的同名开关属于 hh 那套产品，与本仓库无关。）
 
 两条操作口径（踩过就别再踩）：
 

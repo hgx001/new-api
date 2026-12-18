@@ -106,20 +106,21 @@ cd /home/ubuntu/new-api-src && git fetch /tmp/newapi-<sha>.bundle refs/heads/mai
   而 bundle 里没有 HEAD，报 `couldn't find remote ref HEAD`。目标用
   `refs/remotes/bundle/main` 而不是 `refs/heads/main`，避免动到 checkout 的分支。
 
-## 老机（api.heibaidao.cn）：只 load 镜像，不构建（2026-11-27 起）
+## 老机（api.heibaidao.cn）：只 load / COPY，不编译（2026-11-27 起，2026-12-18 收敛）
 
 老机根分区 40G、业务数据已占 33G，**`docker build` 会把根分区写满**：2026-11-27 实测构建到 96%，
 11:00:08 全机写失败停摆（`rsyslogd: No space left on device` 刷屏），22 分钟后才重启回来，
 `new-api` 容器反复 `Exited (255)`，靠旧容器顶着 3000 端口才没对外中断。
 
-构建统一放在**新机**（或本地），老机只负责 load 镜像 + 换容器：
+**编译统一放在本机（或任意能编译的机器）** —— api2 自 2026-12-17 起跑 hh 产品线，
+不再构建本仓库镜像，`deploy-backend.sh` 对 api2 已不可用（见下节「2026-12-18 起」）。
+老机只负责 `docker load` 整镜像、或「`FROM` 现有镜像 + `COPY` 二进制」重建，然后换容器：
 
 ```bash
-# 1) 新机照常构建并上线（唯一构建机）
-DEPLOY_HOST=newapi DEPLOY_PORT=22 deploy/deploy-backend.sh <sha>
-
-# 2) 新机导出镜像（实测 250MB 镜像 → 76MB gz）
-ssh newapi 'sudo docker save new-api-custom:latest | gzip -1' > /tmp/newapi-<sha>.tar.gz
+# 1) 本机交叉编译（推荐，见下节第 2 步）或本机 docker build 出整镜像
+#    切勿在 api2 构建本仓库（会把 hh 版覆盖掉）
+# 2) 本机导出镜像（实测 250MB 镜像 → 76MB gz）
+docker save new-api-custom:latest | gzip -1 > /tmp/newapi-<sha>.tar.gz
 
 # 3) 传到老机，两端 md5 一致再 load
 scp -P 877 /tmp/newapi-<sha>.tar.gz ubuntu@119.29.253.97:/tmp/
@@ -142,14 +143,14 @@ sudo docker run -d --name new-api --restart always -p 127.0.0.1:3000:3000 \
   new-api-custom:latest --log-dir /app/logs
 EOS
 
-# 5) 验收：两台二进制 md5 必须一致（构建机不同也能证明同一个二进制）
-sudo docker exec new-api md5sum /new-api      # 两台各跑一次
+# 5) 验收：容器内二进制 md5 必须与本次构建产物一致（单机口径，2026-12-18 起只发老机）
+sudo docker exec new-api md5sum /new-api      # 与本地 new-api-linux 的 md5 对齐
 ```
 
 - **禁止**在老机跑 `docker build` / `docker compose build`，也禁止任何会把构建缓存写到根分区的操作。
   `/home/ubuntu/deploy-new-api.sh` 里那条 `docker build` 就是这次事故的直接原因，别再走它。
 - **前端也一样**：`deploy/deploy-frontend.sh` 是在**目标机**上 `bun install + bun run build`（临时占用约 1G），
-  老机发前端前同样要过 5G 门槛；空间不够就先清 `node_modules`/旧 release，或先在新机发完再单独传 `releases/<ts>-<sha>` 到老机的 `/opt/new-api/frontend/default/releases/` 后指软链。
+  老机发前端前同样要过 5G 门槛；空间不够就先清 `node_modules`/旧 release，或在本机构建后把 `releases/<ts>-<sha>` 直接传老机 `/opt/new-api/frontend/default/releases/` 再指软链（api2 已换 hh 产品线，前端不再经它中转）。
 - 老机换容器前先 `df -h /`，**可用空间 < 5G 不许动手**；不足就清构建残留
   （`docker builder prune`、旧 `new-api-prev-*`、旧 `new-api-custom:<sha>` tag），不要靠重启腾空间。
 - 传镜像流程绕过了脚本的 SHA 断言，所以 **`git rev-parse --short HEAD` + 二进制 md5 两样都要人工核对**。
@@ -211,11 +212,11 @@ docker start new-api
 - **发版必须锚定 `main` 的最新 HEAD，不要拿旧 SHA 重发（2026-12-11）**：部署是「按 SHA 构建 + 换容器」，
   不是合并代码。用旧 SHA 发版，镜像里就没有之后修好的问题，但仓库里代码还在 ——
   线上悄悄退回旧行为，没有任何报错。`new-api-custom:latest` 是可移动 tag，老机只
-  `docker load` 它，谁最后构建/导入就指向谁，两台机器之间尤其容易互相盖掉。
+  `docker load` 它，谁最后构建/导入就指向谁（同一台机器上多次构建也会互盖）。
   - 发版前先 `git fetch fork main && git log --oneline -1 fork/main`，用这个 SHA。
-  - 判据：`docker exec new-api md5sum /new-api` 两台必须一致，且与当前 `main` HEAD 构建出的版本一致；
-    发现某台二进制对不上，就按最新 HEAD 把两台一起重发，不要只补一台。
-  - 只是文档提交（不改变二进制行为）时，允许两台先停在上一版，下次发版随最新 HEAD 一起带上。
+  - 判据：`docker exec new-api md5sum /new-api` 与本次构建产物一致，且 repo HEAD 与构建用的 SHA 一致。
+    api2 已换 hh 产品线（2026-12-17），**不再参与本仓库发版对齐**，本条只约束老机。
+  - 只是文档提交（不改变二进制行为）时，允许老机停在上一版，下次发版随最新 HEAD 一起带上。
 
 - 本地与服务器 checkout 都必须干净；脚本部署的是 detached 精确 SHA，不是 unpinned `git pull`。
 - 两个脚本均支持 `DEPLOY_HOST` / `DEPLOY_PORT` / `DEPLOY_APP_DIR` 环境变量覆盖（同风格）。

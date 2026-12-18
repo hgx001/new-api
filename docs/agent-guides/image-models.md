@@ -58,7 +58,7 @@ ch30 漫屋ArcReel-image(type 66，克隆 ch20)。
   2026-11-29 19:24–20:00 连续出图成功（13–24s/张）；旧名 `gpt-image-2.5-官方`（映射 `gpt-image-2`）的
   503「No available compatible accounts」已不复存在。
 - 老机 `api.heibaidao.cn`：ch13（default 组）已启用并挂 4 个 gpt-6 文本档 + 2.6 图片双变体，default 组可直接下单。
-- **新机 `api2.heibaidao.cn`：ch13 仍 `status=2` 手动禁用 → default 组无路由**，广场仍展示但调不通（两机能力不一致，待处理）。
+- default 组（ch13 `GPT-Pool`）已通；若 ch13 被 `status=2` 手动禁用，广场仍展示但调不通 —— 排查先看 `status`。
 - 上游对 size 不严格：请求 `1024x1024` 实收 1536×1024，日志仍记「大小 1024x1024」，按张固定价不受影响。
 
 ## h3-image（同步图片）的真实边界（2026-11-29 真机）

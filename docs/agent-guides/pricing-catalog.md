@@ -9,10 +9,9 @@
 - 授权只及用户点名的模型，不能顺手改同上游、同渠道或同 adaptor 的其它公开名。
 - `defaultModelPrice` 与生产持久化 `ModelPrice` 都要核对：option 会覆盖代码默认，改代码不自动改变线上现价。
 - 内部存 USD 等值时显式用 CNY/当前汇率，不沿用历史固定汇率假装实时配置。
-- **后台改价两台都要做**：老机（api.heibaidao.cn）与新机（api2.heibaidao.cn）是**两套独立数据库**，
-  options 不随发版同步。2026-12-04 实测：在老机后台保存 `ak-seedance2.5` 的价格后，
-  新机库里的值纹丝不动 —— 同一个模型在两台站的实付价会不一样。
-  后台改完立刻到另一台改同样的数字，或用 `scripts/prod-*.sql` 两台各跑一次（脚本幂等）。
+- **改价只对老机库生效**：`options` 不随发版同步，后台保存的价格只落在当前这套库上；
+  `defaultModelPrice` 与生产 `ModelPrice` 必须一起核对（后台改完立刻看 `/api/pricing` 的 `model_price`）。
+  api2 已是独立的 hh 产品线、自有价目表，本仓库的价格与 `scripts/prod-*.sql` 都不适用于它。
 - 后台「模型定价」页的**按次 / 按秒固定价**已支持人民币输入（2026-12-04）：
   输入框填人民币，内部按 `options.Price`（充值单价）换算成美元等值存储，
   换算用同一个 Price 才能保证「填 ¥5.00 → 实付 ¥5.00」。
@@ -74,7 +73,7 @@
 
 ## 阿里百炼 Token Plan 订阅通道（2026-12-10 上架）
 
-- 渠道 `Aliyun-TokenPlan`（type 17 阿里，base `https://token-plan.cn-beijing.maas.aliyuncs.com`）：**必须用套餐专属 `sk-sp-` key**（普通百炼 `sk-` key 打这个域名 401，反之亦然）。适配器拼 `/compatible-mode/v1/chat/completions`，正好是套餐专属地址。渠道 id 两台不同（老机 41 / api2 39），按名字/模型找，别写死 id。
+- 渠道 `Aliyun-TokenPlan`（type 17 阿里，base `https://token-plan.cn-beijing.maas.aliyuncs.com`）：**必须用套餐专属 `sk-sp-` key**（普通百炼 `sk-` key 打这个域名 401，反之亦然）。适配器拼 `/compatible-mode/v1/chat/completions`，正好是套餐专属地址。渠道 id 在不同库里可能不同（老机 41），按名字/模型找，别写死 id。
 - 上架 11 个文本模型：qwen4-max / qwen3.8-max / qwen3.8-flash / qwen3.7-max / glm-5.4 / glm-5.3 / glm-5.2 / deepseek-v4.1-flash / deepseek-v4-pro-0813 / deepseek-v4-pro / deepseek-v4-flash-0731。定价按百炼官网**按量价**（¥/百万 Token，ratio = ¥÷14.6），DeepSeek 官网分峰谷 → **统一按高峰档**；夜间低峰/夜间折后我们不跟随（站内价格恒定）。
 - ⚠️ **额度是月度封顶的共享池**：Essential 个人版 ¥79/月 = 45,000 Credits，用尽后上游直接停服（不是按量计费）。实测 16 次小调用只扣 1.5 Credits，但 qwen4-max 这类贵模型按量折算很快（1 Credit ≈ ¥0.00176，45,000 ≈ ¥79 用量）。**上架后要盯控制台「我的订阅 → 套餐额度 → 月额度已用」**；池子见底时该渠道会 5xx → AutoBan 会把渠道摘掉，模型就不可卖了。要兜底就给同批模型再加一条**按量**通道（普通百炼 key 能调这些模型），但按量无毛利，只保可用。
 - 没上架的（要另行确认再上）：`qwen3.7-plus` / `qwen3.6-flash`（百炼控制台未给价格，不猜价）、`decision-model`（只给输入价、输出计费口径不明，实调 400）、`decision-model-preview`（¥0 限时免费）、`auto`（动态路由定价）、团队版专属的 kimi-k3.1-pro / kimi-k2.5 / kimi-k2.6 / kimi-k2.7-code / glm-5 / glm-5.1 / qwen3.6-plus / qwen-image-2.0(-pro) / MiniMax-M2.5（我们没买团队版，实调 403 AccessDenied.Unpurchased）、以及图片/音视频模型（qwen-image-3.0-pro、wan2.7-image(-pro)、qwen-audio-3.0-*、wan3.0-video、happywan、happyhorse-1.1-*）——它们按张/按秒/按字符计费，要各自适配器与真机测试（视频生成测试需单独授权）。
