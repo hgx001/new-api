@@ -92,6 +92,54 @@ func TestResolveYouzanVideoURL_SignsTaskWithoutModelName(t *testing.T) {
 	require.False(t, needsAuth)
 }
 
+// 2026-12-18 生产实障：happywan-prime 任务 completed 但 delivery_status=transferring，
+// 任务详情里还没有 video_url，/content 带密钥又被 401 → 客户端探测连续 502 后
+// 回退 SDK 单连接（11MB 下载 4 分钟）。这种「产物还没就绪」要短暂重试现签。
+func TestResolveYouzanVideoURL_RetriesWhileArtifactTransferring(t *testing.T) {
+	initHTTPClient(t)
+
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&hits, 1) == 1 {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":          "completed",
+				"delivery_status": "transferring",
+				"progress":        100,
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":          "completed",
+			"delivery_status": "ready",
+			"video_url":       "https://api.youzan666.vip/v1/videos/task_tr001/content?archive_exp=4&archive_sig=ok",
+		})
+	}))
+	defer srv.Close()
+
+	task := newYouzanTask("task_tr001", `{"status":"completed","delivery_status":"transferring"}`, "happywan-prime")
+	got, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	require.Equal(t, "https://api.youzan666.vip/v1/videos/task_tr001/content?archive_exp=4&archive_sig=ok", got)
+	require.False(t, needsAuth)
+	require.EqualValues(t, 2, atomic.LoadInt32(&hits), "应先回查一次再重试")
+}
+
+// 5xx 不是「产物未就绪」，不该重试：直接回落 /content，避免多等两轮。
+func TestResolveYouzanVideoURL_DoesNotRetryServerError(t *testing.T) {
+	initHTTPClient(t)
+
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	task := newYouzanTask("task_500", `{"status":"completed"}`, "happywan-prime")
+	_, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	require.True(t, needsAuth)
+	require.EqualValues(t, 1, atomic.LoadInt32(&hits), "5xx 不在重试白名单")
+}
+
 // 回查失败（5xx/超时/无签名）时回落旧路径：<base>/v1/videos/<上游 id>/content + 渠道密钥，
 // 让上游自己的状态码决定成败（调用方语义不变，仍是 502 而不是 500）。
 func TestResolveYouzanVideoURL_FallsBackToContentWhenQueryFails(t *testing.T) {

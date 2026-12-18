@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -263,6 +264,17 @@ func artifactURLForProxy(data []byte, baseURL string) string {
 	return raw
 }
 
+// errYouzanArtifactNotReady 表示上游任务已 completed、但产物还在 transferring，
+// 拿不到签名直链。这个窗口实测只有几秒（2026-12-18 happywan-prime：首次 502 后
+// 约 3 秒就有签名），值得短暂重试，而不是直接回落 /content 被 401/502 打回来。
+var errYouzanArtifactNotReady = errors.New("youzan task artifact not ready")
+
+const (
+	// 最多问 3 次（2 次各等 2 秒），总代价 <5 秒；客户端探测也在重试，够覆盖实测窗口。
+	youzanSignedURLAttempts   = 3
+	youzanSignedURLRetryDelay = 2 * time.Second
+)
+
 // resolveYouzanSignedURL 回查有赞任务详情，取**当次有效**的成片签名直链。
 //
 // 为什么必须现查：happywan / happywan-prime 与同渠道的 hk-wan3（2026-12-11 /
@@ -296,9 +308,10 @@ func resolveYouzanSignedURL(baseURL, key, upstreamTaskID, proxy string) (string,
 		return "", err
 	}
 	var doc struct {
-		Status   string `json:"status"`
-		URL      string `json:"url"`
-		VideoURL string `json:"video_url"`
+		Status         string `json:"status"`
+		DeliveryStatus string `json:"delivery_status"`
+		URL            string `json:"url"`
+		VideoURL       string `json:"video_url"`
 	}
 	if err := common.Unmarshal(body, &doc); err != nil {
 		return "", err
@@ -309,7 +322,8 @@ func resolveYouzanSignedURL(baseURL, key, upstreamTaskID, proxy string) (string,
 	}
 	parsed, perr := url.Parse(signed)
 	if signed == "" || perr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return "", fmt.Errorf("upstream task %s has no usable signed content url (status=%s)", upstreamTaskID, doc.Status)
+		return "", fmt.Errorf("%w: upstream task %s has no usable signed content url (status=%s, delivery=%s)",
+			errYouzanArtifactNotReady, upstreamTaskID, doc.Status, doc.DeliveryStatus)
 	}
 	return signed, nil
 }
@@ -327,15 +341,30 @@ func resolveYouzanVideoURL(ctx context.Context, baseURL, channelKey, proxy strin
 		return artifact, false
 	}
 	upstreamTaskID := task.GetUpstreamTaskID()
-	signed, err := resolveYouzanSignedURL(baseURL, channelKey, upstreamTaskID, proxy)
-	if err == nil {
-		return signed, needsChannelAuth(baseURL, signed)
+	var lastErr error
+retryLoop:
+	for attempt := 1; attempt <= youzanSignedURLAttempts; attempt++ {
+		var signed string
+		signed, lastErr = resolveYouzanSignedURL(baseURL, channelKey, upstreamTaskID, proxy)
+		if lastErr == nil {
+			return signed, needsChannelAuth(baseURL, signed)
+		}
+		// 只有「产物还在 transferring」值得等：其它失败（401/查不到）重试也没用。
+		if !errors.Is(lastErr, errYouzanArtifactNotReady) || attempt >= youzanSignedURLAttempts {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			lastErr = ctx.Err()
+			break retryLoop
+		case <-time.After(youzanSignedURLRetryDelay):
+		}
 	}
 	// 回查失败（上游抖动 / 旧任务查不到）不直接 502：回落旧路径，让上游状态码
 	// 决定成败 —— 与改造前对非 happywan 模型的行为一致，避免把「能用的」判死。
 	logger.LogError(ctx, fmt.Sprintf(
 		"Failed to resolve youzan signed url for task %s (upstream %s), fallback to /content: %s",
-		task.TaskID, upstreamTaskID, err.Error()))
+		task.TaskID, upstreamTaskID, lastErr.Error()))
 	return strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/v1/videos/" + url.PathEscape(upstreamTaskID) + "/content", true
 }
 
