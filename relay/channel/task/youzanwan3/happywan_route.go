@@ -329,6 +329,12 @@ func peekJSONModel(bodyBytes []byte) (string, bool) {
 	return model, true
 }
 
+// submitUpstreamOnFallback 是一次兜底提交。
+//
+// 抽成变量只为可测：单测要把上游换成 fake，不能真打有赞网关
+// （真实提交会建单、会扣上游额度）。
+var submitUpstreamOnFallback = channel.DoTaskApiRequest
+
 // applyResidentFallback 是「分流失败兜底重提一次」的执行体。
 //
 // 触发条件（四个全部成立）：
@@ -391,7 +397,7 @@ func (a *TaskAdaptor) applyResidentFallback(
 		bodyModel, resp.StatusCode, origin))
 
 	c.Set(contextKeyFallbackIdempotencySuffix, fallbackIdempotencySuffix)
-	fallbackResp, fallbackErr := channel.DoTaskApiRequest(a, c, info, bytes.NewReader(fallbackBody))
+	fallbackResp, fallbackErr := submitUpstreamOnFallback(a, c, info, bytes.NewReader(fallbackBody))
 	c.Set(contextKeyFallbackIdempotencySuffix, "")
 	if fallbackErr != nil {
 		logger.LogWarn(c, fmt.Sprintf(

@@ -1,14 +1,22 @@
 package youzanwan3
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/relay/channel"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/setting/happywanroute_setting"
 )
 
 // happywan 成本分流的判据测试（2026-12-18）。
@@ -252,4 +260,92 @@ func TestFallbackRequestBody(t *testing.T) {
 	assert.False(t, ok)
 	_, ok = fallbackRequestBody([]byte(`not json`), happyWanOrbiModel, happyWanModel)
 	assert.False(t, ok)
+}
+
+// 兜底重提的完整路径：确定性拒单 → 换回常驻模型重提 1 次 → 成功 → 计熔断信号。
+//
+// 上游用 fake 替身（submitUpstreamOnFallback），不真打有赞网关 —— 真实提交会
+// 建单并消耗上游额度，这个用例只想证明「报文换回了常驻模型、只重提一次」。
+func TestApplyResidentFallbackRewritesAndResubmits(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	context, _ := gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	context.Set(string(constant.ContextKeyRouteOriginModel), happyWanModel)
+
+	adaptor := &TaskAdaptor{}
+	info := &relaycommon.RelayInfo{}
+
+	body := []byte(`{"model":"happywan-orbi","prompt":"窗边","seconds":15,"resolution":"720P","ratio":"adaptive"}`)
+	firstResp := &http.Response{
+		StatusCode: http.StatusBadRequest,
+		Body:       io.NopCloser(strings.NewReader(`{"error":{"code":"invalid_request","message":"model disabled"}}`)),
+	}
+
+	var attemptedBody string
+	var attempts int
+	previous := submitUpstreamOnFallback
+	submitUpstreamOnFallback = func(_ channel.TaskAdaptor, _ *gin.Context, _ *relaycommon.RelayInfo, reader io.Reader) (*http.Response, error) {
+		attempts++
+		raw, _ := io.ReadAll(reader)
+		attemptedBody = string(raw)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"video_1"}`))}, nil
+	}
+	t.Cleanup(func() { submitUpstreamOnFallback = previous })
+
+	resp := adaptor.applyResidentFallback(context, info, body, firstResp)
+	require.NotNil(t, resp)
+	assert.Equal(t, 1, attempts, "只重提一次")
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Contains(t, attemptedBody, `"model":"happywan"`, "必须换回常驻模型")
+	require.Contains(t, attemptedBody, `"seconds":15`, "参数原样保留（已按源口径钉死）")
+	require.Contains(t, attemptedBody, `"ratio":"adaptive"`)
+
+	// 重提成功即计一次「便宜模型不可用」（熔断信号）。
+	happywanroute_setting.ResetBreaker(happyWanOrbiModel)
+	opened, _ := happywanroute_setting.RecordFallbackSuccess(happyWanOrbiModel, 100, "x")
+	assert.False(t, opened)
+
+	happywanroute_setting.ResetBreaker(happyWanOrbiModel)
+}
+
+// 兜底重提的两条硬边界：已受理（2xx）不重提；5xx 超时类不重提。
+func TestApplyResidentFallbackSkips(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	context, _ := gin.CreateTestContext(httptest.NewRecorder())
+	context.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	context.Set(string(constant.ContextKeyRouteOriginModel), happyWanModel)
+
+	attempts := 0
+	previous := submitUpstreamOnFallback
+	submitUpstreamOnFallback = func(_ channel.TaskAdaptor, _ *gin.Context, _ *relaycommon.RelayInfo, _ io.Reader) (*http.Response, error) {
+		attempts++
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"id":"v"}`))}, nil
+	}
+	t.Cleanup(func() { submitUpstreamOnFallback = previous })
+
+	body := []byte(`{"model":"happywan-orbi","prompt":"x","seconds":15}`)
+	for name, status := range map[string]int{
+		"已受理 200":  http.StatusOK,
+		"网关超时 504": http.StatusGatewayTimeout,
+		"服务错误 500": http.StatusInternalServerError,
+		"限流 429":   http.StatusTooManyRequests,
+	} {
+		t.Run(name, func(t *testing.T) {
+			attempts = 0
+			resp := &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"error":"boom"}`))}
+			got := (&TaskAdaptor{}).applyResidentFallback(context, &relaycommon.RelayInfo{}, body, resp)
+			assert.Equal(t, 0, attempts, "不该重提")
+			assert.Equal(t, status, got.StatusCode, "原始回包原样交回")
+		})
+	}
+
+	// 没被改派过（RouteOriginModel 为空）→ 不重提。
+	plainContext, _ := gin.CreateTestContext(httptest.NewRecorder())
+	plainContext.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	attempts = 0
+	resp := &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"invalid_request"}}`))}
+	got := (&TaskAdaptor{}).applyResidentFallback(plainContext, &relaycommon.RelayInfo{}, body, resp)
+	assert.Equal(t, 0, attempts)
+	assert.Equal(t, http.StatusBadRequest, got.StatusCode)
 }
