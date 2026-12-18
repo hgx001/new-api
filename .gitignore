@@ -81,3 +81,8 @@ scripts/prod-set-tencent-mps-20261029.sql
 # 生产排查导出的计费/订单明细 CSV：数据快照，留在本机（2026-12-05）
 kemeitv-orders-*.csv
 kemeitv-failures-*.csv
+
+# 新机 api2.heibaidao.cn 的现役源码快照（hh 版 + 汇付移植），见 api2-hh-src/README-source.md
+# 与老机代码是两条产品线，不参与本仓库构建（目录内有自己的 go.mod）。
+# 未跟踪 = 不在 git 历史里，勿 `git clean -fdx`（2026-12-18 用户要求复制进来做快照）
+/api2-hh-src/
