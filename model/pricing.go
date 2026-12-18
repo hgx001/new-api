@@ -449,7 +449,12 @@ func isAllowedPricingModel(name string) bool {
 	// 三者都走 /v1/audio/*，不能与文本模型的前缀规则共用，必须逐字精确匹配。
 	// 阿里语音公开名 2026-12-09 起只有 qwen3-asr-flash（渠道 model_mapping 转
 	// 上游 qwen-audio-3.1-asr-flash），旧的 qwen-audio-3.1-asr-flash 已退役。
-	if name == "asr-1.0" || name == "qwen3-asr-flash" {
+	// 自建 FunASR（2026-12-18，渠道 SelfHosted-FunASR）：
+	//   fun-asr-nano-gpu / fun-asr-nano-cpu / sensevoice-small。
+	// 与 asr-1.0 同一计费口径（按音频时长，1 分钟 = 1000 token，对客 ¥0.5/小时），
+	// 所以放行到广场；三个名字都是上游真实模型名，无需 mapping。
+	if name == "asr-1.0" || name == "qwen3-asr-flash" ||
+		name == "fun-asr-nano-gpu" || name == "fun-asr-nano-cpu" || name == "sensevoice-small" {
 		return true
 	}
 	if name == "speech-2.8-hd" || name == "speech-2.8-turbo" {

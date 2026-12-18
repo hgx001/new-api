@@ -7,6 +7,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// 自建 ASR（2026-12-18，渠道 SelfHosted-FunASR）：三个模型按音频时长计费，
+// 定价与 asr-1.0 一致（¥0.5/小时，1 分钟 = 1000 token），必须上广场。
+func TestIsAllowedPricingModelSelfHostedASR(t *testing.T) {
+	for _, name := range []string{
+		"fun-asr-nano-gpu",
+		"fun-asr-nano-cpu",
+		"sensevoice-small",
+	} {
+		require.True(t, isAllowedPricingModel(name), "model %q must show in pricing square", name)
+	}
+}
+
 func TestIsAllowedPricingModelWanVideo(t *testing.T) {
 	allowed := []string{
 		"wan3.0-video",
