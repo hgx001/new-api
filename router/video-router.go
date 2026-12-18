@@ -69,6 +69,11 @@ func SetVideoRouter(router *gin.Engine) {
 		// 先改了名，源头模型已经变成 tj，计费原点也叫别人写过了。
 		// 促销族规则只认 seedance2.5-*，与它无交集。
 		middleware.Wan3RefVideoHkRoute(),
+		// happywan / happywan-prime → happywan-orbi / z-happywan-prime 的成本分流
+		// （2026-12-18）。改写只带 RouteOriginModel，对客模型/价/账不变；
+		// 准入判据全部复用 youzanwan3 的导出封装，不在中间件里另写一套。
+		// 与上面各条规则的源模型无交集（促销族只认 seedance2.5-*、万相族只认 wan3*）。
+		middleware.HappyWanOrbiRoute(),
 		// 万相官网 → 客美 tj 的手动换货开关（2026-11-19）。
 		//
 		// 为什么排在最后（紧贴 Distribute）：它是「最终出口选择」而不是一条

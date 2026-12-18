@@ -3565,8 +3565,28 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
 	req.Header.Set("Authorization", "Bearer "+a.apiKey)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", idempotencyKey(info))
+	req.Header.Set("Idempotency-Key", idempotencyKeyForRequest(c, info))
 	return nil
+}
+
+// idempotencyKeyForRequest 在基准幂等键上追加可选的「兜底重提」后缀。
+//
+// 分流兜底换模型重提时必须换一把钥匙（见 fallbackIdempotencySuffix）：
+// 同一把钥匙被上游幂等窗口记住时，可能会把重提当成上一次失败的重放。
+func idempotencyKeyForRequest(c *gin.Context, info *relaycommon.RelayInfo) string {
+	key := idempotencyKey(info)
+	if c == nil {
+		return key
+	}
+	suffix, _ := c.Get(contextKeyFallbackIdempotencySuffix)
+	text, _ := suffix.(string)
+	if strings.TrimSpace(text) == "" {
+		return key
+	}
+	if len(key)+len(text) > 100 {
+		return key
+	}
+	return key + text
 }
 
 func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayInfo) (io.Reader, error) {
@@ -3702,6 +3722,14 @@ func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, req
 	)
 	if err != nil {
 		return nil, err
+	}
+	// 分流兜底（2026-12-18）：happywan / happywan-prime 被分流到更便宜的
+	// happywan-orbi / z-happywan-prime 后，如果上游**确定性未受理**地拒了单，
+	// 就用常驻模型重提一次，避免「便宜模型短暂不可用 → 客户直接失败」。
+	// 判定与报文改写都在 happywan_route.go，这里只负责时序。
+	resp = a.applyResidentFallback(c, info, bodyBytes, resp)
+	if resp == nil {
+		return resp, nil
 	}
 	// 2xx 统一归一成 200：框架 relay_task.go 仅认 200，而上游提交可能返回 202，
 	// 不归一会被误判为 fail_to_fetch_task（任务其实已受理并计费）。

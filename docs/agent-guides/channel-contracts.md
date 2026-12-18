@@ -595,6 +595,34 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 - **上架脚本**：`scripts/prod-upsert-happywan-new-20261218.sql`（**只在老机跑一次**，幂等）。
   广场显示「/秒」：前端 `isPerSecondModel` 已登记这两个名字。
 
+### 成本分流：happywan / -prime 优先跑新模型（2026-12-18）
+
+流量调度（不是产品变更）：客户请求 `happywan` → 上游执行 `happywan-orbi`；
+请求 `happywan-prime` → 上游执行 `z-happywan-prime`。**对客模型/价格/广场卡片/账单不变**
+（改写只写 `RouteOriginModel`，`BillingModelName()` 仍是客户请求的旧模型）。
+
+- 收益：orbi 比 happywan 每档便宜 0.014 / 0.075 / 0.243 元/秒，
+  z-prime 比 happywan-prime 便宜 0.052 / 0.182 / 0.468 元/秒；
+  且新模型上游只乘 `output_seconds`，参考视频秒数照旧计费 → 毛利翻倍以上。
+- 落地：`middleware/happywan_orbi_route.go`（准入 + 改写）+ `setting/happywanroute_setting`
+  （开关/配对/熔断，option `HappyWanRoutePolicy`，**默认关闭**）+ `youzanwan3.DoRequest`
+  的 `applyResidentFallback`（兜底重提）。
+- **准入判据不在中间件新写**，全部走 `youzanwan3.ValidateHappyWanRouteTarget`
+  （薄封装 `buildMedia`/`validateMedia` + 各模型的时长/分辨率/画幅边界）。
+- **参数固化**：源缺省 15 秒 / 720P / adaptive 与目标缺省不同，分流时把三个值显式写进 body，
+  否则就是「付 15 秒的钱拿到 10 秒的片」「付 720P 的钱拿到 480P」。
+- **不分流的形态**（用户 2026-12-18 口径）：带参考音频（orbi 单段 ≤10 秒只能网络探测）、
+  `happywan-prime` 没传画幅（源缺省 adaptive，z-prime 只支持 16:9/9:16）、
+  带首尾帧（源链路本来 400，放过去会变成能跑＝悄悄放开产品口径）、
+  orbi 参考视频 >1 段、时长越界、目标无可用渠道、熔断中。
+- **兜底重提**：上游回包属「确定性未受理」（503 模型无可用渠道，或 400–422 去掉
+  408/425/429、`asset_download_failed`）→ 用常驻模型重提 **1 次**，幂等键加 `-fb`。
+  2xx / 5xx 其它 / 超时类**绝不重提**（可能已受理，重提＝重复建单 + 重复扣费）。
+- **熔断**：只有「兜底重提成功」才计一次「便宜模型不可用」（重提也失败更像是客户参数问题）；
+  10 分钟窗口内 2 次 → 暂停分流 10 分钟，期间不再先撞一次。状态在进程内存（不落库）。
+- 接入验收：`HappyWanRoutePolicy` 写 `{"enabled":true,...}` 后看日志 `条件路由：happywan 分流到 happywan-orbi`
+  与 `[SYS] happywan 分流兜底`；关掉 `enabled` 即 100% 回到原模型，无需发版。
+
 ## 促销族母本 mw-sd2.5-flash：上游线路间歇缺失 + 提交层重发（2026-11-21）
 
 - `seedance2.5-特惠` 的母本（`promoResidentModel`）由有赞 `mw-sd2.5-flash`
