@@ -336,9 +336,12 @@ func resolveYouzanSignedURL(baseURL, key, upstreamTaskID, proxy string) (string,
 //  3. 回查失败 → 回落 <base>/v1/videos/<上游 id>/content + 渠道密钥（旧语义）。
 //
 // 回查给的是同 host 且没有 archive_sig 的地址时，说明它仍需渠道密钥（needsAuth）。
-func resolveYouzanVideoURL(ctx context.Context, baseURL, channelKey, proxy string, task *model.Task) (string, bool) {
+//
+// 第三个返回值区分「产物还在 transferring」（errYouzanArtifactNotReady，可等）与
+// 其它失败：代理路径统一回落 /content 不看它，票据接口据此回 409 让下游等一会儿。
+func resolveYouzanVideoURL(ctx context.Context, baseURL, channelKey, proxy string, task *model.Task) (string, bool, error) {
 	if artifact := artifactURLForProxy(task.Data, baseURL); artifact != "" {
-		return artifact, false
+		return artifact, false, nil
 	}
 	upstreamTaskID := task.GetUpstreamTaskID()
 	var lastErr error
@@ -347,7 +350,7 @@ retryLoop:
 		var signed string
 		signed, lastErr = resolveYouzanSignedURL(baseURL, channelKey, upstreamTaskID, proxy)
 		if lastErr == nil {
-			return signed, needsChannelAuth(baseURL, signed)
+			return signed, needsChannelAuth(baseURL, signed), nil
 		}
 		// 只有「产物还在 transferring」值得等：其它失败（401/查不到）重试也没用。
 		if !errors.Is(lastErr, errYouzanArtifactNotReady) || attempt >= youzanSignedURLAttempts {
@@ -365,7 +368,7 @@ retryLoop:
 	logger.LogError(ctx, fmt.Sprintf(
 		"Failed to resolve youzan signed url for task %s (upstream %s), fallback to /content: %s",
 		task.TaskID, upstreamTaskID, lastErr.Error()))
-	return strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/v1/videos/" + url.PathEscape(upstreamTaskID) + "/content", true
+	return strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/v1/videos/" + url.PathEscape(upstreamTaskID) + "/content", true, lastErr
 }
 
 // needsChannelAuth 判断回源地址是否仍需渠道密钥：与渠道 baseURL 同 host 且没有
@@ -479,7 +482,9 @@ func VideoProxy(c *gin.Context) {
 		// 字节走本机转发，**不能** 302 给客户端 —— 会把 api.youzan666.vip 暴露出去。
 		if channel.Type == constant.ChannelTypeYouzanWan3 {
 			var needsAuth bool
-			videoURL, needsAuth = resolveYouzanVideoURL(c.Request.Context(), baseURL, channel.Key, proxy, task)
+			// 代理路径不区分「未就绪」与「其它失败」：统一回落 /content + 密钥，
+			// 由上游自己的状态码决定成败（与改造前一致）。
+			videoURL, needsAuth, _ = resolveYouzanVideoURL(c.Request.Context(), baseURL, channel.Key, proxy, task)
 			if needsAuth {
 				req.Header.Set("Authorization", "Bearer "+channel.Key)
 			}

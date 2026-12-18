@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/QuantumNous/new-api/constant"
@@ -96,6 +98,39 @@ func TestResolveTicketArtifactURLYouzanUsesDirectArtifact(t *testing.T) {
 func TestResolveTicketArtifactURLRejectsContentOnlyChannel(t *testing.T) {
 	task := artifactTestTask("", nil)
 	channel := artifactTestChannel(constant.ChannelTypeMegaAI, "https://megaai.example.com")
+
+	if _, err := resolveTicketArtifactURL(context.Background(), task, channel); !errors.Is(err, errArtifactNotTicketable) {
+		t.Fatalf("err = %v, want errArtifactNotTicketable", err)
+	}
+}
+
+// 有赞「已完成但产物还在 transferring」是可等待状态：必须回 errArtifactPending
+// （handler 再映射成 409 artifact_transferring），不能归成 proxy_only 让下游立刻
+// 落到慢代理 —— 那正是本次要消掉的尾部。
+func TestResolveTicketArtifactURLYouzanTransferringIsPending(t *testing.T) {
+	initHTTPClient(t)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":          "completed",
+			"delivery_status": "transferring",
+			"progress":        100,
+		})
+	}))
+	defer srv.Close()
+
+	task := newYouzanTask("task_tr_ticket", `{"status":"completed","delivery_status":"transferring"}`, "happywan-prime")
+	channel := artifactTestChannel(constant.ChannelTypeYouzanWan3, srv.URL)
+
+	if _, err := resolveTicketArtifactURL(context.Background(), task, channel); !errors.Is(err, errArtifactPending) {
+		t.Fatalf("err = %v, want errArtifactPending", err)
+	}
+}
+
+// Gemini 的文件地址必须带 x-goog-api-key 才能取；下发等于交密钥或必然 403 → 走代理。
+func TestResolveTicketArtifactURLRejectsGemini(t *testing.T) {
+	task := artifactTestTask("https://generativelanguage.googleapis.com/v1beta/files/abc", nil)
+	channel := artifactTestChannel(constant.ChannelTypeGemini, "https://generativelanguage.googleapis.com")
 
 	if _, err := resolveTicketArtifactURL(context.Background(), task, channel); !errors.Is(err, errArtifactNotTicketable) {
 		t.Fatalf("err = %v, want errArtifactNotTicketable", err)

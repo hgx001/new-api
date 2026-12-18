@@ -31,6 +31,12 @@ const artifactTicketTTLSeconds = 300
 // 自动回退现有代理路径。
 var errArtifactNotTicketable = errors.New("artifact requires channel credentials")
 
+// errArtifactPending 表示上游任务已 completed，但产物还在 transferring（还没签名直链）。
+//
+// 与「需要渠道密钥」必须分开：这类任务是**可等待的**，下游应按 retry_after 再换票；
+// 归成 proxy_only 会让下游立刻落到慢代理，正好把要解决的尾部又请回来。
+var errArtifactPending = errors.New("artifact is still transferring")
+
 // GetArtifactTicket 给内部下游（ArcReel）签发一条短期成片直链。
 //
 // 背景：/v1/videos/{id}/content 是回源流式代理，字节要经过本机出口（3Mbps），
@@ -85,6 +91,15 @@ func GetArtifactTicket(c *gin.Context) {
 	}
 
 	artifactURL, err := resolveTicketArtifactURL(c.Request.Context(), task, channel)
+	if errors.Is(err, errArtifactPending) {
+		// 上游已完成、产物还在搬：可重试，别让下游立刻落入慢代理。
+		c.JSON(http.StatusConflict, gin.H{
+			"code":        "artifact_transferring",
+			"retry_after": 15,
+			"message":     "artifact is still transferring upstream",
+		})
+		return
+	}
 	if errors.Is(err, errArtifactNotTicketable) {
 		c.JSON(http.StatusConflict, gin.H{
 			"code":        "artifact_proxy_only",
@@ -135,12 +150,21 @@ func resolveTicketArtifactURL(ctx context.Context, task *model.Task, channel *mo
 	switch channel.Type {
 	case constant.ChannelTypeYouzanWan3:
 		// happywan / hk-wan3 等：现签 archive_exp/archive_sig 直链；
-		// needsAuth=true 说明拿不到签名、只能带渠道密钥回源 → 不可下发。
-		resolved, needsAuth := resolveYouzanVideoURL(ctx, baseURL, channel.Key, proxy, task)
+		// 上游还在 transferring（拿不到签名）→ 可等待（409 artifact_transferring）；
+		// needsAuth=true 说明确实只能带渠道密钥回源 → 不可下发。
+		resolved, needsAuth, rerr := resolveYouzanVideoURL(ctx, baseURL, channel.Key, proxy, task)
+		if errors.Is(rerr, errYouzanArtifactNotReady) {
+			return "", errArtifactPending
+		}
 		if needsAuth {
 			return "", errArtifactNotTicketable
 		}
 		return resolved, nil
+
+	case constant.ChannelTypeGemini:
+		// Gemini 文件地址必须带 x-goog-api-key 才取得到（代理分支正是这么做的）。
+		// 下发给下游要么等于交密钥、要么必然 403 —— 一律回退代理。
+		return "", errArtifactNotTicketable
 
 	case constant.ChannelTypeWan3, constant.ChannelTypeXinbi, constant.ChannelTypeYuanmeng:
 		// 官网直链（OSS / 3 天 token）自带签名；COS 产物需现签。

@@ -39,7 +39,8 @@ func TestResolveYouzanVideoURL_PrefersStoredArtifact(t *testing.T) {
 	defer srv.Close()
 
 	task := newYouzanTask("task_art001", `{"video_url":"https://ai-video.chenszm.cn/task-artifacts/out.mp4"}`, "seedance-2.5-kivo")
-	got, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	got, needsAuth, err := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	require.NoError(t, err)
 	require.Equal(t, "https://ai-video.chenszm.cn/task-artifacts/out.mp4", got)
 	require.False(t, needsAuth)
 	require.Zero(t, atomic.LoadInt32(&hits), "有稳定直链时不该再回查上游")
@@ -66,7 +67,8 @@ func TestResolveYouzanVideoURL_SignsNonHappyWanTask(t *testing.T) {
 	defer srv.Close()
 
 	task := newYouzanTask("task_hk001", `{"status":"completed","progress":100,"delivery_status":"transferring"}`, "hk-wan3")
-	got, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan-secret", "", task)
+	got, needsAuth, err := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan-secret", "", task)
+	require.NoError(t, err)
 	require.Equal(t, "https://api.youzan666.vip/v1/videos/task_hk001/content?archive_exp=2&archive_sig=fresh", got)
 	require.False(t, needsAuth, "签名直链自带凭证，不能再带渠道密钥")
 	require.Equal(t, "Bearer sk-chan-secret", gotAuth)
@@ -87,7 +89,8 @@ func TestResolveYouzanVideoURL_SignsTaskWithoutModelName(t *testing.T) {
 	defer srv.Close()
 
 	task := newYouzanTask("task_old001", `{"status":"completed"}`, "")
-	got, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	got, needsAuth, err := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	require.NoError(t, err)
 	require.Equal(t, "https://api.youzan666.vip/v1/videos/task_old001/content?archive_exp=3&archive_sig=ok", got)
 	require.False(t, needsAuth)
 }
@@ -117,7 +120,8 @@ func TestResolveYouzanVideoURL_RetriesWhileArtifactTransferring(t *testing.T) {
 	defer srv.Close()
 
 	task := newYouzanTask("task_tr001", `{"status":"completed","delivery_status":"transferring"}`, "happywan-prime")
-	got, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	got, needsAuth, err := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	require.NoError(t, err)
 	require.Equal(t, "https://api.youzan666.vip/v1/videos/task_tr001/content?archive_exp=4&archive_sig=ok", got)
 	require.False(t, needsAuth)
 	require.EqualValues(t, 2, atomic.LoadInt32(&hits), "应先回查一次再重试")
@@ -135,7 +139,9 @@ func TestResolveYouzanVideoURL_DoesNotRetryServerError(t *testing.T) {
 	defer srv.Close()
 
 	task := newYouzanTask("task_500", `{"status":"completed"}`, "happywan-prime")
-	_, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	_, needsAuth, err := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, errYouzanArtifactNotReady, "5xx 不是「产物未就绪」")
 	require.True(t, needsAuth)
 	require.EqualValues(t, 1, atomic.LoadInt32(&hits), "5xx 不在重试白名单")
 }
@@ -151,7 +157,8 @@ func TestResolveYouzanVideoURL_FallsBackToContentWhenQueryFails(t *testing.T) {
 	defer srv.Close()
 
 	task := newYouzanTask("task_fb001", `{"status":"completed"}`, "hk-wan3")
-	got, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL+"/", "sk-chan", "", task)
+	got, needsAuth, err := resolveYouzanVideoURL(context.Background(), srv.URL+"/", "sk-chan", "", task)
+	require.Error(t, err)
 	require.Equal(t, srv.URL+"/v1/videos/task_fb001/content", got)
 	require.True(t, needsAuth, "回落路径仍要带渠道密钥（与改造前一致）")
 }
@@ -171,7 +178,8 @@ func TestResolveYouzanVideoURL_AddsAuthForUnsignedSameHostURL(t *testing.T) {
 	defer srv.Close()
 
 	task := newYouzanTask("task_sh001", `{"status":"completed"}`, "some-youzan-model")
-	got, needsAuth := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	got, needsAuth, err := resolveYouzanVideoURL(context.Background(), srv.URL, "sk-chan", "", task)
+	require.NoError(t, err)
 	assert.Equal(t, srv.URL+"/v1/videos/task_sh001/content", got)
 	assert.True(t, needsAuth)
 }
