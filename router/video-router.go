@@ -16,6 +16,15 @@ func SetVideoRouter(router *gin.Engine) {
 		videoProxyRouter.GET("/videos/:task_id/content", controller.VideoProxy)
 	}
 
+	// 内部票据接口：只发给自家下游（ArcReel），字节由下游直连上游 CDN。
+	// 单用途密钥（env ARTIFACT_TICKET_TOKEN），未配置即 404，不占用用户额度。
+	artifactTicketRouter := router.Group("/api/internal")
+	artifactTicketRouter.Use(middleware.RouteTag("internal"))
+	artifactTicketRouter.Use(middleware.ArtifactTicketAuth())
+	{
+		artifactTicketRouter.GET("/videos/:task_id/artifact", controller.GetArtifactTicket)
+	}
+
 	videoV1Router := router.Group("/v1")
 	videoV1Router.Use(middleware.RouteTag("relay"))
 	// ⚠️ 顺序是「豆包优先 → 压缩兜底 → 特惠分流」的实现：

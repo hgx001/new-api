@@ -443,6 +443,24 @@ func GetByTaskId(userId int, taskId string) (*Task, bool, error) {
 	return task, exist, err
 }
 
+// GetByTaskIdGlobal 按 task_id 全局查询（不限定用户）。
+//
+// 仅供**内部票据接口**（controller.GetArtifactTicket）使用：公开接口必须按
+// user_id 过滤防越权，而内部调用方是自家下游服务（持单用途密钥），需要按
+// task_id 定位任意用户的任务。新增公开调用一律用 GetByTaskId。
+func GetByTaskIdGlobal(taskId string) (*Task, bool, error) {
+	if taskId == "" {
+		return nil, false, nil
+	}
+	var task *Task
+	err := DB.Where("task_id = ?", taskId).First(&task).Error
+	exist, err := RecordExist(err)
+	if err != nil {
+		return nil, false, err
+	}
+	return task, exist, err
+}
+
 func GetByTaskIds(userId int, taskIds []any) ([]*Task, error) {
 	if len(taskIds) == 0 {
 		return nil, nil
