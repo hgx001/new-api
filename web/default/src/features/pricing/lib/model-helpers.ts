@@ -298,6 +298,13 @@ export function isPerSecondModel(model: PricingModel): boolean {
   if (name === 'happywan' || name === 'happywan-prime') {
     return true
   }
+  // 有赞 happywan-orbi / z-happywan-prime（2026-12-18 上广场）：
+  // 按**输出秒数** × 分辨率档计费（参考视频不另计时长）；
+  // happywan-orbi 480P ¥0.166 / 720P ¥0.235 / 1080P ¥0.327，
+  // z-happywan-prime 480P ¥0.206 / 720P ¥0.284 / 1080P ¥0.401（元/秒）。
+  if (name === 'happywan-orbi' || name === 'z-happywan-prime') {
+    return true
+  }
   return (
     name.startsWith('wan3.0-video') ||
     name.startsWith('wan3.0-smart') ||

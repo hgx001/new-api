@@ -184,6 +184,11 @@ func upstreamCatalogWarnings(models []youzanwan3.UpstreamModel) []string {
 		// 不登记的话每小时会报一条假的「上游新增模型」，把真告警淹掉。
 		"happywan":       true,
 		"happywan-prime": true,
+		// happywan-orbi / z-happywan-prime（2026-12-18 接入）：公开名 == 上游 ID。
+		// 同样只在上游 /api/pricing 的 billing_expr 里有价（per_second output_seconds），
+		// 售价钉在 FixedPrices（上游每档 +¥0.05/秒），不是 /v1/models 能同步的。
+		"happywan-orbi":    true,
+		"z-happywan-prime": true,
 		// sd2.5-yg（2026-12-12 接入）：公开名 == 上游 ID。它同样只在上游
 		// /api/pricing 的 billing_expr 里有价（per_call 3.0），售价钉在 FixedPrices，
 		// 不登记会在每小时同步里报一条假的「上游新增模型」。

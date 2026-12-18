@@ -248,6 +248,10 @@ var ModelList = []string{
 	// 按秒 + 分辨率档计费，参考视频秒数并入）。公开名 == 上游 ID。
 	happyWanModel,
 	happyWanPrimeModel,
+	// 2026-12-18：happywan-orbi / z-happywan-prime（系列:happywan 的两个新商品）。
+	// 按输出秒数（output_seconds）× 分辨率档计费，参考视频不另计费。
+	happyWanOrbiModel,
+	zHappyWanPrimeModel,
 	// 2026-12-12：sd2.5-yg（Seedance 2.5 内卷专供，480P/720P 同价、按条 ¥4.5）。
 	sd25YgModel,
 }
@@ -584,6 +588,9 @@ var magi2ResolutionSizeRatio = map[string]float64{
 const (
 	happyWanModel      = "happywan"
 	happyWanPrimeModel = "happywan-prime"
+	// 2026-12-18 接入：上游 /api/pricing 上系列:happywan 的两个新商品。
+	happyWanOrbiModel   = "happywan-orbi"
+	zHappyWanPrimeModel = "z-happywan-prime"
 )
 
 // happyWanResolutions 是两个模型在售的三档分辨率（逐档定价、无「同价降档」）。
@@ -632,6 +639,72 @@ var happyWanPrimeResolutionSizeRatio = map[string]float64{
 	"720P":  0.466 / 0.258,
 	"1080P": 0.869 / 0.258,
 }
+
+// happyWanOrbiResolutionSizeRatio：happywan-orbi（2026-12-18 接入）的 size 倍率。
+//
+// 上游 /api/pricing 的 billing_expr（2026-12-18 实查）：
+//
+//	video-rate-v1:per_second:{480p,720p,1080p}:… = output_seconds × 0.116 / 0.185 / 0.277
+//
+// 即 **按输出秒数计费**（不是 seconds + input_video_seconds），参考视频不另计时长。
+// 用户口径：上游每档 +¥0.05/秒 →
+//
+//	480P 0.166 / 720P 0.235 / 1080P 0.327 元/秒
+//
+// 基准档 = 480P（最低价档，与全站一致），ModelPrice = 0.166/7.3；
+// 720P 倍率 0.235/0.166、1080P 0.327/0.166。
+//
+// ⚠️ 改价时 ModelPrice 与本表必须一起改；这里是动态倍率读不到时的兜底。
+var happyWanOrbiResolutionSizeRatio = map[string]float64{
+	"480P":  1.0,
+	"720P":  0.235 / 0.166,
+	"1080P": 0.327 / 0.166,
+}
+
+// zHappyWanPrimeResolutionSizeRatio：z-happywan-prime（2026-12-18 接入）的 size 倍率。
+//
+// 上游 /api/pricing 的 billing_expr（2026-12-18 实查）：
+//
+//	output_seconds × 0.156 / 0.234 / 0.351（480p / 720p / 1080p）
+//
+// 同样只按输出秒数计费（参考视频不另计时长）。用户口径：上游每档 +¥0.05/秒 →
+//
+//	480P 0.206 / 720P 0.284 / 1080P 0.401 元/秒
+//
+// 基准档 = 480P，ModelPrice = 0.206/7.3；
+// 720P 倍率 0.284/0.206、1080P 0.401/0.206。
+var zHappyWanPrimeResolutionSizeRatio = map[string]float64{
+	"480P":  1.0,
+	"720P":  0.284 / 0.206,
+	"1080P": 0.401 / 0.206,
+}
+
+// happywan-orbi / z-happywan-prime 的模型级默认与边界（与旧 happywan 两档不同）：
+//
+//	happywan-orbi    ：时长 10–45 秒（默认 10），分辨率默认 480P，画幅 16:9 / 9:16 /
+//	                  4:3 / 3:4 / 1:1 / 21:9 / adaptive（默认 16:9）；
+//	                  支持首尾帧（顶层 image_url / last_image_url），可与参考素材同时提交；
+//	                  参考上限 50 图 / 1 视频 / 10 音频（合计 61）；成片始终有声。
+//	z-happywan-prime：时长 5–45 秒（默认 5），分辨率默认 720P，画幅仅 16:9 / 9:16（默认 16:9）；
+//	                  不支持首尾帧；参考上限 50 图 / 10 视频 / 10 音频（合计 70）。
+const (
+	happyWanOrbiDefaultResolution = "480P"
+	happyWanOrbiDefaultDuration   = 10
+	happyWanOrbiMinDuration       = 10
+
+	zHappyWanPrimeDefaultResolution = "720P"
+	zHappyWanPrimeDefaultDuration   = 5
+	zHappyWanPrimeMinDuration       = 5
+
+	happyWanOrbiDefaultRatio   = "16:9"
+	zHappyWanPrimeDefaultRatio = "16:9"
+
+	happyWanOrbiMaxReferenceVideos = 1
+	happyWanOrbiMaxTotalMedia      = 61
+)
+
+// zHappyWanPrimeRatios 是 z-happywan-prime 支持的画幅（仅 16:9 / 9:16，缺省 16:9）。
+var zHappyWanPrimeRatios = []string{"16:9", "9:16"}
 
 const (
 	// happyWanMinDuration / happyWanMaxDuration / happyWanDefaultDuration

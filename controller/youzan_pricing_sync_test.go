@@ -120,6 +120,9 @@ func TestUpstreamCatalogWarningsQuietWhenUnchanged(t *testing.T) {
 		{ID: "happywan-prime"},
 		// 2026-12-12 上架的 SD2.5 内卷专供（公开名 == 上游 ID，按条一口价）。
 		{ID: "sd2.5-yg"},
+		// 2026-12-18 上架的系列:happywan 两个新商品。
+		{ID: "happywan-orbi"},
+		{ID: "z-happywan-prime"},
 	}
 	assert.Empty(t, upstreamCatalogWarnings(models))
 }

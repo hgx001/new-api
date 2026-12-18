@@ -505,6 +505,19 @@ var defaultModelPrice = map[string]float64{
 	// seconds（少了就是按一条固定价收 / 少收参考时长）。
 	"happywan":       0.18 / USD2RMB,
 	"happywan-prime": 0.258 / USD2RMB,
+	// happywan-orbi / z-happywan-prime（有赞 Wan3，type=63）2026-12-18 上架：
+	// 上游 tiered_expr **按输出秒数 + 分辨率档**，参考视频不另计时长：
+	//   output_seconds × 0.116 / 0.185 / 0.277（happywan-orbi）
+	//   output_seconds × 0.156 / 0.234 / 0.351（z-happywan-prime）
+	// 对外（用户 2026-12-18 口径「上游每档 +¥0.05/秒」）：
+	//   happywan-orbi    0.166 / 0.235 / 0.327 元/秒
+	//   z-happywan-prime 0.206 / 0.284 / 0.401 元/秒
+	//
+	// ⚠️ 只能写 **480P 基准档秒单价**（= 最低价档 = 广场徽标），
+	// 720P / 1080P 由 adaptor 的 happyWanOrbiResolutionSizeRatio /
+	// zHappyWanPrimeResolutionSizeRatio 乘上去，两处必须成对改。
+	"happywan-orbi":    0.166 / USD2RMB,
+	"z-happywan-prime": 0.206 / USD2RMB,
 	// sd2.5-yg（有赞 Wan3，type=63）2026-12-12 上架：
 	// 上游 billing_expr **按条** ¥3.0/条（480p/720p × 有无参考视频 四个 tier 同成本）。
 	// 对外（2026-12-13 用户口径）480P **¥4.50** / 720P **¥5.00**。

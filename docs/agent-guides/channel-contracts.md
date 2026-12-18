@@ -571,6 +571,30 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 - 上架脚本：`scripts/prod-upsert-happywan-20261208.sql`（双机各跑一次，幂等）。
   广场显示「/秒」—— 前端 `isPerSecondModel` 已登记 `happywan` / `happywan-prime`。
 
+## 有赞 happywan-orbi / z-happywan-prime：按输出秒数 + 分辨率档（2026-12-18，仅老机）
+
+上游 `/api/pricing` 2026-12-18 实查的两个新商品（tags「系列:happywan」，公开名 == 上游 ID）。
+**用户 2026-12-18 口径：只接老机（api.heibaidao.cn），api2 不接**；售价 = 上游每档 +¥0.05/秒。
+
+| 模型 | 时长（默认） | 默认分辨率 | 画幅（默认） | 参考上限 | 首尾帧 | 上游成本（480/720/1080P 元/秒） | 对外售价（元/秒） |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `happywan-orbi` | 10–45 整秒（10） | **480P** | 16:9/9:16/4:3/3:4/1:1/21:9/adaptive（16:9） | 50 图/1 视频/10 音频，合计 ≤61 | **支持**（顶层 `image_url`/`last_image_url`，可与参考素材同提交） | 0.116 / 0.185 / 0.277 | **0.166 / 0.235 / 0.327** |
+| `z-happywan-prime` | 5–45 整秒（5） | 720P | 仅 16:9/9:16（16:9） | 50 图/10 视频/10 音频，合计 ≤70 | **不支持** | 0.156 / 0.234 / 0.351 | **0.206 / 0.284 / 0.401** |
+
+- **计费与旧 happywan 两档相反**：上游 billing_expr 只乘 `output_seconds`（无 `input_video_seconds`），
+  即**参考视频不另计时长**；`EstimateBilling` 不并入 `refVideoSeconds`（同 hk-wan3 / kivo）。
+  基准档 **480P**：`ModelPrice` = 0.166/7.3 与 0.206/7.3，720P/1080P 倍率见
+  `happyWanOrbiResolutionSizeRatio` / `zHappyWanPrimeResolutionSizeRatio`，
+  与 `YouzanWan3Pricing.ratios`、`FixedPrices` 成对。
+- **请求体**：与 happywan 一致（`model`/`prompt`/`seconds`（整数）/ 小写 `resolution` / `ratio` / `media`）。
+  `happywan-orbi` 的首帧/尾帧（media 里的 `first_frame`/`last_frame`）拆到顶层
+  `image_url` / `last_image_url`，不进 `media` 数组；首尾帧不占参考图名额、可与参考素材同时提交。
+  `z-happywan-prime` 传首尾帧本地 400。
+- **素材差异**：orbi 参考视频最多 1 段；文档未要求参考音频必须配图/视频，本地不拦。
+  旧 happywan 两档维持原口径（音频需配图/视频、不支持首尾帧、参考视频秒数并入计费）不变。
+- **上架脚本**：`scripts/prod-upsert-happywan-new-20261218.sql`（**只在老机跑一次**，幂等）。
+  广场显示「/秒」：前端 `isPerSecondModel` 已登记这两个名字。
+
 ## 促销族母本 mw-sd2.5-flash：上游线路间歇缺失 + 提交层重发（2026-11-21）
 
 - `seedance2.5-特惠` 的母本（`promoResidentModel`）由有赞 `mw-sd2.5-flash`
