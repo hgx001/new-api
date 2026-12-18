@@ -177,6 +177,18 @@ var internalRouteTailPattern = regexp.MustCompile(
 // 末尾的 ${1} 把失败外壳词原样带回来 —— 客户仍需知道「失败」这个事实。
 const internalRouteTailReplacement = internalRouteShellReplacementText + "线路${1}"
 
+// internalTierDisplayPattern 摘掉 Worker 失败文案里的「目标档位展示名」括号引用。
+//
+// 生产原文（2026-12-18 任务 5170）：
+//
+//	该模型档位（tiktok-视频模型-fast）只在「参考图转视频」下开放，必须加至少 1 张参考图…
+//
+// 括号里是路由目标档的内部展示名（tiktok-视频模型-fast / tiktok-seedance-2.0-fast），
+// 不是客户请求的模型 —— 留在客户可见文案里等于把改派档位暴露给客户。
+// 只摘这个括号，失败原因与动作（「只在参考图转视频下开放」「至少 1 张参考图」）原样保留。
+var internalTierDisplayPattern = regexp.MustCompile(
+	`（(?:tiktok-)?(?:视频模型-fast|seedance-2\.0-fast)）`)
+
 // RedactInternalRouteShell 把文案里的**内部改派线路代号**换成中性表述。
 //
 // 出口范围（重要）：只用于**对客可见**的文案 ——
@@ -199,6 +211,8 @@ func RedactInternalRouteShell(text string) string {
 	text = internalRouteLegacyShellPattern.ReplaceAllString(text, internalRouteLegacyShellReplacement)
 	// 再处理裸露的模型名 + 失败外壳。
 	text = internalRouteTailPattern.ReplaceAllString(text, internalRouteTailReplacement)
+	// 最后摘掉「目标档位展示名」的括号引用（tiktok-视频模型-fast 等）。
+	text = internalTierDisplayPattern.ReplaceAllString(text, "")
 	return text
 }
 

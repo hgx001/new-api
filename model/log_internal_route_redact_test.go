@@ -92,6 +92,16 @@ func TestRedactInternalRouteShell_线路代号换成中性表述(t *testing.T) {
 			notHas:  []string{"seedance-2.5-kivo"},
 			mustHas: []string{"提交失败", "素材超限"},
 		},
+		{
+			// 2026-12-18 生产真实文案（任务 5170 / 请求 20261218100754…）：
+			// 路由把 2.5 特惠纯文生视频改派到自营 fast 档，Worker 拒绝时把
+			// 目标档位的内部展示名写进了 user_message。
+			name: "档位展示名（路由目标档）",
+			in: "该模型档位（tiktok-视频模型-fast）只在「参考图转视频」下开放，必须加至少 1 张参考图；" +
+				"纯文生视频（0 图）请改用 视频模型 标准档。任务未提交",
+			notHas:  []string{"tiktok-视频模型-fast", "fast"},
+			mustHas: []string{"只在「参考图转视频」下开放", "至少 1 张参考图", "任务未提交"},
+		},
 	}
 
 	for _, tc := range cases {

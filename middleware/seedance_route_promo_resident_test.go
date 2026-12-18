@@ -254,11 +254,12 @@ func TestPromoResidentNoChannelKeepsSource(t *testing.T) {
 	assert.Empty(t, origin)
 }
 
-// TestPromoShortOwnRoutes916ToOwn 开关打开 + 9:16 + ≤15 秒 → 自营 sd- 档。
+// TestPromoShortOwnRoutes916ToOwn 开关打开 + 9:16 + ≤15 秒 + ≥1 张参考图 → 自营 sd- 档。
 func TestPromoShortOwnRoutes916ToOwn(t *testing.T) {
 	applyPromoPolicy(t, true, nil)
 
-	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16"}`)
+	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16",`+
+		`"images":["https://a/1.png"]}`)
 
 	decoded := decodeBody(t, rec.body)
 	assert.Equal(t, seedanceroute_setting.DefaultPromoShortOwnModel, decoded["model"])
@@ -271,6 +272,23 @@ func TestPromoShortOwnRoutes916ToOwn(t *testing.T) {
 	assert.InDelta(t, 10.0, rec.billingSeconds, 1e-9)
 	require.True(t, rec.hasBillingSize)
 	assert.InDelta(t, 1.0, rec.billingSizeRatio, 1e-9)
+}
+
+// TestPromoShortOwnSkipsZeroImages 0 张参考图**不能**改派自营 fast 档。
+//
+// 2026-12-18 生产事故（任务 5170 / 请求 20261218100754…）：客户用 2.5 特惠发
+// 纯文生视频（0 图、9:16、5 秒），路由只看「≤15 秒 + 9:16 + 图不超上限」就把
+// 它改派到 sd-seedance-2.0fast；该档在 Worker 侧只开放「参考图转视频」，
+// 直接拒单「必须加至少 1 张参考图」——合法文生视频单被判失败。
+// 0 图应跳过自营档，交给后续规则（豆包 Fast 接受纯文生视频）。
+func TestPromoShortOwnSkipsZeroImages(t *testing.T) {
+	applyPromoPolicy(t, true, nil)
+
+	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16"}`)
+
+	assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"],
+		"0 图不能走自营 fast 档（该档只接参考图转视频），应落到接受文生视频的豆包 Fast")
+	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
 }
 
 // TestPromoShortOwnStandardTierTargetsStandard 配置成标准档 → 同一请求改派
@@ -287,7 +305,8 @@ func TestPromoShortOwnStandardTierTargetsStandard(t *testing.T) {
 		return seedanceroute_setting.UpdateFromJSONString(string(encoded))
 	}())
 
-	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16"}`)
+	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16",`+
+		`"images":["https://a/1.png"]}`)
 
 	decoded := decodeBody(t, rec.body)
 	assert.Equal(t, constant.Tiktok20Model, decoded["model"], "切到标准档后目标必须变 sd-seedance-2.0")
@@ -535,7 +554,8 @@ func TestPromoShortFullSkipsDataURIReferenceImage(t *testing.T) {
 func TestPromoShortOwnWinsWhenBothEnabled(t *testing.T) {
 	applyPromoPolicyWithTiers(t, true, true, nil)
 
-	own := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16"}`)
+	own := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16",`+
+		`"images":["https://a/1.png"]}`)
 	assert.Equal(t, seedanceroute_setting.DefaultPromoShortOwnModel, decodeBody(t, own.body)["model"],
 		"两个都开时自营档先判（9:16 是它的专属区间）")
 

@@ -401,6 +401,15 @@ func tryPromoShortOwnRoute(
 	if unsupported {
 		return false
 	}
+	// 0 张参考图不能进自营短档：该档（sd-seedance-2.0fast → 漫屋 tiktok fast）
+	// 在 Worker 侧只开放「参考图转视频」，纯文生视频会被拒单
+	// （2026-12-18 生产任务 5170 / 请求 20261218100754…：客户用 2.5 特惠发
+	// 0 图文生视频，被改派后失败「必须加至少 1 张参考图」）。
+	// 跳过这里后由后续规则接手（豆包 Fast 接受纯文生视频）。
+	if len(images) == 0 {
+		logger.LogInfo(c, "条件路由跳过自营短档：0 张参考图（该档只接参考图转视频）")
+		return false
+	}
 	if len(images) > seedanceroute_setting.PromoShortOwnMaxImages {
 		logger.LogInfo(c, fmt.Sprintf(
 			"条件路由跳过自营短档：参考图 %d 张超过该链路上限 %d 张",
