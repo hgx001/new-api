@@ -701,6 +701,9 @@ const (
 
 	happyWanOrbiMaxReferenceVideos = 1
 	happyWanOrbiMaxTotalMedia      = 61
+	// happywan-orbi 上游文档：「参考音频每段不超过 10 秒」，最多 10 段 → 合计上限 100 秒。
+	happyWanOrbiMaxReferenceAudioItemSeconds = 10
+	happyWanOrbiMaxReferenceAudioSeconds     = 100
 )
 
 // zHappyWanPrimeRatios 是 z-happywan-prime 支持的画幅（仅 16:9 / 9:16，缺省 16:9）。

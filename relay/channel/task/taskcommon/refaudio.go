@@ -458,6 +458,17 @@ func (e *ReferenceAudioLimitError) Unwrap() error { return e.error }
 // 那是客户端把必填素材传成了空串，属于明确的参数错误，必须当场报出来，
 // 不能等到上游用一句含糊的「参考素材时长不符合要求」把客户绕晕。
 func EnforceReferenceAudioMaxSeconds(ctx context.Context, urls []string, maxSeconds float64, client *http.Client) (unmeasured []string, err error) {
+	return enforceReferenceAudioMaxSeconds(ctx, urls, maxSeconds, 0, client)
+}
+
+// EnforceReferenceAudioMaxSecondsPerItem 与 EnforceReferenceAudioMaxSeconds 同款，
+// 额外限制**单条**参考音频时长（例如 happywan-orbi 上游文档「每段音频不超过 10 秒」）。
+// maxItemSeconds <= 0 时不限制单条，与 EnforceReferenceAudioMaxSeconds 等价。
+func EnforceReferenceAudioMaxSecondsPerItem(ctx context.Context, urls []string, maxTotalSeconds, maxItemSeconds float64, client *http.Client) (unmeasured []string, err error) {
+	return enforceReferenceAudioMaxSeconds(ctx, urls, maxTotalSeconds, maxItemSeconds, client)
+}
+
+func enforceReferenceAudioMaxSeconds(ctx context.Context, urls []string, maxSeconds, maxItemSeconds float64, client *http.Client) (unmeasured []string, err error) {
 	if len(urls) == 0 {
 		return nil, nil
 	}
@@ -478,6 +489,11 @@ func EnforceReferenceAudioMaxSeconds(ctx context.Context, urls []string, maxSeco
 		if probeErr != nil {
 			unmeasured = append(unmeasured, truncateForLog(raw))
 			continue
+		}
+		if maxItemSeconds > 0 && seconds > maxItemSeconds+DurationEpsilon {
+			return unmeasured, &ReferenceAudioLimitError{
+				errors.Errorf("单段参考音频时长 %.2f 秒超过 %.0f 秒上限，请裁剪后重试", seconds, maxItemSeconds),
+			}
 		}
 		total += seconds
 	}

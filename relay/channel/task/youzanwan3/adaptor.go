@@ -667,6 +667,25 @@ func validateHappyWanExplicitResolution(req relaycommon.TaskSubmitReq) *dto.Task
 				"invalid_resolution", http.StatusBadRequest)
 		}
 	}
+	// 显式传了像素尺寸（如 size=1920x1080 / 3840x2160）时按短边推档；
+	// 推不出来（4K 等不卖的档位）必须 400，不能落默认档静默降档。
+	sizeCandidates := []string{req.Size}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["size"].(string); ok {
+			sizeCandidates = append(sizeCandidates, raw)
+		}
+	}
+	for _, raw := range sizeCandidates {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || !isPixelSizeValue(trimmed) {
+			continue
+		}
+		if happyWanResolutionFromSize(trimmed) == "" {
+			return service.TaskErrorWrapperLocal(
+				errors.Errorf("尺寸 %q 不受支持：可选 480P / 720P / 1080P（也可改用 resolution=480P/720P/1080P）", trimmed),
+				"invalid_size", http.StatusBadRequest)
+		}
+	}
 	return nil
 }
 
@@ -1561,6 +1580,20 @@ func resolveResolutionForModel(req relaycommon.TaskSubmitReq, model string) stri
 			}
 		}
 	}
+	// happywan 族：显式传像素尺寸（size=1920x1080 等）时按短边推档，
+	// 避免落到默认档（orbi 480P / z-prime 720P）静默降档。
+	if isHappyWanModel(model) {
+		if value := happyWanResolutionFromSize(req.Size); value != "" {
+			return value
+		}
+		if req.Metadata != nil {
+			if raw, ok := req.Metadata["size"].(string); ok {
+				if value := happyWanResolutionFromSize(raw); value != "" {
+					return value
+				}
+			}
+		}
+	}
 	if value := normalizeResolutionForModel(model, normalizeResolution(req.Size)); value != "" {
 		return value
 	}
@@ -1629,6 +1662,53 @@ func sd25YgResolutionFromSize(raw string) string {
 	default:
 		return ""
 	}
+}
+
+// happyWanResolutionFromSize 把 "1280x720" 这类像素尺寸按**短边**推成 happywan 族的档位。
+//
+// 短边 ≤480 → 480P、≤720 → 720P、≤1080 → 1080P；不是 "WxH" 形式或超出 1080 返回空串。
+// 显式传了推不出的像素尺寸时由 validateHappyWanExplicitResolution 400，
+// 避免静默落到缺省档（orbi 480P / z-prime 720P）。
+func happyWanResolutionFromSize(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	parts := strings.Split(strings.ToLower(strings.ReplaceAll(trimmed, "×", "x")), "x")
+	if len(parts) != 2 {
+		return ""
+	}
+	width, errW := strconv.Atoi(strings.TrimSpace(parts[0]))
+	height, errH := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if errW != nil || errH != nil || width <= 0 || height <= 0 {
+		return ""
+	}
+	shortSide := width
+	if height < shortSide {
+		shortSide = height
+	}
+	switch {
+	case shortSide <= 480:
+		return "480P"
+	case shortSide <= 720:
+		return "720P"
+	case shortSide <= 1080:
+		return "1080P"
+	default:
+		return ""
+	}
+}
+
+// isPixelSizeValue 判断字符串是不是 "宽x高" 像素尺寸（容忍 "×"）。
+// 比例写法（"16:9" / "4/3"）不是像素尺寸，返回 false。
+func isPixelSizeValue(raw string) bool {
+	parts := strings.Split(strings.ToLower(strings.ReplaceAll(strings.TrimSpace(raw), "×", "x")), "x")
+	if len(parts) != 2 {
+		return false
+	}
+	width, errW := strconv.Atoi(strings.TrimSpace(parts[0]))
+	height, errH := strconv.Atoi(strings.TrimSpace(parts[1]))
+	return errW == nil && errH == nil && width > 0 && height > 0
 }
 
 // resolutionFromWan30ProSize 按上游 wan-3.0-pro 文档的四个合法尺寸反推分辨率档。

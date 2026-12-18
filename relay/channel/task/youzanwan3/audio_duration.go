@@ -51,6 +51,7 @@ func (a *TaskAdaptor) setReferenceAudioSeconds(c *gin.Context, media []relaycomm
 	// 上限口径按模型分：标准版系是 15 秒；MAGI-2 是 30 秒（上游文档「单段 2–30 秒，
 	// 累计最多 30 秒」）。套 15 秒会把上游接受的素材本地 400 掉。
 	audioLimit := float64(maxTotalReferenceAudioSeconds)
+	audioItemLimit := 0.0
 	if c != nil {
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isMagi2Model(taskReq.Model) {
 			audioLimit = float64(magi2MaxReferenceSeconds)
@@ -61,12 +62,18 @@ func (a *TaskAdaptor) setReferenceAudioSeconds(c *gin.Context, media []relaycomm
 		}
 		// happywan：参考音频不参与计费，上游专节也没给音频时长口径；
 		// 沿用同类线路的 30 秒保守收口。
+		// ⚠️ happywan-orbi（2026-12-18）：文档明写「每段音频不超过 10 秒」、
+		// 最多 10 段（合计上限 100 秒），套 30 秒会把上游接受的 4~10 段音频本地 400。
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isHappyWanModel(taskReq.Model) {
 			audioLimit = float64(happyWanMaxReferenceAudioSeconds)
+			if isHappyWanOrbiModel(taskReq.Model) {
+				audioLimit = float64(happyWanOrbiMaxReferenceAudioSeconds)
+				audioItemLimit = float64(happyWanOrbiMaxReferenceAudioItemSeconds)
+			}
 		}
 	}
-	unmeasured, enforceErr := taskcommon.EnforceReferenceAudioMaxSeconds(
-		ctx, urls, audioLimit, client)
+	unmeasured, enforceErr := taskcommon.EnforceReferenceAudioMaxSecondsPerItem(
+		ctx, urls, audioLimit, audioItemLimit, client)
 	if enforceErr != nil {
 		// 只有「实测超限」才是素材超限；其余（地址为空等）是参数/探测问题。
 		// 两类错误的文案归属不同：超限要原样透传给客户看，

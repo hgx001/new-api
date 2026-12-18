@@ -270,3 +270,68 @@ func TestHappyWanOrbiRequestBodyFrames(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "不支持首尾帧")
 }
+
+// 显式传像素尺寸时按短边推档（orbi / z-prime）；不卖的尺寸（4K）必须 400。
+func TestHappyWanNewModelsPixelSize(t *testing.T) {
+	cases := []struct {
+		model, size, want string
+	}{
+		{happyWanOrbiModel, "1920x1080", "1080P"},
+		{happyWanOrbiModel, "1280x720", "720P"},
+		{happyWanOrbiModel, "854×480", "480P"},
+		{zHappyWanPrimeModel, "1920x1080", "1080P"},
+		{zHappyWanPrimeModel, "720x1280", "720P"},
+		{zHappyWanPrimeModel, "854x480", "480P"},
+	}
+	for _, tc := range cases {
+		req := relaycommon.TaskSubmitReq{Model: tc.model, Size: tc.size}
+		assert.Equal(t, tc.want, resolveResolutionForModel(req, tc.model), "%s size=%s", tc.model, tc.size)
+	}
+
+	for _, model := range []string{happyWanOrbiModel, zHappyWanPrimeModel} {
+		taskErr := validateHappyWanExplicitResolution(
+			relaycommon.TaskSubmitReq{Model: model, Size: "3840x2160"})
+		require.NotNil(t, taskErr, "%s 显式 4K 尺寸必须 400", model)
+		assert.Equal(t, 400, taskErr.StatusCode)
+
+		// 比例写法塞进 size 不是像素尺寸，不应被尺寸闸门误拒。
+		require.Nil(t, validateHappyWanExplicitResolution(
+			relaycommon.TaskSubmitReq{Model: model, Size: "16:9"}))
+	}
+}
+
+// 参考音频：orbi 文档「每段不超过 10 秒」（总计最多 100 秒）——
+// 旧 happywan 的 30 秒合计口径会把上游接受的 4~10 段音频本地 400。
+func TestHappyWanOrbiReferenceAudioLimits(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	ctxFor := func(model string) *gin.Context {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("task_request", relaycommon.TaskSubmitReq{Model: model})
+		return c
+	}
+
+	// 4 段 × 9 秒 = 36 秒：orbi 应放行（旧口径 30 秒会拒）。
+	media36 := []relaycommon.TaskMedia{
+		{Type: "reference_audio", URL: dataURLAudio(9)},
+		{Type: "reference_audio", URL: dataURLAudio(9)},
+		{Type: "reference_audio", URL: dataURLAudio(9)},
+		{Type: "reference_audio", URL: dataURLAudio(9)},
+	}
+	require.NoError(t, (&TaskAdaptor{}).setReferenceAudioSeconds(ctxFor(happyWanOrbiModel), media36),
+		"orbi 4×9=36 秒在文档允许范围内")
+
+	// 单段 11 秒：orbi 必须拒（每段 ≤10 秒）。
+	media11 := []relaycommon.TaskMedia{{Type: "reference_audio", URL: dataURLAudio(11)}}
+	err := (&TaskAdaptor{}).setReferenceAudioSeconds(ctxFor(happyWanOrbiModel), media11)
+	require.Error(t, err)
+	require.True(t, isReferenceLimitError(err))
+	require.Contains(t, err.Error(), "单段参考音频")
+
+	// 旧两档 / z-prime 维持原 30 秒合计口径（不被新模型放开）。
+	for _, model := range []string{happyWanModel, zHappyWanPrimeModel} {
+		err := (&TaskAdaptor{}).setReferenceAudioSeconds(ctxFor(model), media36)
+		require.Error(t, err, "%s 维持 30 秒合计上限", model)
+		require.Contains(t, err.Error(), "总时长")
+	}
+}
