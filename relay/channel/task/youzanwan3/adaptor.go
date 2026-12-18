@@ -10,6 +10,7 @@ import (
 	_ "image/png"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -2396,37 +2397,97 @@ func (a *TaskAdaptor) validateReferenceImages(ctx context.Context, media []relay
 	return group.Wait()
 }
 
+// referenceImageProbeAttempts / referenceImageProbeBackoff 是参考图探测的重试口径。
+//
+// 2026-12-17 & 12-18 生产实障：提交前探测参考图（读前 2MB 拿尺寸）时，
+// arcmedia CDN 边缘偶发把连接 RST，客户端只收到 400 invalid_image
+// 「参考图读取失败: read: connection reset by peer」，任务没提交、用户只能重试。
+// 这类瞬态错误重试一次即可；4xx（图确实不可用）重试没有意义，
+// 只会多耗 20 秒总预算。
+const (
+	referenceImageProbeAttempts = 2
+	referenceImageProbeBackoff  = 300 * time.Millisecond
+)
+
 func (a *TaskAdaptor) probeReferenceImage(ctx context.Context, source string) error {
+	var lastErr error
+	for attempt := 1; attempt <= referenceImageProbeAttempts; attempt++ {
+		retryable, err := a.probeReferenceImageOnce(ctx, source)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !retryable || attempt >= referenceImageProbeAttempts {
+			return err
+		}
+		timer := time.NewTimer(referenceImageProbeBackoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return lastErr
+		case <-timer.C:
+		}
+	}
+	return lastErr
+}
+
+// probeReferenceImageOnce 做单次探测，返回 (是否值得重试, 错误)。
+func (a *TaskAdaptor) probeReferenceImageOnce(ctx context.Context, source string) (bool, error) {
 	fetchSetting := system_setting.GetFetchSetting()
 	if err := common.ValidateURLWithFetchSetting(source, fetchSetting.EnableSSRFProtection, fetchSetting.AllowPrivateIp, fetchSetting.DomainFilterMode, fetchSetting.IpFilterMode, fetchSetting.DomainList, fetchSetting.IpList, fetchSetting.AllowedPorts, fetchSetting.ApplyIPFilterForDomain); err != nil {
-		return errors.Wrap(err, "参考图地址不被允许（内网或受限地址）")
+		return false, errors.Wrap(err, "参考图地址不被允许（内网或受限地址）")
 	}
 	client, err := getHTTPClient(a.proxy)
 	if err != nil {
-		return err
+		return false, err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return errors.Wrap(err, "参考图无法访问（源站下载失败）")
+		return isTransientReferenceProbeError(err), errors.Wrap(err, "参考图无法访问（源站下载失败）")
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return errors.Errorf("参考图无法访问：源站返回 HTTP %d（地址可能已失效）", response.StatusCode)
+		// 5xx / 408 / 429 是上游瞬态，重试一次；其它 4xx 是素材本身的问题。
+		retryable := response.StatusCode >= 500 ||
+			response.StatusCode == http.StatusRequestTimeout ||
+			response.StatusCode == http.StatusTooManyRequests
+		return retryable, errors.Errorf("参考图无法访问：源站返回 HTTP %d（地址可能已失效）", response.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, referenceImageProbeBytes))
 	if err != nil {
-		return errors.Wrap(err, "参考图读取失败")
+		return isTransientReferenceProbeError(err), errors.Wrap(err, "参考图读取失败")
 	}
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width <= 0 || config.Height <= 0 {
-		return errors.Errorf("参考图无法解析（文件可能已损坏，或为暂不支持的格式 %s），请转成 JPG/PNG 后重试",
+		return false, errors.Errorf("参考图无法解析（文件可能已损坏，或为暂不支持的格式 %s），请转成 JPG/PNG 后重试",
 			http.DetectContentType(data))
 	}
-	return checkReferenceImageSize(config.Width, config.Height)
+	return false, checkReferenceImageSize(config.Width, config.Height)
+}
+
+// isTransientReferenceProbeError 只认网络层瞬态：连接重置 / EOF / 超时。
+// TLS 证书错误、SSRF 拒绝、4xx 等都属于确定性失败，重试只会浪费预算。
+func isTransientReferenceProbeError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	// net/http 对「连接被对端断开」有时只给出字符串（如 `EOF`），
+	// 这里按最保守的三条文案兜底，避免误把 4xx 判成可重试。
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "connection reset") ||
+		strings.Contains(message, "unexpected eof") ||
+		message == "eof"
 }
 
 // checkReferenceImageSize 按「长边不超过 referenceImageMaxSide、短边不低于
