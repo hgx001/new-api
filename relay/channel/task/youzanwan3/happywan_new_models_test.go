@@ -19,7 +19,8 @@ import (
 //	happywan-orbi    ：time 10–45（默认 10），默认 480P，画幅 7 档含 adaptive（默认 16:9），
 //	                  参考 50 图 / 1 视频 / 10 音频（合计 61），支持首尾帧，按 output_seconds 计费；
 //	                  上游成本 0.116 / 0.185 / 0.277 元/秒 → 售价 +0.05 = 0.166 / 0.235 / 0.327。
-//	z-happywan-prime：time 5–45（默认 5），默认 720P，画幅仅 16:9 / 9:16（默认 16:9），
+//	z-happywan-prime：time 10–45（默认 10；上游文档写 5 秒，但实测 5 秒受理后异步判失败，
+//	  见 constants.go zHappyWanPrimeMinDuration 的注释），默认 720P，画幅仅 16:9 / 9:16（默认 16:9），
 //	                  参考 50 图 / 10 视频 / 10 音频（合计 70），不支持首尾帧，按 output_seconds 计费；
 //	                  上游成本 0.156 / 0.234 / 0.351 元/秒 → 售价 +0.05 = 0.206 / 0.284 / 0.401。
 
@@ -65,10 +66,11 @@ func TestHappyWanNewModelsDuration(t *testing.T) {
 		{name: "orbi 显式 45 秒合法（上界）", req: relaycommon.TaskSubmitReq{Model: happyWanOrbiModel, Duration: 45}, want: 45},
 		{name: "orbi 低于 10 秒 400", req: relaycommon.TaskSubmitReq{Model: happyWanOrbiModel, Duration: 9}, wantRej: true},
 		{name: "orbi 高于 45 秒 400", req: relaycommon.TaskSubmitReq{Model: happyWanOrbiModel, Duration: 46}, wantRej: true},
-		{name: "z-prime 未传默认 5 秒", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel}, want: 5},
-		{name: "z-prime 显式 5 秒合法（下界）", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel, Duration: 5}, want: 5},
+		{name: "z-prime 未传默认 10 秒", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel}, want: 10},
+		{name: "z-prime 显式 10 秒合法（下界）", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel, Duration: 10}, want: 10},
 		{name: "z-prime 显式 45 秒合法（上界）", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel, Duration: 45}, want: 45},
-		{name: "z-prime 低于 5 秒 400", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel, Duration: 4}, wantRej: true},
+		{name: "z-prime 低于 10 秒 400（实测上游受理后异步判失败）", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel, Duration: 9}, wantRej: true},
+		{name: "z-prime 5 秒 400（文档口径不可信，以实测为准）", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel, Duration: 5}, wantRej: true},
 		{name: "z-prime 高于 45 秒 400", req: relaycommon.TaskSubmitReq{Model: zHappyWanPrimeModel, Duration: 46}, wantRej: true},
 	}
 	for _, tc := range cases {
@@ -200,10 +202,10 @@ func TestHappyWanNewModelsBillingDoesNotChargeReferenceVideo(t *testing.T) {
 	assert.InDelta(t, float64(45), got["seconds"], 1e-9)
 	assert.InDelta(t, 0.327/0.166, got["size"], 1e-9)
 
-	// z-prime：5 秒生成 + 20 秒参考 → 只按 5 秒。
-	got = billing(zHappyWanPrimeModel, "720P", 5, 20)
+	// z-prime：10 秒生成 + 20 秒参考 → 只按 10 秒。
+	got = billing(zHappyWanPrimeModel, "720P", 10, 20)
 	require.NotNil(t, got)
-	assert.InDelta(t, float64(5), got["seconds"], 1e-9)
+	assert.InDelta(t, float64(10), got["seconds"], 1e-9)
 	assert.InDelta(t, 0.284/0.206, got["size"], 1e-9)
 
 	got = billing(zHappyWanPrimeModel, "1080P", 30, 0)
@@ -248,7 +250,7 @@ func TestHappyWanOrbiRequestBodyFrames(t *testing.T) {
 	assert.NotContains(t, firstOnly, "last_image_url")
 	assert.NotContains(t, firstOnly, "media")
 
-	// z-prime：默认 720p / 16:9 / 5 秒，不认首尾帧。
+	// z-prime：默认 720p / 16:9 / 10 秒，不认首尾帧。
 	body, err = (&TaskAdaptor{}).buildRequestBody(relaycommon.TaskSubmitReq{
 		Model:  zHappyWanPrimeModel,
 		Prompt: "文本生成",
@@ -257,7 +259,7 @@ func TestHappyWanOrbiRequestBodyFrames(t *testing.T) {
 	var zParsed map[string]interface{}
 	require.NoError(t, common.Unmarshal(body, &zParsed))
 	assert.Equal(t, zHappyWanPrimeModel, zParsed["model"])
-	assert.Equal(t, float64(5), zParsed["seconds"])
+	assert.Equal(t, float64(10), zParsed["seconds"])
 	assert.Equal(t, "720p", zParsed["resolution"])
 	assert.Equal(t, "16:9", zParsed["ratio"])
 	assert.NotContains(t, zParsed, "media")

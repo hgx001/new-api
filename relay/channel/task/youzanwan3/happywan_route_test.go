@@ -55,8 +55,9 @@ func TestHappyWanRouteProfileFor(t *testing.T) {
 
 	zPrime, ok := HappyWanRouteProfileFor(zHappyWanPrimeModel)
 	require.True(t, ok)
-	assert.Equal(t, 5, zPrime.MinDuration, "z-prime 下界 5 秒")
-	assert.Equal(t, 5, zPrime.DefaultDuration)
+	// 下界 10 秒：上游文档写 5 秒，但 5 秒会在受理后异步判失败（见 constants.go 注释）。
+	assert.Equal(t, 10, zPrime.MinDuration, "z-prime 下界 10 秒")
+	assert.Equal(t, 10, zPrime.DefaultDuration)
 	assert.Equal(t, "720P", zPrime.DefaultResolution)
 	assert.False(t, zPrime.HasRatio("adaptive"), "z-prime 不支持 adaptive")
 	assert.False(t, zPrime.HasRatio("4:3"))
@@ -151,8 +152,8 @@ func TestValidateHappyWanRouteTargetRejects(t *testing.T) {
 			target: zHappyWanPrimeModel,
 		},
 		{
-			name:   "z-prime 时长低于 5 秒",
-			req:    relaycommon.TaskSubmitReq{Model: happyWanPrimeModel, Duration: 4},
+			name:   "z-prime 时长低于 10 秒（5 秒会被上游事后判失败）",
+			req:    relaycommon.TaskSubmitReq{Model: happyWanPrimeModel, Duration: 5},
 			target: zHappyWanPrimeModel,
 		},
 		{
@@ -205,8 +206,8 @@ func TestValidateHappyWanRouteTargetAccepts(t *testing.T) {
 			target: happyWanOrbiModel,
 		},
 		{
-			name:   "z-prime 显式 9:16 + 5 秒",
-			req:    relaycommon.TaskSubmitReq{Model: happyWanPrimeModel, Duration: 5, Metadata: map[string]interface{}{"ratio": "9:16"}},
+			name:   "z-prime 显式 9:16 + 10 秒",
+			req:    relaycommon.TaskSubmitReq{Model: happyWanPrimeModel, Duration: 10, Metadata: map[string]interface{}{"ratio": "9:16"}},
 			target: zHappyWanPrimeModel,
 		},
 		{

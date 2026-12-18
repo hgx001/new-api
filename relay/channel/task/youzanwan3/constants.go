@@ -685,7 +685,7 @@ var zHappyWanPrimeResolutionSizeRatio = map[string]float64{
 //	                  4:3 / 3:4 / 1:1 / 21:9 / adaptive（默认 16:9）；
 //	                  支持首尾帧（顶层 image_url / last_image_url），可与参考素材同时提交；
 //	                  参考上限 50 图 / 1 视频 / 10 音频（合计 61）；成片始终有声。
-//	z-happywan-prime：时长 5–45 秒（默认 5），分辨率默认 720P，画幅仅 16:9 / 9:16（默认 16:9）；
+//	z-happywan-prime：时长 10–45 秒（默认 10），分辨率默认 720P，画幅仅 16:9 / 9:16（默认 16:9）；
 //	                  不支持首尾帧；参考上限 50 图 / 10 视频 / 10 音频（合计 70）。
 const (
 	happyWanOrbiDefaultResolution = "480P"
@@ -693,8 +693,18 @@ const (
 	happyWanOrbiMinDuration       = 10
 
 	zHappyWanPrimeDefaultResolution = "720P"
-	zHappyWanPrimeDefaultDuration   = 5
-	zHappyWanPrimeMinDuration       = 5
+	// ★ 下界是 10 秒，不是上游文档写的 5 秒（2026-12-18 实测反证）。
+	//
+	// 上游对 z-happywan-prime 的时长校验发生在**受理之后**：5 秒提交照样回 200、
+	// 建单、扣费，随后异步判失败并回原文
+	// 「duration_sec 必须为10～45秒的整数；不支持低于10秒或超过45秒的视频请求。」
+	// 结果是客户付出一次失败体验 + 一次退款。本地必须硬拦 10 秒以下：
+	//   - 直连 z-happywan-prime 的 5–9 秒请求立即 400（fail-loud，不扣费）；
+	//   - happywan-prime 分流到它时，5–9 秒在准入阶段就被判不合格 → 留在源链路
+	//     （源模型 happywan-prime 下界 2 秒，5 秒本来合法）。
+	// 缺省值同步到 10：缺省仍留在 5 秒等于「不传时长就必失败」。
+	zHappyWanPrimeDefaultDuration = 10
+	zHappyWanPrimeMinDuration     = 10
 
 	happyWanOrbiDefaultRatio   = "16:9"
 	zHappyWanPrimeDefaultRatio = "16:9"
