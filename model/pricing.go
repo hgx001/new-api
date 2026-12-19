@@ -551,6 +551,16 @@ func isAllowedPricingModel(name string) bool {
 	if name == "seedance-2.6-m3" {
 		return true
 	}
+	// Nim（nim.video）视频族：用户口径「先上架，调用显示「敬请期待」」。
+	// 只负责展示；manwu adaptor 在入口校验阶段就拒绝，不会产生任何扣费。
+	if constant.IsNimFamily(name) {
+		return true
+	}
+	// Oraku（oraku.com）视频族：与 Nim 同一口径（先上架展示，调用返回「敬请期待」）。
+	// 定价与真机受理取证完成前不开放售卖；manwu adaptor 入口即拒绝，无预扣。
+	if constant.IsOrakuFamily(name) {
+		return true
+	}
 	// ak-seedance2.5（米粒 API，type=72，2026-12-03 接入）：
 	// 上游目录 720p 一口价 ¥3/条，对外 **¥5.00/条**（用户 2026-12-03 口径「定价 5 块一条」）。
 	// 能力：720p、4–30 秒（>9 张图或含音视频时 5–30）、30 图 / 10 视 / 10 音、
