@@ -159,7 +159,8 @@ func Seedance25TeHuiRoute() func(c *gin.Context) {
 		// 手动改派（sd-seedance-2.0fast → 标准档 / Mini 档）是**人工开关**，
 		// 不依赖其它自动规则的配置：它单独打开时也必须能生效。
 		// 所以早退条件是「自动规则全关 **且** 手动改派也没开」。
-		if !seedanceroute_setting.IsAnyRouteEnabled() && !seedanceroute_setting.IsTiktokFastRerouteEnabled() {
+		autoRouteEnabled := seedanceroute_setting.IsAnyRouteEnabled()
+		if !autoRouteEnabled && !seedanceroute_setting.IsTiktokFastRerouteEnabled() {
 			c.Next()
 			return
 		}
@@ -231,6 +232,12 @@ func Seedance25TeHuiRoute() func(c *gin.Context) {
 		// 「手动选择」就不成立了。开关关着 / 目标没配 / 请求没带
 		// route_target 时本函数直接返回 false，不改变任何行为。
 		if tryTiktokFastReroute(c, body, requestedOrigin) {
+			c.Next()
+			return
+		}
+		// 自动规则全关时，手动改派是唯一入口：判完就放行，不再进入下面那批
+		// 以前靠 IsAnyRouteEnabled() 早退保护的规则（保持行为与改动前一致）。
+		if !autoRouteEnabled {
 			c.Next()
 			return
 		}

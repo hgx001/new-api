@@ -1290,7 +1290,7 @@ func (p Policy) allSourceModels() []string {
 
 // ─────────── sd-seedance-2.0fast 手动改派（2026-12-19 老板口径）───────────
 //
-// 背景：sd-seedance-2.0fast（漫屋 ch20 的 TikTok Fast 档，¥0.15/秒）实测排队慢，
+// 背景：sd-seedance-2.0fast（漫屋 ch20 的 TikTok Fast 档，¥0.10/秒）实测排队慢，
 // 运营希望把它的单**手动**改派到同渠道的 TikTok 标准档或豆包 2.0 Mini。
 //
 // 与其它规则的区别：那批是**自动条件**触发（时长/比例/素材满足就改派），

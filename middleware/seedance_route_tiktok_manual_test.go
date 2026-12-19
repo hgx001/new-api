@@ -165,3 +165,92 @@ func TestTiktokFastRerouteSkipsTooManyImages(t *testing.T) {
 		t.Fatalf("超过 9 张参考图不该改派：body=%s origin=%q", seen, origin)
 	}
 }
+
+// 显式非 9:16 比例不改派：留在源链路让 adaptor 照旧 400（fail-loud），
+// 不能静默改成 9:16 交付。
+func TestTiktokFastRerouteSkipsExplicitWrongRatio(t *testing.T) {
+	withTiktokManualRoute(t, seedanceroute_setting.TiktokFastRerouteTargetMini)
+
+	body := `{"model":"sd-seedance-2.0fast","seconds":"5","ratio":"16:9","prompt":"a cat"}`
+	seen, origin := runRoute(t, body)
+	if seen != body || origin != "" {
+		t.Fatalf("显式 16:9 不该改派：body=%s origin=%q", seen, origin)
+	}
+}
+
+// 显式非 720P 分辨率不改派（同上口径）。
+func TestTiktokFastRerouteSkipsExplicitWrongResolution(t *testing.T) {
+	withTiktokManualRoute(t, seedanceroute_setting.TiktokFastRerouteTargetMini)
+
+	body := `{"model":"sd-seedance-2.0fast","seconds":"5","resolution":"480P","prompt":"a cat"}`
+	seen, origin := runRoute(t, body)
+	if seen != body || origin != "" {
+		t.Fatalf("显式 480P 不该改派：body=%s origin=%q", seen, origin)
+	}
+}
+
+// size 写成比例写法（16:9）时必须在改派体里被剥掉，不能压过钉死的 9:16
+// （豆包链路 ResolveTaskRatio 是 SizeFirst）。
+func TestTiktokFastRerouteStripsSizeAndPinsRatio(t *testing.T) {
+	withTiktokManualRoute(t, seedanceroute_setting.TiktokFastRerouteTargetMini)
+
+	seen, origin := runRoute(t, `{"model":"sd-seedance-2.0fast","seconds":"5","size":"16:9","prompt":"a cat"}`)
+	if origin != seedanceroute_setting.TiktokFastRerouteSourceModel {
+		t.Fatalf("计费原点 = %q, want %q", origin, seedanceroute_setting.TiktokFastRerouteSourceModel)
+	}
+	var decoded map[string]interface{}
+	if err := common.Unmarshal([]byte(seen), &decoded); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if decoded["ratio"] != tiktokFastRerouteDeliveryRatio {
+		t.Fatalf("ratio = %v, want %s", decoded["ratio"], tiktokFastRerouteDeliveryRatio)
+	}
+	for _, key := range []string{"size", "aspect_ratio", "aspectRatio"} {
+		if _, present := decoded[key]; present {
+			t.Fatalf("%s 应被剥掉，避免压过钉死的 ratio：%v", key, decoded[key])
+		}
+	}
+}
+
+// 只开手动改派（自动规则全关）时，其它模型请求必须原样放行。
+func TestTiktokFastRerouteLeavesOtherModelsAlone(t *testing.T) {
+	withTiktokManualRoute(t, seedanceroute_setting.TiktokFastRerouteTargetMini)
+
+	body := `{"model":"sd-seedance-2.0","seconds":"5","prompt":"a cat"}`
+	seen, origin := runRoute(t, body)
+	if seen != body || origin != "" {
+		t.Fatalf("非源模型不该被改动：body=%s origin=%q", seen, origin)
+	}
+}
+
+// 自动规则全关 + 手动改派开：显式带 duration（而非 seconds）也必须能命中，
+// 且改写后只留一个钉死的 seconds。
+func TestTiktokFastRerouteAcceptsDurationAndPinsSeconds(t *testing.T) {
+	withTiktokManualRoute(t, seedanceroute_setting.TiktokFastRerouteTargetStandard)
+
+	rec := runRouteFull(t, `{"model":"sd-seedance-2.0fast","duration":8,"prompt":"a cat"}`)
+	if !rec.hasBillingSec || rec.billingSeconds != 8 {
+		t.Fatalf("计费秒数 = %v (present=%v), want 8", rec.billingSeconds, rec.hasBillingSec)
+	}
+	var decoded map[string]interface{}
+	if err := common.Unmarshal([]byte(rec.body), &decoded); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if decoded["seconds"] != "8" {
+		t.Fatalf("seconds = %v, want \"8\"", decoded["seconds"])
+	}
+	if _, present := decoded["duration"]; present {
+		t.Fatalf("duration 应被剥掉（由钉死的 seconds 代替）")
+	}
+}
+
+// 非整数时长不改派：源 adaptor 对它报 400，截成整数改派等于静默接单。
+func TestTiktokFastRerouteSkipsFractionalSeconds(t *testing.T) {
+	withTiktokManualRoute(t, seedanceroute_setting.TiktokFastRerouteTargetStandard)
+
+	body := `{"model":"sd-seedance-2.0fast","seconds":5.5,"prompt":"a cat"}`
+	seen, origin := runRoute(t, body)
+	if seen != body || origin != "" {
+		t.Fatalf("5.5 秒不该改派：body=%s origin=%q", seen, origin)
+	}
+}

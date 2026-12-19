@@ -1424,6 +1424,44 @@ func TestDoubaoBillingModeIsPerSecondForFastAndPerCallFor25(t *testing.T) {
 	}
 }
 
+// 豆包 2.0 Mini（sd-seedance-2.0mini，2026-12-19 上架）：4–15 秒任意整数秒、
+// 分辨率 480p/720p 可选（1080P 显式拒绝）、按秒计费给 seconds 倍率。
+func TestDoubao20MiniDurationResolutionAndBilling(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"4 秒下限", `{"model":"sd-seedance-2.0mini","prompt":"x","seconds":4}`},
+		{"15 秒上限", `{"model":"sd-seedance-2.0mini","prompt":"x","duration":15}`},
+		{"非档位值 9", `{"model":"sd-seedance-2.0mini","prompt":"x","seconds":9}`},
+	} {
+		c, info, a := postVideoCtx(t, tc.body)
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info), tc.name)
+		req, err := getNormalizedRequest(c)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]float64{"seconds": float64(req.Duration)}, a.EstimateBilling(c, info), tc.name)
+	}
+	for _, tc := range []struct {
+		name string
+		body string
+		code string
+	}{
+		{"3 秒越界", `{"model":"sd-seedance-2.0mini","prompt":"x","seconds":3}`, "invalid_duration"},
+		{"16 秒越界", `{"model":"sd-seedance-2.0mini","prompt":"x","seconds":16}`, "invalid_duration"},
+		{"1080P 拒", `{"model":"sd-seedance-2.0mini","prompt":"x","seconds":5,"resolution":"1080P"}`, "invalid_request"},
+	} {
+		c, info, a := postVideoCtx(t, tc.body)
+		taskErr := a.ValidateRequestAndSetAction(c, info)
+		require.NotNil(t, taskErr, tc.name)
+		assert.Equal(t, tc.code, taskErr.Code, tc.name)
+	}
+	// 480p / 720p 是合法档（与 2.0 标准版的固定 720p 不同）。
+	for _, raw := range []string{"480P", "720P"} {
+		c, info, a := postVideoCtx(t, `{"model":"sd-seedance-2.0mini","prompt":"x","seconds":5,"resolution":"`+raw+`"}`)
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info), raw)
+	}
+}
+
 func TestDoubaoAcceptsAutoRatioAndRejectsIllegal(t *testing.T) {
 	// auto 是豆包官网出厂档，必须接受。
 	c, info, a := postVideoCtx(t, `{"model":"seedance-2-5","prompt":"x","ratio":"auto","seconds":10}`)

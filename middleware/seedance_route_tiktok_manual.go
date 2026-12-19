@@ -26,7 +26,8 @@ package middleware
 //	· 总开关关闭，或（开关开但没配目标且请求没带合法 route_target）；
 //	· 已被前置规则改派过（RouteOriginModel 已写且不等于源模型）；
 //	· 请求不是 application/json，或路径是 /remix；
-//	· 没传时长 / 时长越界（TikTok 档 4–15 秒，不做就近吸附）；
+//	· 没传时长 / 时长越界 / 时长不是整数（TikTok 档 4–15 秒，不做就近吸附）；
+//	· 显式传了非 9:16 比例或非 720P 分辨率（源档硬约束，留在源链路 fail-loud）；
 //	· 带首尾帧、带参考视频 / 参考音频（目标档（尤其豆包 Mini）只有纯文本与
 //	  参考图语义，搬不过去就是静默丢素材）；
 //	· 参考图超过 9 张（TikTok 与 Mini 的上限都是 9，超限在源链路本来能跑）；
@@ -35,6 +36,7 @@ package middleware
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -114,6 +116,34 @@ func tryTiktokFastReroute(c *gin.Context, body map[string]interface{}, requested
 			target, seconds, tiktokFastRerouteMinSeconds, tiktokFastRerouteMaxSeconds))
 		return false
 	}
+	// 源 adaptor 的 parseFlexibleInt 只收整数（5.9 / "5.9" 会 400 invalid_duration）。
+	// extractRequestSeconds 会把 5.9 截成 5 —— 不挡的话改派后会被静默接成 5 秒。
+	if !explicitSecondsIntegral(body) {
+		logger.LogInfo(c, fmt.Sprintf(
+			"手动路由跳过 sd-seedance-2.0fast → %s：时长不是整数，留在源链路 fail-loud", target))
+		return false
+	}
+
+	// 源档（TikTok fast）对比例/分辨率有硬约束（固定 9:16 / 720P，见 manwu
+	// rejectFields）：客户端显式传了别的值，留在源链路让 adaptor 照旧 400
+	// （fail-loud）。改派后我们会钉死交付参数，直接放行等于把一个本该报错的
+	// 请求静默改成「9:16 + 720P」交付 —— 客户要 16:9 却拿到 9:16。
+	if raw, ok := explicitRequestRatioText(body); ok {
+		if normalizeRatioText(raw) != tiktokFastRerouteDeliveryRatio {
+			logger.LogInfo(c, fmt.Sprintf(
+				"手动路由跳过 sd-seedance-2.0fast → %s：请求显式指定比例 %q（源档只支持 %s）",
+				target, raw, tiktokFastRerouteDeliveryRatio))
+			return false
+		}
+	}
+	if raw, ok := body["resolution"].(string); ok {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" && !strings.EqualFold(trimmed, tiktokFastRerouteDeliveryResolution) {
+			logger.LogInfo(c, fmt.Sprintf(
+				"手动路由跳过 sd-seedance-2.0fast → %s：请求显式指定分辨率 %q（源档只支持 %s）",
+				target, raw, tiktokFastRerouteDeliveryResolution))
+			return false
+		}
+	}
 
 	if hasFrameMedia(body) {
 		logger.LogInfo(c, fmt.Sprintf(
@@ -159,7 +189,10 @@ func tryTiktokFastReroute(c *gin.Context, body map[string]interface{}, requested
 		case "media", "images", "image", "input_reference", "reference_images",
 			"reference_image", "image_url", "image_urls", "imageUrl", "imageUrls",
 			"referenceImage", "referenceImages", "input_images", "inputImages",
-			"inputReference":
+			"inputReference",
+			// 交付参数类：比例/分辨率/时长由本函数钉死，源字段留着会与钉死值打架
+			// （豆包链路 SizeFirst：size="16:9" 会压过顶层 ratio；aspect_ratio 同理）。
+			"size", "aspect_ratio", "aspectRatio", "ratio", "resolution", "duration", "seconds":
 			continue
 		}
 		rewritten[key] = value
@@ -177,12 +210,65 @@ func tryTiktokFastReroute(c *gin.Context, body map[string]interface{}, requested
 			"手动路由跳过 sd-seedance-2.0fast → %s：请求体重写失败", target))
 		return false
 	}
-	// 计费按源模型：TikTok 档只有 720P 一个档位，size 倍率取源模型口径（1.0）。
-	setRouteBillingContext(c, seconds, sourceModelSizeRatio(sourceModel, tiktokFastRerouteDeliveryResolution))
+	// 计费按源模型：TikTok 档只有 720P 一档、mini 也是单档价，两者都没有分辨率
+	// 差价 —— 不记 size 倍率（1.0），只把秒数钉进 context。
+	// ⚠️ 不要复用 youzanwan3.RouteBillingSizeRatio：未知模型会落到 wan3.0-video
+	// 的动态倍率分支，将来那个键一旦配上非 1.0 就会把 fast 单乘歪。
+	setRouteBillingContext(c, seconds, 0)
 
 	logger.LogInfo(c, fmt.Sprintf(
 		"手动路由：sd-seedance-2.0fast → %s（%d 秒 / %s / 参考图 %d 张，来源 %s）",
 		target, seconds, tiktokFastRerouteDeliveryResolution, len(images), routeTargetSource(body)))
+	return true
+}
+
+// explicitRequestRatioText 读请求顶层**显式声明**的比例（不含从像素尺寸推断）。
+//
+// 只用顶层两个字段（ratio / aspect_ratio）：manwu 的 TikTok 分支 rejectFields
+// 也只查这两个，metadata 里的比例源链路根本不读 —— 口径必须与源一致。
+func explicitRequestRatioText(body map[string]interface{}) (string, bool) {
+	for _, key := range []string{"ratio", "aspect_ratio"} {
+		if raw, ok := body[key].(string); ok {
+			if trimmed := strings.TrimSpace(raw); trimmed != "" {
+				return trimmed, true
+			}
+		}
+	}
+	return "", false
+}
+
+// explicitSecondsIntegral 检查请求里显式传的时长是否本来就是整数（与源
+// adaptor 的 parseFlexibleInt 同口径：5.9 / "5.9" 在源链路是 400）。
+// 扫描顺序同 extractRequestSeconds：duration → seconds → metadata 同名。
+func explicitSecondsIntegral(body map[string]interface{}) bool {
+	check := func(value interface{}) (integral bool, found bool) {
+		switch typed := value.(type) {
+		case float64:
+			return typed == math.Trunc(typed), true
+		case int:
+			return true, true
+		case string:
+			trimmed := strings.TrimSpace(typed)
+			if trimmed == "" {
+				return true, false
+			}
+			_, err := strconv.Atoi(trimmed)
+			return err == nil, true
+		}
+		return true, false
+	}
+	for _, value := range []interface{}{body["duration"], body["seconds"]} {
+		if integral, found := check(value); found {
+			return integral
+		}
+	}
+	if metadata, ok := body["metadata"].(map[string]interface{}); ok {
+		for _, value := range []interface{}{metadata["duration"], metadata["seconds"]} {
+			if integral, found := check(value); found {
+				return integral
+			}
+		}
+	}
 	return true
 }
 
