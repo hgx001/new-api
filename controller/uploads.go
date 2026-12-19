@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -46,6 +47,15 @@ var resolveManwuStagingChannel = func() (*model.Channel, error) {
 }
 
 func UploadStagingFile(c *gin.Context) {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type"))), "multipart/form-data") {
+		uploadStagingMultipart(c)
+		return
+	}
+	uploadStagingRaw(c)
+}
+
+// uploadStagingMultipart 是既有调用方的 multipart 分支（字段 file）。
+func uploadStagingMultipart(c *gin.Context) {
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
 		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "multipart 字段 file 不能为空")
@@ -104,5 +114,81 @@ func UploadStagingFile(c *gin.Context) {
 		"path":     stagingPath,
 		"filename": fileHeader.Filename,
 		"size":     len(data),
+	})
+}
+
+// stagingUploadExtensionByType 把常见媒体 Content-Type 映射成文件名后缀。
+// 只是给 multipart 文件名一个合理的扩展名：ArcReel staging 按**文件魔数**
+// 判定格式，不采信客户端 Content-Type / 文件名。
+var stagingUploadExtensionByType = map[string]string{
+	"image/png": ".png", "image/jpeg": ".jpg", "image/jpg": ".jpg", "image/webp": ".webp",
+	"video/mp4": ".mp4", "video/quicktime": ".mov", "video/webm": ".webm",
+	"audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/mp4": ".m4a",
+}
+
+// uploadStagingRaw 处理「裸二进制」上传：Content-Type 直接就是文件类型，
+// body 是文件字节。这是画布 uploadUrl 协议（浏览器 post 文件 + 平台 API Key）
+// 的落点 —— 画布没配 S3 对象存储时，靠这里把本地参考图换成公网 URL。
+//
+// 响应按 uploadUrl 协议用 {success,data} 包裹（既有 multipart 分支的扁平 JSON
+// 不变），两条形状并存、互不影响。
+func uploadStagingRaw(c *gin.Context) {
+	mediaType, _, _ := strings.Cut(strings.TrimSpace(c.GetHeader("Content-Type")), ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+
+	data, err := io.ReadAll(io.LimitReader(c.Request.Body, int64(maxStagingUploadBytes)+1))
+	if err != nil {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "读取上传内容失败")
+		return
+	}
+	if len(data) == 0 {
+		videoProxyError(c, http.StatusBadRequest, "invalid_request_error", "上传内容不能为空")
+		return
+	}
+	if len(data) > maxStagingUploadBytes {
+		videoProxyError(c, http.StatusRequestEntityTooLarge, "invalid_request_error",
+			fmt.Sprintf("文件超过 %dMB 上限", maxStagingUploadBytes>>20))
+		return
+	}
+
+	channel, err := resolveManwuStagingChannel()
+	if err != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("staging upload: resolve manwu channel failed: %s", err.Error()))
+		videoProxyError(c, http.StatusServiceUnavailable, "server_error", "暂无可用漫屋渠道，请稍后重试")
+		return
+	}
+
+	baseURL := channel.GetBaseURL()
+	client, err := service.GetHttpClientWithProxy(channel.GetSetting().Proxy)
+	if err != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("staging upload: build http client failed: %s", err.Error()))
+		videoProxyError(c, http.StatusInternalServerError, "server_error", "构建上传客户端失败")
+		return
+	}
+
+	ext := stagingUploadExtensionByType[mediaType]
+	if ext == "" {
+		ext = ".bin"
+	}
+	filename := "upload" + ext
+	stagingPath, err := manwu.StagingUpload(
+		c.Request.Context(), client, baseURL, channel.Key,
+		filename, mediaType, data,
+	)
+	if err != nil {
+		logger.LogError(c.Request.Context(), fmt.Sprintf("staging upload failed: %s", err.Error()))
+		videoProxyError(c, http.StatusBadGateway, "server_error", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "",
+		"data": gin.H{
+			"url":      manwu.StagingURL(baseURL, stagingPath),
+			"path":     stagingPath,
+			"filename": filename,
+			"size":     len(data),
+		},
 	})
 }

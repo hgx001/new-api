@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -117,4 +118,67 @@ func TestUploadStagingFilePassesThroughUpstreamDetail(t *testing.T) {
 	UploadStagingFile(c)
 	assert.Equal(t, http.StatusBadGateway, recorder.Code)
 	assert.True(t, strings.Contains(recorder.Body.String(), "png/jpg/webp"), recorder.Body.String())
+}
+
+// 画布 uploadUrl 协议：裸二进制 POST + Content-Type 直接说明文件类型，
+// 响应 {success,data:{url}}；与 multipart 分支共用同一条 staging 转发。
+func TestUploadStagingRawForwardsAndReturnsUploadUrlEnvelope(t *testing.T) {
+	initHTTPClient(t)
+	var gotPath, gotAuth, gotContentType string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth, gotContentType = r.URL.Path, r.Header.Get("Authorization"), r.Header.Get("Content-Type")
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"key":"abc/image.png","path":"/api/v1/remote-generation/staging/abc/image.png"}`)
+	}))
+	defer srv.Close()
+	withStubChannel(t, srv.URL)
+
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/uploads", bytes.NewBufferString("png-bytes"))
+	c.Request.Header.Set("Content-Type", "image/png")
+
+	UploadStagingFile(c)
+
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	assert.Equal(t, "/api/v1/remote-generation/staging/uploads", gotPath)
+	assert.Equal(t, "Bearer sk-service", gotAuth)
+	assert.Contains(t, gotContentType, "multipart/form-data")
+	var payload struct {
+		Success bool `json:"success"`
+		Data    struct {
+			URL      string `json:"url"`
+			Filename string `json:"filename"`
+			Size     int    `json:"size"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
+	assert.True(t, payload.Success)
+	assert.Equal(t, srv.URL+"/api/v1/remote-generation/staging/abc/image.png", payload.Data.URL)
+	assert.Equal(t, "upload.png", payload.Data.Filename)
+	assert.Equal(t, 9, payload.Data.Size)
+}
+
+func TestUploadStagingRawRejectsEmptyAndOversize(t *testing.T) {
+	withStubChannel(t, "https://arcreel.example.com")
+	gin.SetMode(gin.TestMode)
+
+	emptyRecorder := httptest.NewRecorder()
+	emptyCtx, _ := gin.CreateTestContext(emptyRecorder)
+	emptyCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/uploads", bytes.NewBuffer(nil))
+	emptyCtx.Request.Header.Set("Content-Type", "image/png")
+	UploadStagingFile(emptyCtx)
+	assert.Equal(t, http.StatusBadRequest, emptyCtx.Writer.Status())
+
+	origCap := maxStagingUploadBytes
+	maxStagingUploadBytes = 16
+	t.Cleanup(func() { maxStagingUploadBytes = origCap })
+
+	bigRecorder := httptest.NewRecorder()
+	bigCtx, _ := gin.CreateTestContext(bigRecorder)
+	bigCtx.Request = httptest.NewRequest(http.MethodPost, "/v1/uploads", bytes.NewBuffer(bytes.Repeat([]byte("x"), 32)))
+	bigCtx.Request.Header.Set("Content-Type", "image/png")
+	UploadStagingFile(bigCtx)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, bigCtx.Writer.Status())
 }

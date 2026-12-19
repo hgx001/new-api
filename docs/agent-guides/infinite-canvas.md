@@ -91,6 +91,14 @@ window.__infiniteCanvasApplyChannel({
 
 参考图/参考音视频必须**公网 http(s) URL**（走 `utils.toPublicUrl`）：new-api 的渠道拒收 data URI，返回 400 `invalid_input_reference`。
 
+- 浏览器未手填对象存储（设置 → 对象存储）时，`toPublicMediaUrl` 自动回落宿主注入渠道的
+  `{baseUrl}/uploads`（new-api `POST /v1/uploads`）：浏览器发裸字节 + `Authorization: Bearer <用户令牌>`，
+  网关转投 ArcReel 暂存图床后回公网 URL。用户不填 S3 密钥也能传参考图。
+  实现：`packages/shared/src/object-storage.ts` 的 `gatewayObjectStorage`（纯函数，单测 `tests/object-storage.test.ts`）。
+- 该接口只有**图片**分支（ArcReel staging 按魔数收 png/jpg/webp，≤ 25MB）；参考视频/参考音频走同一协议会被拒，
+  要支持需另开直传（`/v1/files` 预签名）或其它的 COS 通道。
+- api2（hh 版）没有 `/v1/uploads` 路由，那边画布传参考图仍不可用（除非另补）。
+
 ## 未决 / 注意
 
 - 画布默认模型按 `guessCapability` 猜，可能把视频模型（如 `wan-3.0-yz`）选成默认；不影响功能，真要固定得改 `pickDefaultModel`。
