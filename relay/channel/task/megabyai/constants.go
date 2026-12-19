@@ -108,6 +108,39 @@ const T1Seedance25Model = "T1-seedance-2.5-720"
 // EstimateBilling 返回 nil，按 ModelPrice 一口价扣费。
 const T5Seedance25Model = "T5-seedance-2.5"
 
+// Seedance26M3Model 是 2026-12-19 接入的 Seedance 2.6 档（同一上游 MegaAI）。
+//
+// 对外名**去掉上游档位里的 flash**（用户 2026-12-19 口径「命名把 flash 去掉」）：
+//
+//	对外 seedance-2.6-m3  →  上游 seedance-2.6-flash-m3
+//
+// 上游目录（/api/pricing）原文：「支持文生视频、首帧、首尾帧、多素材参考、视频编辑和延长。
+// 4–30 秒，支持 720p 和 1080p。最多 10 张图片、5 段视频和 5 段音频。按输出秒数计费，
+// 延长时只计新增秒数。参考视频只影响单价。」
+//
+// 本站只接**常规生成**（文生/首帧/首尾帧/多素材参考）：编辑与延长的入参语义、
+// 「延长只计新增秒数」的计费口径都没有实现，不在本次接入范围内。
+//
+// 上游**参考视频会改变单价**（元/秒）：
+//
+//	720p  无参考 ¥0.10、带参考 ¥0.19
+//	1080p 无参考 ¥0.40、带参考 ¥0.78
+//
+// 对外售价各档 **+¥0.10/秒**（用户 2026-12-19 口径「加 0.1 元/秒 各个档位」）：
+//
+//	720p  0.20 / 0.29
+//	1080p 0.50 / 0.88
+//
+// 基准价（720p 无参考 ¥0.20/秒）落在 defaultModelPrice，其余三档由
+// seedance26M3SizeRatios / seedance26M3RefVideoSizeRatios 乘上去，改价必须成对改。
+const Seedance26M3Model = "seedance-2.6-m3"
+
+// Seedance26M3UpstreamModel 是上游真实商品名（对客不可见）。
+//
+// 渠道 model_mapping 与 megabyaiUpstreamModels 都必须把它配到位：漏配时
+// resolveMegabyaiUpstreamModel 会把对外名原样发给上游 → 上游 404。
+const Seedance26M3UpstreamModel = "seedance-2.6-flash-m3"
+
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
 //
 // 上游是两个独立商品（同族但不同价，不能互为别名）：
@@ -140,6 +173,7 @@ var ModelList = []string{
 	T5Seedance25Model,
 	Seedance20FastM5Model,
 	Seedance20M5Model,
+	Seedance26M3Model,
 }
 
 // wan30Model 是走「统一参数 + 分辨率档按次计费」契约的模型名。
@@ -183,6 +217,7 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	T5Seedance25Model:      true,
 	Seedance20FastM5Model:  true,
 	Seedance20M5Model:      true,
+	Seedance26M3Model:      true,
 }
 
 // megabyaiResolutionTierModels 是**按分辨率档计价**的模型（其余统一契约模型是固定按次价）。
@@ -206,6 +241,7 @@ var megabyaiResolutionTierModels = map[string]bool{
 var megabyaiPerSecondModels = map[string]bool{
 	Seedance20FastM5Model: true,
 	Seedance20M5Model:     true,
+	Seedance26M3Model:     true,
 }
 
 // megabyaiUpstreamModels 是「对外模型名 → 上游模型名」的兜底表。
@@ -213,8 +249,8 @@ var megabyaiPerSecondModels = map[string]bool{
 // 渠道的 model_mapping 是权威配置，但这里再兜一层：别名模型的语义是固定的
 // （seedance2.5-特惠 永远是 wan-3.0），不能因为渠道漏配 mapping 就把别名原样发给上游。
 var megabyaiUpstreamModels = map[string]string{
-	wan30Model:             wan30Model,
-	Seedance25TeHuiModel:   wan30Model,
+	wan30Model:           wan30Model,
+	Seedance25TeHuiModel: wan30Model,
 	// ⚠️ 2026-12-05 起旧名 T3-seedance-2.5 也映射到 flash（不是恒等映射了）。
 	//
 	// 原因：母本自 12-03 起上游持续 409「模型维护中」，旧名保留路由也出不了片；
@@ -231,6 +267,8 @@ var megabyaiUpstreamModels = map[string]string{
 	T5Seedance25Model:      T5Seedance25Model,
 	Seedance20FastM5Model:  Seedance20FastM5Model,
 	Seedance20M5Model:      Seedance20M5Model,
+	// 对外名去掉了 flash，必须显式映射到上游真实商品名。
+	Seedance26M3Model: Seedance26M3UpstreamModel,
 }
 
 // wan30LockedTier 是「固定分辨率 + 固定时长」的档位。
@@ -283,6 +321,13 @@ const (
 	// 永远是同一个值（重新解析一遍会在默认值/字段优先级上漂）。
 	wan30DurationContextKey = "megabyai_wan30_duration"
 
+	// wan30HasReferenceVideoContextKey 存放本次请求是否带参考视频。
+	//
+	// Seedance 2.6 的上游对「带参考视频」收更高秒价，计费倍率必须与下发的参考视频
+	// 同源：ValidateRequestAndSetAction 已经从同一份 req 算出 videos，这里只记下
+	// 「有没有」，EstimateBilling 不再重新解析一遍（否则两处判定会漂）。
+	wan30HasReferenceVideoContextKey = "megabyai_wan30_has_reference_video"
+
 	// 上游 wan-3.0 的素材数量上限（上游价目说明：参考图 ≤10、参考视频 ≤5、参考音频 ≤5）。
 	wan30MaxReferenceImages = 10
 	wan30MaxReferenceVideos = 5
@@ -306,6 +351,10 @@ type megabyaiCapability struct {
 	// 为空则回落 wan30DefaultResolution（480p，wan-3.0 的最低价档）。
 	DefaultResolution string
 	SizeRatios        map[string]float64
+	// RefVideoSizeRatios 是**带参考视频**时的档位倍率（上游对带参考视频的单收更高秒价）。
+	// 为空表示该模型不因参考视频改价；非空时 EstimateBilling 会用同档位的这里值
+	// 覆盖 SizeRatios。两个 map 必须成对维护（基准价 × 倍率 = 对外秒价）。
+	RefVideoSizeRatios map[string]float64
 
 	MaxImages int
 	MaxVideos int
@@ -369,6 +418,43 @@ const (
 	m5MaxReferenceAudios = 3
 	m5MinSeconds         = 4
 	m5MaxSeconds         = 15
+)
+
+// seedance26M3Resolutions 是上游 Seedance 2.6 的分辨率档（只有 720p / 1080p）。
+// 上游另有 4k 档商品，但本模型（seedance-2.6-flash-m3）目录里只写 720p/1080p，不做 4k。
+var seedance26M3Resolutions = []string{"720p", "1080p"}
+
+const seedance26M3DefaultResolution = "720p"
+
+// 对外秒价 ÷ 基准价（720p 无参考 ¥0.20/秒）：
+//
+//	720p  无参考 0.20 → 1.00
+//	1080p 无参考 0.50 → 2.50
+var seedance26M3SizeRatios = map[string]float64{
+	"720p":  1.0,
+	"1080p": 0.50 / 0.20,
+}
+
+// 带参考视频的对外秒价 ÷ 基准价（同上基准）：
+//
+//	720p  带参考 0.29 → 1.45
+//	1080p 带参考 0.88 → 4.40
+//
+// ⚠️ 与上游成本比例不是常数（上游 720p 0.19/0.10=1.9、1080p 0.78/0.40=1.95），
+// 因为对外是「各档 +¥0.10/秒」。所以必须按分辨率各配一份倍率，
+// 不能用单一「参考视频倍率」×「分辨率倍率」拼 —— 那样 1080p 带参考会少收。
+var seedance26M3RefVideoSizeRatios = map[string]float64{
+	"720p":  0.29 / 0.20,
+	"1080p": 0.88 / 0.20,
+}
+
+// seedance26M3 素材/时长口径：上游原文「4–30 秒，最多 10 张图片、5 段视频和 5 段音频」。
+const (
+	seedance26M3MaxReferenceImages = 10
+	seedance26M3MaxReferenceVideos = 5
+	seedance26M3MaxReferenceAudios = 5
+	seedance26M3MinSeconds         = 4
+	seedance26M3MaxSeconds         = 30
 )
 
 // megabyaiCapabilities 是「对外模型名 → 能力边界」。
@@ -456,6 +542,17 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MaxAudios:   m5MaxReferenceAudios,
 		MinSeconds:  m5MinSeconds,
 		MaxSeconds:  m5MaxSeconds,
+	},
+	Seedance26M3Model: {
+		Resolutions:        seedance26M3Resolutions,
+		DefaultResolution:  seedance26M3DefaultResolution,
+		SizeRatios:         seedance26M3SizeRatios,
+		RefVideoSizeRatios: seedance26M3RefVideoSizeRatios,
+		MaxImages:          seedance26M3MaxReferenceImages,
+		MaxVideos:          seedance26M3MaxReferenceVideos,
+		MaxAudios:          seedance26M3MaxReferenceAudios,
+		MinSeconds:         seedance26M3MinSeconds,
+		MaxSeconds:         seedance26M3MaxSeconds,
 	},
 }
 

@@ -25,6 +25,11 @@ func TestRedactUserLogFlash_无条件摘除(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"T3-seedance-2.5-flash 参考图数量超限", "T3-seedance-2.5 参考图数量超限"},
 		{"seedance_2.5_flash 参考图数量超限", "seedance_2.5 参考图数量超限"},
+		// 2026-12-19：seedance-2.6-m3 实际执行上游 seedance-2.6-flash-m3，
+		// 客户买的名字不带 flash，日志里的档位词必须同样摘掉。
+		{"seedance-2.6-flash-m3 参考图数量超限", "seedance-2.6-m3 参考图数量超限"},
+		{"Seedance 2.6 Flash 不支持该比例", "Seedance 2.6 不支持该比例"},
+		{"Seedance 2.6flash 不支持该比例", "Seedance 2.6 不支持该比例"},
 		{"Seedream 5.0 Flash 不支持该比例", "Seedream 5.0 不支持该比例"},
 		{"Seedance Flash 不支持参考视频", "Seedance 不支持参考视频"},
 		// 市场词不误伤：没有后置词边界

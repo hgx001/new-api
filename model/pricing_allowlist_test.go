@@ -223,6 +223,20 @@ func TestIsAllowedPricingModelOpenCodeGo(t *testing.T) {
 		"hy4-flash-free 上游已不提供，不得上广场")
 }
 
+// seedance-2.6-m3（MegaAI，2026-12-19 接入）：对外名去掉上游档位的 flash，
+// 上游真实商品名 `seedance-2.6-flash-m3` 只做映射目标，不得出现在广场。
+func TestIsAllowedPricingModelSeedance26M3(t *testing.T) {
+	require.True(t, isAllowedPricingModel("seedance-2.6-m3"),
+		"seedance-2.6-m3 must show in pricing square")
+
+	require.False(t, isAllowedPricingModel("seedance-2.6-flash-m3"),
+		"上游带 flash 的档位名不得作为公开名出现在广场")
+
+	// 近名不得串档：站内还有 seedance-2.5-kivo / T3-seedance-2.5-flash 等。
+	require.False(t, isAllowedPricingModel("seedance-2.6"),
+		"不带 -m3 的上游泛名不得上广场")
+}
+
 // 豆包 Seedance 2.5 Flash（2026-11-22 上架）：`isAllowedPricingModel` 是逐个放行的
 // 硬编码白名单，漏加 = 模型在库里有能力行、能调用，但**广场上看不到**
 // （用户视角等于没上架）。同时锁死三个近名互不串档。

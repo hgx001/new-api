@@ -133,6 +133,10 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		return service.TaskErrorWrapperLocal(err, "invalid_input_reference", http.StatusBadRequest)
 	} else if guardErr := checkWan30ReferenceVideoSeconds(videos); guardErr != nil {
 		return service.TaskErrorWrapperLocal(guardErr, "invalid_input_reference", http.StatusBadRequest)
+	} else {
+		// 参考视频会改变 Seedance 2.6 的单价；把「有没有」记进 context，
+		// EstimateBilling 用同一份判定乘倍率（不重新解析，避免两处漂移）。
+		c.Set(wan30HasReferenceVideoContextKey, len(videos) > 0)
 	}
 	// 解析出的档位写进 context：EstimateBilling 复用它，
 	// 保证「计费档位」与「实际下发档位」永远是同一个值。
@@ -146,7 +150,8 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 //   - wan-3.0：上游按次计价（时长不参与），只有分辨率档参与 → **只给 size**。
 //   - T3-seedance-2.5：唯一档位 720p、一口价 → nil（带 size 会乘多重倍率）。
 //   - seedance-2.0-fast-m5 / seedance-2.0-m5：上游**按秒** + 分辨率档 → size + seconds。
-//   - seedance-2.0-fast-m5 / seedance-2.0-m5：上游**按秒** + 分辨率档 → size + seconds。
+//   - seedance-2.6-m3：上游**按秒** + 分辨率档，且带参考视频时单价更高 → size（含
+//     参考视频加成倍率）+ seconds。
 //   - seedance2.5-特惠：固定 ¥3.0/条 → nil（不按分辨率分档，也不乘时长）。
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
 	if info == nil {
@@ -162,10 +167,25 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 			resolution, _ = value.(string)
 		}
 	}
+	hasReferenceVideo := false
+	if c != nil {
+		if value, ok := c.Get(wan30HasReferenceVideoContextKey); ok {
+			hasReferenceVideo, _ = value.(bool)
+		}
+	}
 	caps := capabilityFor(info.OriginModelName)
 	ratio := caps.SizeRatios[resolution]
 	if ratio == 0 {
 		ratio = caps.SizeRatios[caps.defaultResolution()]
+	}
+	// Seedance 2.6 等档位上游对「带参考视频」收更高秒价：用同档位的参考视频倍率
+	// 覆盖。两者都收敛成「本请求秒价 ÷ 基准价」，与下发档位同源。
+	if hasReferenceVideo && len(caps.RefVideoSizeRatios) > 0 {
+		if alt := caps.RefVideoSizeRatios[resolution]; alt != 0 {
+			ratio = alt
+		} else if alt := caps.RefVideoSizeRatios[caps.defaultResolution()]; alt != 0 {
+			ratio = alt
+		}
 	}
 	ratios := map[string]float64{}
 	if ratio != 0 {

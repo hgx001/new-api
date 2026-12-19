@@ -540,6 +540,17 @@ func isAllowedPricingModel(name string) bool {
 	if name == "T5-seedance-2.5" {
 		return true
 	}
+	// seedance-2.6-m3（MegaAI，type=64，2026-12-19 接入）：
+	// Seedance 2.6 档，对外名去掉上游档位的 flash（上游真实商品名
+	// seedance-2.6-flash-m3）。**按输出秒数 + 分辨率档（720p/1080p）**，
+	// 带参考视频单价更高；对外 720p ¥0.20/0.29、1080p ¥0.50/0.88 元每秒
+	// （用户 2026-12-19 口径「各档 +¥0.1/秒」）。
+	//
+	// ⚠️ 精确匹配：上游还有 seedance-2.6 / seedance-2.6-flash / seedance-2.6-m1
+	// 等未定价变体，前缀匹配会把它们带进广场变成 0 元商品。
+	if name == "seedance-2.6-m3" {
+		return true
+	}
 	// ak-seedance2.5（米粒 API，type=72，2026-12-03 接入）：
 	// 上游目录 720p 一口价 ¥3/条，对外 **¥5.00/条**（用户 2026-12-03 口径「定价 5 块一条」）。
 	// 能力：720p、4–30 秒（>9 张图或含音视频时 5–30）、30 图 / 10 视 / 10 音、

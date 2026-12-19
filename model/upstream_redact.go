@@ -264,13 +264,19 @@ var (
 //     Seedream 5.0 Flash）→ 原样保留，那是他自己买的东西的名字；
 //   - 客户买的不是 flash 档 → 摘掉，避免暴露真实执行的档位。
 //
-// 两条正则分工：带数字的写法（"Seedance 2.5 Flash" / "seedance-2.5flash" /
-// "2.5flash"）统一收敛成 "2.5"；剩下的裸词（"Seedance Flash"）直接删。
+// 两条正则分工：带版本的写法（"Seedance 2.5 Flash" / "2.6flash" /
+// "seedance-2.6-flash-m3"）只摘 flash、保留版本号；剩下的裸词（"Seedance Flash"）直接删。
+//
+// ⚠️ 2026-12-19 起因 Seedance 2.6 档（对外 seedance-2.6-m3、上游
+// seedance-2.6-flash-m3）把「带数字的写法」从写死 2.5 放宽到 2.x：
+// 上游报错会点名 `2.6flash` 这种**连写**形态，裸词规则匹配不到
+// （'6' 与 'f' 都是单词字符，没有词边界），之前的 2.5 模式也漏。
+// 捕获组把版本号原样带回（不能用固定 "2.5"，否则 2.6 会被改写成 2.5）。
 //
 // ⚠️ 裸词规则刻意**不加前置词边界**（\bflash 匹配不到 "2.5flash"，因为 5 和 f
 // 都是单词字符），只有后置 \b，所以 "flashy" / "flashback" 不会被削。
 var (
-	upstreamFlashNumberedPattern = regexp.MustCompile(`(?i)2\.?5[\s._\-]*flash\b`)
+	upstreamFlashNumberedPattern = regexp.MustCompile(`(?i)(2(?:\.?[0-9]+)+)[\s._\-]*flash\b`)
 	upstreamFlashBarePattern     = regexp.MustCompile(`(?i)[\s._\-]*\bflash\b`)
 )
 
@@ -280,7 +286,7 @@ func redactUpstreamFlashWord(text string, modelName string) string {
 	if text == "" || strings.Contains(strings.ToLower(modelName), "flash") {
 		return text
 	}
-	text = upstreamFlashNumberedPattern.ReplaceAllString(text, "2.5")
+	text = upstreamFlashNumberedPattern.ReplaceAllString(text, "${1}")
 	text = upstreamFlashBarePattern.ReplaceAllString(text, "")
 	return redundantSpacesPattern.ReplaceAllString(text, " ")
 }
