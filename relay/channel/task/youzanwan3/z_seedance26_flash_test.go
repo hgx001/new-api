@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
@@ -180,4 +181,69 @@ func itoaTestMedia(v int) string {
 		v /= 10
 	}
 	return string(digitsOut)
+}
+
+// 请求体契约（2026-12-19 审查补齐）：上游 SD2.6 / kivo 家族同形，
+// duration（整数）+ **小写** resolution（上游 billing_usage_schema 的 enum 是
+// 720p / 1080p）+ ratio + media 数组。
+//
+// 审查前该模型没有在 buildRequestBodyWithOptions 的 switch 里登记，掉进
+// wan3.0-video 的默认体：seconds（字符串）+ **大写** "720P" —— 上游档位枚举
+// 只认小写，等于「提交即 unmatched / 拒单」。
+func TestZSeedance26FlashRequestBodyShape(t *testing.T) {
+	body, err := (&TaskAdaptor{}).buildRequestBody(relaycommon.TaskSubmitReq{
+		Model:      zSeedance26FlashModel,
+		Prompt:     "镜头缓慢推近",
+		Duration:   10,
+		Resolution: "1080P",
+		Ratio:      "9:16",
+		Images:     []string{"https://example.com/a.jpg"},
+		Videos:     []string{"https://example.com/a.mp4"},
+		Audios:     []string{"https://example.com/a.mp3"},
+	})
+	require.NoError(t, err)
+
+	var parsed map[string]interface{}
+	require.NoError(t, common.Unmarshal(body, &parsed))
+	assert.Equal(t, zSeedance26FlashModel, parsed["model"], "公开名 == 上游 ID")
+	assert.Equal(t, float64(10), parsed["duration"], "时长字段必须是 duration（整数），不是 seconds")
+	assert.NotContains(t, parsed, "seconds", "旧 wan3.0-video 的 seconds 字段不得出现")
+	assert.Equal(t, "1080p", parsed["resolution"], "resolution 必须下发小写（上游 enum: 720p/1080p）")
+	assert.Equal(t, "9:16", parsed["ratio"])
+
+	media, ok := parsed["media"].([]interface{})
+	require.True(t, ok, "素材走 media 数组")
+	require.Len(t, media, 3, "参考图/视频/音频都应并入 media")
+}
+
+// 画幅：SD2.6 与 SD2.5 同六档、缺省 16:9；不能落到全站默认 adaptive
+// （kivo 的注释写明 SD2.5 家族不收 adaptive 写法）。
+func TestZSeedance26FlashDefaultRatioIs16x9(t *testing.T) {
+	body, err := (&TaskAdaptor{}).buildRequestBody(relaycommon.TaskSubmitReq{
+		Model:    zSeedance26FlashModel,
+		Prompt:   "p",
+		Duration: 5,
+	})
+	require.NoError(t, err)
+	var parsed map[string]interface{}
+	require.NoError(t, common.Unmarshal(body, &parsed))
+	assert.Equal(t, "16:9", parsed["ratio"], "缺省画幅应为 16:9")
+	assert.Equal(t, "720p", parsed["resolution"], "缺省档位 720P 也必须以小写下发")
+}
+
+// 顶层 videos / audios 数组（上游文档写法）必须并入 media；不并入 = 静默丢素材。
+func TestZSeedance26FlashMergesTopLevelVideoAudio(t *testing.T) {
+	media, err := buildMedia(relaycommon.TaskSubmitReq{
+		Model:  zSeedance26FlashModel,
+		Prompt: "p",
+		Videos: []string{"https://example.com/v.mp4"},
+		Audios: []string{"https://example.com/a.mp3"},
+	})
+	require.NoError(t, err)
+	seen := map[string]bool{}
+	for _, item := range media {
+		seen[item.Type] = true
+	}
+	assert.True(t, seen["reference_video"], "顶层 videos 不得被静默丢弃")
+	assert.True(t, seen["reference_audio"], "顶层 audios 不得被静默丢弃")
 }

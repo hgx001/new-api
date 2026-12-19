@@ -2147,6 +2147,12 @@ func resolveRatio(req relaycommon.TaskSubmitReq) string {
 		allowedRatios = kivoRatios
 		fallback = kivoDefaultRatio
 	}
+	// z-seedance-2.6-flash：同 Kivo SD 家族（profile kivo_seedance26_flash），
+	// 沿用六档画幅、缺省 16:9 —— 不能落到全站默认 adaptive（SD 家族不收）。
+	if isZSeedance26FlashModel(req.Model) {
+		allowedRatios = kivoRatios
+		fallback = kivoDefaultRatio
+	}
 	// wan3.0-video-px：16:9 / 9:16 / 1:1 / 4:3 / 3:4 / adaptive，缺省 16:9。
 	// ⚠️ 它认 **adaptive**（不是 hk-wan3 / mw 的 "auto"），也没有 21:9。
 	// 不在白名单的写法回退 16:9、不 400（画幅不是计费硬参数）。
@@ -2279,7 +2285,7 @@ func buildMedia(req relaycommon.TaskSubmitReq) ([]relaycommon.TaskMedia, error) 
 	// 客户照文档只传这些字段时，不并进来就会被静默丢弃（付了钱、成片里没素材）。
 	if isWan30ProModel(req.Model) || isWan30Model(req.Model) || isHkWan3Model(req.Model) ||
 		isPromoResidentMw(req.Model) || isMagi2Model(req.Model) || isKivoModel(req.Model) ||
-		isHappyWanModel(req.Model) {
+		isHappyWanModel(req.Model) || isZSeedance26FlashModel(req.Model) {
 		media = append(media, legacyVideoAudioMedia(req)...)
 	}
 	return media, validateMedia(media, req.Model)
@@ -2816,6 +2822,15 @@ func (a *TaskAdaptor) buildRequestBodyWithOptions(req relaycommon.TaskSubmitReq,
 		// kivo：与 SD2.5 母本同形态（duration 整数 + 小写 resolution + ratio
 		// + media 数组），所以与 mw-sd2.5-flash 共用同一个构造函数。
 		return buildKivoRequestBody(req, upstreamModel, prompt, media)
+	case isZSeedance26FlashModel(req.Model):
+		// z-seedance-2.6-flash：同属 Kivo SD 家族（上游 video_reference_profile =
+		// kivo_seedance26_flash），请求体与 kivo 同形 —— duration（整数）+
+		// **小写** resolution（上游 billing_usage_schema 的 enum 是 720p / 1080p）
+		// + ratio + media 数组。
+		//
+		// ⚠️ 漏了这条 case 会掉进下面 wan3.0-video 的默认体（seconds 字符串 +
+		// 大写 "720P"），上游档位枚举对不上 → 提交即拒或 unmatched。
+		return buildKivoRequestBody(req, upstreamModel, prompt, media)
 	case isWan30PxModel(req.Model):
 		// px：与 hk-wan3 同形态（seconds + 小写 resolution + ratio + media），
 		// 但成片音轨默认开、只支持首帧。
@@ -3109,7 +3124,7 @@ func buildKivoRequestBody(
 		// 理论上到不了：分辨率已归一为 480P/720P/1080P。
 		// 真到了说明调用顺序被人改坏了 —— 明确报错，不要给上游发一个不认的档位。
 		return nil, errors.Errorf(
-			"seedance-2.5-kivo 无法推导合法分辨率：resolution=%q", req.Resolution)
+			"该模型无法推导合法分辨率：resolution=%q", req.Resolution)
 	}
 	body := map[string]interface{}{
 		"model":      upstreamModel,

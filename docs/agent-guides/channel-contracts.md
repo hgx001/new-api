@@ -429,6 +429,11 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   `defaultModelPrice["z-seedance-2.6-flash"]` + `zSeedance26FlashResolutionSizeRatio`（2.5），
   改价两处必须成对改。
 - 公开名 == 上游 ID，渠道不需要 `model_mapping`。
+- **请求体（2026-12-19 审查修正）**：与 `seedance-2.5-kivo` 同形（同 `kivo_seedance26_flash`
+  profile）—— `duration`（整数）+ **小写** `resolution`（上游 enum 只有 `720p`/`1080p`）
+  + `ratio`（SD 六档、缺省 16:9，不落 `adaptive`）+ `media` 数组；顶层 `videos`/`audios`
+  同 kivo 一并并入 `media`；参考音频合计上限同 kivo 取 30 秒。之前漏登记 body 分支会落到
+  `wan3.0-video` 的 `seconds`（字符串）+ 大写 `"720P"`，上游对不上档位枚举。
 - 回滚：老机库 `bak_20261219_zseedance26_*`（channels / abilities / models / options）。
 
 ## 有赞 seedance-2.5-kivo：SD2.5 按秒稳定线路（2026-11-30）
