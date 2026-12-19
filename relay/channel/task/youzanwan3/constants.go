@@ -254,6 +254,9 @@ var ModelList = []string{
 	zHappyWanPrimeModel,
 	// 2026-12-12：sd2.5-yg（Seedance 2.5 内卷专供，480P/720P 同价、按条 ¥4.5）。
 	sd25YgModel,
+	// 2026-12-19：z-seedance-2.6-flash（SD2.6 Flash，720P/1080P 按秒，
+	// 参考视频秒数并入计费）。公开名 == 上游 ID。
+	zSeedance26FlashModel,
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -1193,6 +1196,65 @@ const (
 	// 同价，本站按条计价），这个上限只用于挡上游必拒的超长素材。
 	sd25YgMaxReferenceVideoSeconds = 30
 )
+
+// ════════════════════════════════════════════════════════════════════════════
+// z-seedance-2.6-flash（有赞 Wan3，type=63）2026-12-19 接入
+// ════════════════════════════════════════════════════════════════════════════
+//
+// 上游 /api/pricing（2026-12-19 实查）原文：「Kivo Seedance 2.6 Flash，
+// 720P、1080P，4–30 秒。最多 10 张图、5 段视频、5 段音频。
+// 按成片与参考视频合计秒数计费。」
+//
+// 上游 billing_expr：
+//
+//	720p  none    : 0.079 × output_seconds
+//	720p  present : 0.079 × (output_seconds + input_video_seconds)
+//	1080p none    : 0.354 × output_seconds
+//	1080p present : 0.354 × (output_seconds + input_video_seconds)
+//
+// 对外定价与 seedance-2.6-m3 相同（用户 2026-12-19 口径「定价一样」）：
+// 720P ¥0.20/秒、1080P ¥0.50/秒；参考视频秒数并入计费（与上游 present 同构）。
+//
+// ⚠️ 本模型在 /v1/models 里**没有** unitPrice / resolutionPrices（计价只在
+// /api/pricing 的 billing_expr 里），所以动态调价同步会把它当「缺价」跳过，
+// 售价只认 defaultModelPrice + 本文件的倍率表。
+//
+// 公开名 == 上游 ID，渠道无需 model_mapping。
+const zSeedance26FlashModel = "z-seedance-2.6-flash"
+
+// zSeedance26FlashResolutions 是上游在售的两档（480P/4K 均不在目录内）。
+var zSeedance26FlashResolutions = []string{"720P", "1080P"}
+
+// zSeedance26FlashDefaultResolution 是没传分辨率时的缺省档。
+//
+// 取 **720P**（最低价档）：收的价必须等于上游执行档，避免「按 1080P 收钱、
+// 上游给 720P」的倒挂；显式要 480P/4K 由 validateZSeedance26FlashExplicitResolution 400。
+const zSeedance26FlashDefaultResolution = "720P"
+
+const (
+	// 上游 4–30 整秒；按秒计费，不传就按最短示例 5 秒（不能替客户多买秒数）。
+	zSeedance26FlashMinDuration     = 4
+	zSeedance26FlashMaxDuration     = 30
+	zSeedance26FlashDefaultDuration = 5
+
+	// 上游目录：最多 10 张图 / 5 段视频 / 5 段音频。分类型上限与站内默认一致，
+	// 合计上限也一致（20），所以 validateMedia 不需要为该模型特判素材数。
+	//
+	// 参考视频时长：上游专节没写上限，沿用 SD2.5 家族 30 秒合计口径
+	//（kivo / sd2.5-yg 同值）；单条也按 30 秒收口，只让「合计 30 秒」生效。
+	zSeedance26FlashMaxReferenceVideoSeconds = 30
+)
+
+// zSeedance26FlashResolutionSizeRatio 是「对外秒价 ÷ 基准价（720P ¥0.20）」：
+//
+//	720P  0.20 → 1.00
+//	1080P 0.50 → 2.50
+//
+// ⚠️ 改价时 ModelPrice 与本表必须一起改。
+var zSeedance26FlashResolutionSizeRatio = map[string]float64{
+	"720P":  1.0,
+	"1080P": 0.50 / 0.20,
+}
 
 // 导出的限制值，供条件路由中间件（middleware/seedance_route.go）在**改派前**
 // 用同一套口径预检。

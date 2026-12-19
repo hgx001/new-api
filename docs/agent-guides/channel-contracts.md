@@ -410,6 +410,27 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 - 上架/切常驻台账：`scripts/prod-wan3px-resident-20261205.sql`（双机各跑一次，
   幂等；含 `channels.models` / `abilities` / `Seedance25TeHuiRoute30s.promo_resident_model`）。
 
+## 有赞 z-seedance-2.6-flash：SD2.6 Flash 按秒 + 参考秒并入（2026-12-19）
+
+- 上游目录（`/api/pricing`）：「Kivo Seedance 2.6 Flash，720P、1080P，4–30 秒。
+  最多 10 张图、5 段视频、5 段音频。按成片与参考视频合计秒数计费。」
+  `billing_expr`：720p `0.079 × (output_seconds + input_video_seconds)`、
+  1080p `0.354 × (…同上…)` 元/秒（none 时不加参考秒）。
+- 对外定价与 `seedance-2.6-m3` **相同**（用户 2026-12-19 口径「定价一样」）：
+  720P ¥0.20/秒、1080P ¥0.50/秒；**参考视频秒数并入 `seconds`**（与上游 present 同构）。
+  `EstimateBilling` 走通用「seconds + size」路径，**不能**加进「参考视频不另计时长」白名单
+  （hk-wan3 / kivo / happywan-orbi / z-happywan-prime 那一组）。
+- 能力：只有 720P / 1080P 两档（显式 480P / 4K 由
+  `validateZSeedance26FlashExplicitResolution` 本地 400）；4–30 秒、不传默认 5 秒；
+  素材 10 图 / 5 视频 / 5 音频（分类型与合计 20 都与站内默认一致，无需特判）；
+  参考视频合计 ≤30 秒（SD2.5 家族口径）。
+- ⚠️ 上游 `/v1/models` **没有** `unitPrice / resolutionPrices`（价格只在 `/api/pricing` 的
+  `billing_expr` 里），所以动态调价同步会把它当「缺价」跳过；售价只认
+  `defaultModelPrice["z-seedance-2.6-flash"]` + `zSeedance26FlashResolutionSizeRatio`（2.5），
+  改价两处必须成对改。
+- 公开名 == 上游 ID，渠道不需要 `model_mapping`。
+- 回滚：老机库 `bak_20261219_zseedance26_*`（channels / abilities / models / options）。
+
 ## 有赞 seedance-2.5-kivo：SD2.5 按秒稳定线路（2026-11-30）
 
 公开名 == 上游 ID `seedance-2.5-kivo`（上游卡片名「SD2.5特价渠道」）。

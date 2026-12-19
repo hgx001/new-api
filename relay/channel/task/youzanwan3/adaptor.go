@@ -275,6 +275,10 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if taskErr := validateSd25YgExplicitResolution(req); taskErr != nil {
 		return taskErr
 	}
+	// z-seedance-2.6-flash 只有 720P / 1080P 两档：显式 480P / 4K 必须 400。
+	if taskErr := validateZSeedance26FlashExplicitResolution(req); taskErr != nil {
+		return taskErr
+	}
 	return nil
 }
 
@@ -371,6 +375,56 @@ func validateSd25YgExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskEr
 	}
 	for _, raw := range sizes {
 		if sd25YgResolutionFromSize(raw) == "" {
+			return rejected(raw)
+		}
+	}
+	return nil
+}
+
+// validateZSeedance26FlashExplicitResolution 校验 z-seedance-2.6-flash 显式要的档位。
+//
+// 上游目录只有 **720P / 1080P**。480P / 4K / 2K 等写法 normalizeResolution 可能
+// 返回空串，resolve 会一路落到缺省 720P —— 静默改档等于「客户要的清晰度消失、
+// 按另一个档收费」，所以本地 fail-loud 400。
+func validateZSeedance26FlashExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskError {
+	if !isZSeedance26FlashModel(req.Model) {
+		return nil
+	}
+	rejected := func(raw string) *dto.TaskError {
+		return service.TaskErrorWrapperLocal(
+			errors.Errorf("分辨率 %q 不受支持：该模型只提供 720P / 1080P，请改成分辨率档位或不传",
+				strings.TrimSpace(raw)),
+			"invalid_resolution", http.StatusBadRequest)
+	}
+	candidates := []string{req.Resolution}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["resolution"].(string); ok {
+			candidates = append(candidates, raw)
+		}
+	}
+	for _, raw := range candidates {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		normalized := normalizeResolution(raw)
+		if normalized != "720P" && normalized != "1080P" {
+			return rejected(raw)
+		}
+	}
+	// size：给了像素尺寸时，只有推得出 720P / 1080P 才放行
+	//（480p 级尺寸上游没有对应档位，静默升 720P 是偷换档位）。
+	sizes := make([]string, 0, 2)
+	if strings.TrimSpace(req.Size) != "" {
+		sizes = append(sizes, req.Size)
+	}
+	if req.Metadata != nil {
+		if raw, ok := req.Metadata["size"].(string); ok && strings.TrimSpace(raw) != "" {
+			sizes = append(sizes, raw)
+		}
+	}
+	for _, raw := range sizes {
+		resolution := happyWanResolutionFromSize(raw)
+		if resolution != "720P" && resolution != "1080P" {
 			return rejected(raw)
 		}
 	}
@@ -529,6 +583,9 @@ func validateExplicitDurationForModel(req relaycommon.TaskSubmitReq) *dto.TaskEr
 		// sd2.5-yg：上游文档「各档均为 4–30 整秒」—— 下界 4 秒、上界 30 秒。
 		// 按条计费、秒数不影响成本，所以按上游真实边界放行，不夹紧。
 		lowerBound = sd25YgMinDuration
+	case isZSeedance26FlashModel(req.Model):
+		// z-seedance-2.6-flash：上游 4–30 整秒（各档同区间）。
+		lowerBound = zSeedance26FlashMinDuration
 	case isPromoFamilyModel(req.Model):
 		// 母本特惠 5 秒起（常驻 SJ-wan3-prime 只接 15-30 秒，5-14 秒由
 		// 路由层改派豆包 Fast）；活动版按次档保持 4 秒下界。
@@ -866,6 +923,11 @@ func validateGenerationSecondsWithReferenceVideo(c *gin.Context, media []relayco
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isSd25YgModel(taskReq.Model) {
 			return nil
 		}
+		// z-seedance-2.6-flash：上游 4–30 秒且带参考视频照样可跑（present 只影响计费
+		// 秒数，不压缩生成时长），套上 15 秒上限会把 16–30 秒的单本地 400。
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isZSeedance26FlashModel(taskReq.Model) {
+			return nil
+		}
 	}
 	if generation <= maxGenerationSecondsWithVideo {
 		return nil
@@ -916,6 +978,11 @@ func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycomm
 				// 仍会凭空拦掉一条 16–30 秒的参考片，而文档没这条限制。
 				singleLimit = sd25YgMaxReferenceVideoSeconds
 				totalLimit = sd25YgMaxReferenceVideoSeconds
+			case isZSeedance26FlashModel(taskReq.Model):
+				// z-seedance-2.6-flash：上游专节没写参考视频时长上限，沿用 SD2.5 家族
+				// 30 秒合计口径；单条同值，只让「合计 30 秒」生效。
+				singleLimit = zSeedance26FlashMaxReferenceVideoSeconds
+				totalLimit = zSeedance26FlashMaxReferenceVideoSeconds
 			}
 		}
 	}
@@ -1166,6 +1233,14 @@ func isSd25YgModel(model string) bool {
 	return strings.TrimSpace(model) == sd25YgModel
 }
 
+// isZSeedance26FlashModel 判断是不是 z-seedance-2.6-flash（2026-12-19 接入）。
+//
+// 边界：720P / 1080P 两档、4–30 秒（不传默认 5）、10 图 / 5 视频 / 5 音频，
+// 按秒计费且**参考视频秒数并入**（上游 billing_expr 的 present 口径）。
+func isZSeedance26FlashModel(model string) bool {
+	return strings.TrimSpace(model) == zSeedance26FlashModel
+}
+
 func isPrimeModel(model string) bool {
 	// seedance2.5 促销族（母本 + 活动版）2026-11-15 起**默认**由标准版执行：
 	// 分辨率档位与默认值仍与 prime 旧口径一致（720P/1080P、缺省 720P），
@@ -1301,7 +1376,7 @@ func upstreamModelFor(model string) (string, error) {
 		// 公开名与上游 ID 完全一致（文档要求「请求使用精确模型 ID」）。
 		return wan30ProModel, nil
 	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel,
-		happyWanOrbiModel, zHappyWanPrimeModel, sd25YgModel:
+		happyWanOrbiModel, zHappyWanPrimeModel, sd25YgModel, zSeedance26FlashModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
 		return strings.TrimSpace(model), nil
 	case r2vModel:
@@ -1467,6 +1542,18 @@ func normalizeResolutionForModel(model, resolution string) string {
 			return ""
 		}
 	}
+	if isZSeedance26FlashModel(model) {
+		// z-seedance-2.6-flash：上游目录只有 **720P / 1080P** 两档。
+		// 480P / 4K 等写法返回空串，由校验阶段的
+		// validateZSeedance26FlashExplicitResolution 400 —— 静默落 720P
+		// 等于「客户要别的档、我们按 720P 交付却不说」。
+		switch resolution {
+		case "720P", "1080P":
+			return resolution
+		default:
+			return ""
+		}
+	}
 	if isSd25YgModel(model) {
 		// sd2.5-yg：上游只有 **480P / 720P** 两档（逐档定价 480P ¥4.50 / 720P ¥5.00）。
 		//
@@ -1559,6 +1646,10 @@ func defaultResolutionForModel(model string) string {
 		// sd2.5-yg 缺省 720P（文档示例值）：按 720P 交付并收 ¥5.00，不替客户降质。
 		return sd25YgDefaultResolution
 	}
+	if isZSeedance26FlashModel(model) {
+		// z-seedance-2.6-flash 缺省 720P（最低价档）：收的价 = 上游执行档。
+		return zSeedance26FlashDefaultResolution
+	}
 	if isWan30PxModel(model) {
 		// px 文档缺省 720p（不是最便宜的 480P，也不是更贵的 1080P）。
 		return wan30PxDefaultResolution
@@ -1589,6 +1680,20 @@ func resolveResolutionForModel(req relaycommon.TaskSubmitReq, model string) stri
 		if req.Metadata != nil {
 			if raw, ok := req.Metadata["size"].(string); ok {
 				if value := happyWanResolutionFromSize(raw); value != "" {
+					return value
+				}
+			}
+		}
+	}
+	// z-seedance-2.6-flash：客户只给 size（1920x1080 等）时按短边推档，
+	// 避免一律落缺省 720P（1080p 尺寸被静默降质）。
+	if isZSeedance26FlashModel(model) {
+		if value := happyWanResolutionFromSize(req.Size); value == "720P" || value == "1080P" {
+			return value
+		}
+		if req.Metadata != nil {
+			if raw, ok := req.Metadata["size"].(string); ok {
+				if value := happyWanResolutionFromSize(raw); value == "720P" || value == "1080P" {
 					return value
 				}
 			}
@@ -1798,6 +1903,9 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 			// px 按条计费（秒数不影响上游成本），缺省取文档示例值 5 秒 ——
 			// 与促销族对外下界同值，客户不传时拿到的片长不低于承诺。
 			return wan30PxDefaultDuration
+		case isZSeedance26FlashModel(model):
+			// z-seedance-2.6-flash 按秒计费：不传就按最短示例 5 秒，不替客户多买秒数。
+			return zSeedance26FlashDefaultDuration
 		}
 		if isPerCallModel(model) || isPrimeOnlyModel(model) {
 			return perCallFixedDuration
@@ -1906,6 +2014,17 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 		}
 		if duration > sd25YgMaxDuration {
 			return sd25YgMaxDuration
+		}
+		return duration
+	}
+	if isZSeedance26FlashModel(model) {
+		// z-seedance-2.6-flash：4–30 整秒。显式越界已在 validate 阶段 400，
+		// 这里夹紧只是兜底（例如路由层改写进来的秒数）。
+		if duration < zSeedance26FlashMinDuration {
+			return zSeedance26FlashMinDuration
+		}
+		if duration > zSeedance26FlashMaxDuration {
+			return zSeedance26FlashMaxDuration
 		}
 		return duration
 	}
@@ -2371,7 +2490,7 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 	// 变成「比原来更窄的能力」—— 原来音视频靠规则九改派 CapCut，现在直达。
 	if !isPrimeOnlyModel(model) && !isWan30ProModel(model) && !isWan30Model(model) && !isHkWan3Model(model) &&
 		!isPromoResidentMw(model) && !isMagi2Model(model) && !isKivoModel(model) && !isWan30PxModel(model) &&
-		!isHappyWanModel(model) && !isSd25YgModel(model) &&
+		!isHappyWanModel(model) && !isSd25YgModel(model) && !isZSeedance26FlashModel(model) &&
 		(counts["reference_video"] > 0 || counts["reference_audio"] > 0) {
 		return errors.New("参考视频/参考音频已不再支持：上游 2026-11-15 切换后该链路仅接受 reference_image 参考图，请去掉视频/音频素材后重试（需要参考音视频请改用支持它们的模型）")
 	}
@@ -3395,6 +3514,17 @@ func resolutionRatioForModel(model, resolution string) float64 {
 			return ratio
 		}
 		if ratio := sd25YgResolutionSizeRatio[resolution]; ratio > 0 {
+			return ratio
+		}
+		return 1
+	}
+	if isZSeedance26FlashModel(model) {
+		// z-seedance-2.6-flash：上游 /v1/models 没有价格字段，动态倍率不会为它生成；
+		// 这里先查一次（将来若上游补价格可自动生效），读不到用代码常量表。
+		if ratio, ok := youzanwan3_setting.GetResolutionRatio(zSeedance26FlashModel, resolution); ok {
+			return ratio
+		}
+		if ratio := zSeedance26FlashResolutionSizeRatio[resolution]; ratio > 0 {
 			return ratio
 		}
 		return 1

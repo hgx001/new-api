@@ -1,0 +1,183 @@
+package youzanwan3
+
+// ════════════════════════════════════════════════════════════════════════════
+// z-seedance-2.6-flash（有赞 Wan3，type=63）2026-12-19 接入
+// ════════════════════════════════════════════════════════════════════════════
+//
+// 上游 /api/pricing 原文（2026-12-19 实查）：
+//
+//	「Kivo Seedance 2.6 Flash，720P、1080P，4–30 秒。最多 10 张图、5 段视频、
+//	 5 段音频。按成片与参考视频合计秒数计费。」
+//	billing_expr：
+//	  720p  none    : 0.079 × output_seconds
+//	  720p  present : 0.079 × (output_seconds + input_video_seconds)
+//	  1080p none    : 0.354 × output_seconds
+//	  1080p present : 0.354 × (output_seconds + input_video_seconds)
+//
+// 对外定价与 seedance-2.6-m3 相同（用户 2026-12-19「定价一样」）：
+// 720P ¥0.20/秒、1080P ¥0.50/秒；参考视频秒数并入计费（与上游 present 同构）。
+//
+// 公开名 == 上游 ID，渠道不需要 model_mapping。
+
+import (
+	"net/http/httptest"
+	"testing"
+
+	"github.com/QuantumNous/new-api/constant"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
+
+	"github.com/gin-gonic/gin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestZSeedance26FlashRegistered(t *testing.T) {
+	registered := make(map[string]bool, len(ModelList))
+	for _, m := range ModelList {
+		registered[m] = true
+	}
+	assert.True(t, registered[zSeedance26FlashModel], "必须在 ModelList 里")
+
+	upstream, err := upstreamModelFor(zSeedance26FlashModel)
+	require.NoError(t, err)
+	assert.Equal(t, zSeedance26FlashModel, upstream, "公开名 == 上游 ID")
+	assert.False(t, constant.IsTaskPerCallModel(zSeedance26FlashModel),
+		"按秒 + 分辨率分档，不能进 TaskPerCallModels")
+}
+
+func TestZSeedance26FlashDefaultPrice(t *testing.T) {
+	prices := ratio_setting.GetDefaultModelPriceMap()
+	price, ok := prices[zSeedance26FlashModel]
+	require.True(t, ok)
+	assert.InDelta(t, 0.20/7.3, price, 1e-12, "基准档 720P ¥0.20/秒")
+}
+
+func TestZSeedance26FlashDuration(t *testing.T) {
+	cases := []struct {
+		name    string
+		req     relaycommon.TaskSubmitReq
+		want    int
+		wantRej bool
+	}{
+		{name: "未传默认 5 秒", req: relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel}, want: 5},
+		{name: "下界 4 秒", req: relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel, Duration: 4}, want: 4},
+		{name: "上界 30 秒", req: relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel, Duration: 30}, want: 30},
+		{name: "3 秒 400", req: relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel, Duration: 3}, wantRej: true},
+		{name: "31 秒 400", req: relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel, Duration: 31}, wantRej: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.wantRej {
+				require.NotNil(t, validateExplicitDurationForModel(tc.req), "越界时长必须 400，不能夹紧")
+				return
+			}
+			require.Nil(t, validateExplicitDurationForModel(tc.req))
+			got := resolveDurationForModel(tc.req, zSeedance26FlashModel)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestZSeedance26FlashResolution(t *testing.T) {
+	for _, raw := range []string{"720p", "720P", "1080p", "1080P"} {
+		got := resolveResolutionForModel(relaycommon.TaskSubmitReq{Resolution: raw}, zSeedance26FlashModel)
+		assert.Equal(t, normalizeResolution(raw), got, "raw=%q", raw)
+	}
+	// 未传 → 720P（最低价档，收的价 = 上游执行档）
+	assert.Equal(t, "720P",
+		resolveResolutionForModel(relaycommon.TaskSubmitReq{}, zSeedance26FlashModel))
+
+	// 显式 480P / 4K 必须 400，不能静默降到 720P。
+	for _, raw := range []string{"480p", "4k", "2k"} {
+		req := relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel, Resolution: raw}
+		require.NotNil(t, validateZSeedance26FlashExplicitResolution(req), "raw=%q 必须 400", raw)
+	}
+	for _, raw := range []string{"720P", "1080P"} {
+		req := relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel, Resolution: raw}
+		require.Nil(t, validateZSeedance26FlashExplicitResolution(req), "raw=%q 应放行", raw)
+	}
+
+	// 倍率：基准 720P 1.0；1080P = 0.50 / 0.20 = 2.5。
+	assert.InDelta(t, 1.0, resolutionRatioForModel(zSeedance26FlashModel, "720P"), 1e-9)
+	assert.InDelta(t, 2.5, resolutionRatioForModel(zSeedance26FlashModel, "1080P"), 1e-9)
+}
+
+// 计费：按秒 × 分辨率档，**参考视频秒数并入**（上游 present 口径）。
+func TestZSeedance26FlashBilling(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	adaptor := &TaskAdaptor{}
+
+	billing := func(resolution string, duration, refSeconds int) map[string]float64 {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("task_request", relaycommon.TaskSubmitReq{
+			Model: zSeedance26FlashModel, Resolution: resolution, Duration: duration,
+		})
+		if refSeconds > 0 {
+			c.Set(refVideoSecondsContextKey, refSeconds)
+		}
+		return adaptor.EstimateBilling(c, &relaycommon.RelayInfo{OriginModelName: zSeedance26FlashModel})
+	}
+
+	got := billing("720P", 10, 0)
+	require.Len(t, got, 2, "按秒档必须同时给 seconds 与 size")
+	assert.InDelta(t, float64(10), got["seconds"], 1e-9)
+	assert.InDelta(t, 1.0, got["size"], 1e-9)
+
+	got = billing("1080P", 10, 0)
+	assert.InDelta(t, float64(10), got["seconds"], 1e-9)
+	assert.InDelta(t, 2.5, got["size"], 1e-9)
+
+	// 10 秒生成 + 5 秒参考 = 计费 15 秒（不是只按 10 秒）。
+	got = billing("720P", 10, 5)
+	assert.InDelta(t, float64(15), got["seconds"], 1e-9)
+}
+
+func TestZSeedance26FlashMediaLimits(t *testing.T) {
+	build := func(n int, kind string) []relaycommon.TaskMedia {
+		items := make([]relaycommon.TaskMedia, 0, n)
+		for i := 0; i < n; i++ {
+			items = append(items, relaycommon.TaskMedia{Type: kind, URL: "https://e.com/" + itoaTestMedia(i) + ".bin"})
+		}
+		return items
+	}
+
+	require.NoError(t, validateMedia(build(10, "reference_image"), zSeedance26FlashModel), "10 张图是上限")
+	require.Error(t, validateMedia(build(11, "reference_image"), zSeedance26FlashModel), "11 张图必须 400")
+
+	require.NoError(t, validateMedia(build(5, "reference_video"), zSeedance26FlashModel), "5 段视频是上限")
+	require.Error(t, validateMedia(build(6, "reference_video"), zSeedance26FlashModel), "6 段视频必须 400")
+
+	require.NoError(t, validateMedia(build(5, "reference_audio"), zSeedance26FlashModel), "5 段音频是上限")
+	require.Error(t, validateMedia(build(6, "reference_audio"), zSeedance26FlashModel), "6 段音频必须 400")
+
+	// 参考视频/音频必须放行（默认标准版会拒），这是本模型的核心能力。
+	require.NoError(t, validateMedia([]relaycommon.TaskMedia{
+		{Type: "reference_image", URL: "https://e.com/a.png"},
+		{Type: "reference_video", URL: "https://e.com/v.mp4"},
+		{Type: "reference_audio", URL: "https://e.com/a.mp3"},
+	}, zSeedance26FlashModel))
+}
+
+// 有参考视频时生成时长不设 15 秒上限（上游允许 4–30 秒带参考）。
+func TestZSeedance26FlashReferenceVideoGenerationSeconds(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Set("task_request", relaycommon.TaskSubmitReq{Model: zSeedance26FlashModel, Duration: 30})
+	media := []relaycommon.TaskMedia{{Type: "reference_video", URL: "https://e.com/v.mp4"}}
+	require.Nil(t, validateGenerationSecondsWithReferenceVideo(c, media, 30),
+		"30 秒带参考视频必须放行（上游 4–30 秒）")
+}
+
+func itoaTestMedia(v int) string {
+	const digits = "0123456789"
+	if v == 0 {
+		return "0"
+	}
+	digitsOut := make([]byte, 0, 4)
+	for v > 0 {
+		digitsOut = append([]byte{digits[v%10]}, digitsOut...)
+		v /= 10
+	}
+	return string(digitsOut)
+}

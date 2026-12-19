@@ -551,6 +551,14 @@ func isAllowedPricingModel(name string) bool {
 	if name == "seedance-2.6-m3" {
 		return true
 	}
+	// z-seedance-2.6-flash（有赞 Wan3，type=63，2026-12-19 接入）：
+	// 与 seedance-2.6-m3 同价（用户口径「定价一样」）：720P ¥0.20/秒、1080P ¥0.50/秒，
+	// 参考视频秒数并入计费。公开名 == 上游 ID。
+	//
+	// ⚠️ 精确匹配：站内还有 seedance-2.6 / seedance-2.6-flash-m3 等未定价变体。
+	if name == "z-seedance-2.6-flash" {
+		return true
+	}
 	// Nim（nim.video）视频族：用户口径「先上架，调用显示「敬请期待」」。
 	// 只负责展示；manwu adaptor 在入口校验阶段就拒绝，不会产生任何扣费。
 	if constant.IsNimFamily(name) {
