@@ -961,3 +961,33 @@ tj = 上游「特价」供应商档，与阿里云直连的 `wan3.0-video` / `wa
   两个都给时以 `resolution` 为准。
 
 
+
+### `sd-seedance-2.0` 家族的手动改派（2026-12-19 用户口径）
+
+同一渠道（漫屋 ch20）三个档：`sd-seedance-2.0fast`（TikTok Fast，¥0.10/秒）、
+`sd-seedance-2.0`（TikTok 标准，¥0.22/秒）、`sd-seedance-2.0mini`（**豆包 2.0 Mini**，
+上游 `doubao-seedance-2-0-mini-260615`，¥0.06/秒）。fast 档实测排队慢，运营要能**人工**
+把它的单改派到后两个档。
+
+- **不是自动规则**：既有规则一到十按「时长/比例/素材」自动命中，本功能只看
+  源模型 + 人工选择，所以中间件排在所有自动规则**之前**
+  （`middleware/seedance_route_tiktok_manual.go`，由 `Seedance25TeHuiRoute` 最前面调用）。
+- **两条入口**：后台开关（option `Seedance25TeHuiRoute30s` 的
+  `tiktok_fast_reroute_enabled` + `tiktok_fast_reroute_target`，后台卡在承载
+  `sd-seedance-2.0fast` 的渠道抽屉里渲染）+ 请求级 `metadata.route_target`
+  （或顶层同名，逐单覆盖）。**总开关关掉时请求级参数也不生效**（运营要能一手停掉）。
+- **计费锚在源模型**：改派后仍按 `sd-seedance-2.0fast` 计（`applyRewrittenBody` 写
+  `RouteOriginModel`），秒数由路由层钉进 `ContextKeyRouteBillingSeconds`
+  （跨平台目标的 adaptor 计费口径不同，漏记会按 1 秒收费）。
+- **闸门（任一不满足就留在 fast 档，绝不带病改派）**：4–15 秒（不做就近吸附）、
+  不带首尾帧、不带参考视频/音频（豆包分支不搬这两类素材）、参考图 ≤9、
+  参考图必须公网 http(s)、目标在当前分组有可用渠道。
+- **跨平台必须钉交付参数**：TikTok 档成片固定 9:16/720P，改派到豆包 Mini 时
+  显式下发 `ratio=9:16`、`resolution=720P`，并把参考图抬到顶层 `input_reference`
+  且剥掉 `metadata`（否则 manwu 读到 `source=<none> count=0`，任务受理后失败）。
+- **mini 档能力**：4–15 秒、**480p/720p 可选**（与标准版的固定 720p 不同，
+  传 1080P 显式 400）、参考图 ≤9（`manwu` 的 `referenceImageLimit` 对 mini 单独按 9）。
+  三档是三个独立商品，**精确匹配，禁止前缀判定**（`sd-seedance-2.0fast` 含
+  `sd-seedance-2.0` 子串；`constant.TiktokFamily` 用查表）。
+- **跨仓同步**：ArcReel `DOUBAO_VIDEO_MODELS` 与 Worker `DOUBAO_ALLOWED_MODELS`
+  必须同时含 `doubao-seedance-2-0-mini-260615`，否则归一回落成 Fast（静默降档）。

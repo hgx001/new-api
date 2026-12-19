@@ -5869,5 +5869,19 @@
     "Sales are open: customers can place orders normally": "Ventes ouvertes : les clients peuvent commander normalement",
     "Resume sales": "Reprendre les ventes",
     "Pause sales": "Suspendre les ventes"
-  }
+  },
+  "Fast tier": "Palier rapide",
+  "Standard tier": "Palier standard",
+  "Mini tier": "Palier Mini",
+  "Same platform, better quality (4–15s, 9:16)": "Même plateforme, meilleure qualité (4–15 s, 9:16)",
+  "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)": "Doubao Mini, moins cher et plus rapide (4–15 s, 480P/720P)",
+  "Fast tier manual reroute": "Reroutage manuel du palier rapide",
+  "Fast tier reroute is on": "Reroutage du palier rapide activé",
+  "Fast tier reroute is off": "Reroutage du palier rapide désactivé",
+  "Reroute target": "Cible du reroutage",
+  "Reroute target switched": "Cible du reroutage modifiée",
+  "Failed to update routing policy": "Échec de la mise à jour de la politique de routage",
+  "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})": "Les requêtes vers {{source}} restent sur le lien d’origine. Activez pour les rerouter vers {{target}} (la facturation reste sur {{source}})",
+  "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}": "Les requêtes vers {{source}} (4–15 s, 9 images max, sans vidéo/audio de référence ni première/dernière image) sont routées vers {{target}} ; la facturation reste sur {{source}}",
+  "Clients may override per request with metadata.{{field}} ({{values}})": "Les clients peuvent remplacer par requête via metadata.{{field}} ({{values}})"
 }

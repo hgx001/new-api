@@ -695,6 +695,33 @@ type Policy struct {
 	// 零值 false = 不改派，升级当天线上流量逐字节不变。
 	Wan3HkWan3TjEnabled bool `json:"wan3_hk_wan3_tj_enabled,omitempty"`
 
+	// TiktokFastRerouteEnabled 是「sd-seedance-2.0fast → 标准档 / Mini 档」的
+	// **手动改派**总开关（2026-12-19 老板口径）。
+	//
+	// 打开：请求 sd-seedance-2.0fast（漫屋 ch20 的 TikTok Fast 档，实测排队慢）
+	// → 内部改名为 TiktokFastRerouteTarget 指定的档位执行，计费**仍按
+	// sd-seedance-2.0fast**（客户买哪档就付哪档的钱，改派是我们自己的调度）；
+	// 关闭（默认）：请求原样留在 fast 档，与加这个开关之前逐字节一致。
+	//
+	// 与请求级参数的关系：请求体 metadata.route_target / route_target 传了
+	// 合法目标时**以请求为准**（逐单覆盖），本开关只管「没传时默认走哪」。
+	// 两者都没给 = 不改派。
+	//
+	// 用 bool 而不是三态指针：全新开关，旧 option JSON 没有这个字段，
+	// 零值 false = 不改派，升级当天线上流量逐字节不变。
+	TiktokFastRerouteEnabled bool `json:"tiktok_fast_reroute_enabled,omitempty"`
+
+	// TiktokFastRerouteTarget 是手动改派的目标档位。
+	//
+	// 允许值（写入时按名字精确校验，不在集合里一律置空）：
+	//   ""                     = 未设置（不按开关改派）
+	//   "sd-seedance-2.0"     = TikTok 标准档（同平台同画幅口径，¥0.22/秒）
+	//   "sd-seedance-2.0mini" = 豆包 2.0 Mini（跨平台：480p/720p、4–15 秒、参考图 ≤9）
+	//
+	// ⚠️ 目标必须是漫屋 ch20 的在售模型；路由层还会按目标能力再闸一遍
+	// （不满足就留在 fast，绝不静默降级或丢素材）。
+	TiktokFastRerouteTarget string `json:"tiktok_fast_reroute_target,omitempty"`
+
 	// UpdatedAt 最近一次修改的 Unix 时间戳，0 表示从未改过。
 	UpdatedAt int64 `json:"updated_at"`
 }
@@ -1128,6 +1155,17 @@ func UpdateFromJSONString(jsonStr string) error {
 			parsed.Enabled = false
 		}
 	}
+	// sd-seedance-2.0fast 手动改派：目标只能是漫屋在售的两个档。
+	// 非法值清空并关开关，不留在库里 —— 否则路由层每天都会拿到一个
+	// “看起来配了、实际永远不生效”的目标，排查时误导人。
+	if target := NormalizeTiktokFastRerouteTarget(parsed.TiktokFastRerouteTarget); target == "" {
+		parsed.TiktokFastRerouteTarget = ""
+		if parsed.TiktokFastRerouteEnabled {
+			parsed.TiktokFastRerouteEnabled = false
+		}
+	} else {
+		parsed.TiktokFastRerouteTarget = target
+	}
 	// 规则六的阈值归一：配了目标模型就落一个明确的阈值，别把「没配」留在字段里。
 	//
 	// 为什么要写进字段而不是只在读取时兜底：后台与 option JSON 都直接展示这个字段，
@@ -1247,6 +1285,95 @@ func (p Policy) allSourceModels() []string {
 	for _, name := range p.SourceModels {
 		appendName(name)
 	}
+	return out
+}
+
+// ─────────── sd-seedance-2.0fast 手动改派（2026-12-19 老板口径）───────────
+//
+// 背景：sd-seedance-2.0fast（漫屋 ch20 的 TikTok Fast 档，¥0.15/秒）实测排队慢，
+// 运营希望把它的单**手动**改派到同渠道的 TikTok 标准档或豆包 2.0 Mini。
+//
+// 与其它规则的区别：那批是**自动条件**触发（时长/比例/素材满足就改派），
+// 这批是**人工选择** —— 要么后台开关指定默认目标，要么客户端逐单传
+// route_target。两条入口共存时**请求级优先**。
+//
+// 计费不动：改派后仍按客户请求的源模型 sd-seedance-2.0fast 计费。
+const (
+	// TiktokFastRerouteSourceModel 是改派的源商品（唯一）。
+	TiktokFastRerouteSourceModel = "sd-seedance-2.0fast"
+	// TiktokFastRerouteTargetStandard 是 TikTok 标准档（同平台，能力口径与 fast 一致）。
+	TiktokFastRerouteTargetStandard = "sd-seedance-2.0"
+	// TiktokFastRerouteTargetMini 是豆包 2.0 Mini（跨平台，480p/720p 可选）。
+	TiktokFastRerouteTargetMini = "sd-seedance-2.0mini"
+	// TiktokFastRerouteRequestField 是请求级覆盖字段名（读 metadata 内与顶层同名）。
+	// 客户端传 {"metadata":{"route_target":"sd-seedance-2.0mini"}} 即逐单生效。
+	TiktokFastRerouteRequestField = "route_target"
+)
+
+// TiktokFastRerouteTargets 是允许的改派目标集合（写入口与读侧共用一张表）。
+//
+// 只放**漫屋 ch20 在售**的两个档：不在表里的名字一旦被写进 option，
+// 路由层改派过去只会被目标渠道 400，或者落到别的渠道的商品上。
+var TiktokFastRerouteTargets = map[string]bool{
+	TiktokFastRerouteTargetStandard: true,
+	TiktokFastRerouteTargetMini:     true,
+}
+
+// NormalizeTiktokFastRerouteTarget 把目标名归一；不在允许集合里返回空串。
+func NormalizeTiktokFastRerouteTarget(raw string) string {
+	target := trimModelName(raw)
+	if TiktokFastRerouteTargets[target] {
+		return target
+	}
+	return ""
+}
+
+// IsTiktokFastRerouteSource 判断当前请求是不是本功能管的源商品。
+func IsTiktokFastRerouteSource(model string) bool {
+	return trimModelName(model) == TiktokFastRerouteSourceModel
+}
+
+// TiktokFastRerouteTargetModel 是 option 里配置的默认改派目标，空串 = 未配置。
+func TiktokFastRerouteTargetModel() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return NormalizeTiktokFastRerouteTarget(current.TiktokFastRerouteTarget)
+}
+
+// IsTiktokFastRerouteEnabled 判断总开关是否打开。
+func IsTiktokFastRerouteEnabled() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return current.TiktokFastRerouteEnabled
+}
+
+// ResolveTiktokFastRerouteTarget 返回本次请求应改派到的目标。
+//
+// 优先级：请求级（逐单）> 后台开关目标 > 空串（不改派）。
+// 请求级只在总开关打开时才生效 —— 关掉总开关必须能**一手停掉**整条改派
+// （否则客户端一直传 route_target 会让运营无法快速回滚）。
+func ResolveTiktokFastRerouteTarget(requested string) string {
+	if !IsTiktokFastRerouteEnabled() {
+		return ""
+	}
+	if target := NormalizeTiktokFastRerouteTarget(requested); target != "" {
+		return target
+	}
+	return TiktokFastRerouteTargetModel()
+}
+
+// WithTiktokFastReroute 返回「把手动改派开关与目标改成给定值」的策略副本（不落库）。
+//
+// target 非法时归一成空串；空目标时开关也置 false —— 「开着但没目标」是一个
+// 永远不会生效的配置，留在库里只会让后台看着亮着、实际什么也不改派。
+func WithTiktokFastReroute(enabled bool, target string) Policy {
+	mu.RLock()
+	out := clonePolicy(current)
+	mu.RUnlock()
+	normalized := NormalizeTiktokFastRerouteTarget(target)
+	out.TiktokFastRerouteTarget = normalized
+	out.TiktokFastRerouteEnabled = enabled && normalized != ""
+	out.UpdatedAt = nowUnix()
 	return out
 }
 

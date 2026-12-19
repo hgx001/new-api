@@ -606,6 +606,9 @@ func doubaoRouteAdminState() gin.H {
 	appendPromoShortOwnState(state)
 	// 促销族满血档（≤15 秒 → seedance-2-0，2026-11-25）：与自营短档三选一互斥。
 	appendPromoShortFullState(state)
+	// sd-seedance-2.0fast 手动改派（2026-12-19）：人工选择目标档，
+	// 与上面那批条件触发规则不同族，状态单算。
+	appendTiktokFastRerouteState(state)
 	state["updated_at"] = policy.UpdatedAt
 	return state
 }

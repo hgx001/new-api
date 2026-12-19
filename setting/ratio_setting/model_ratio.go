@@ -598,8 +598,13 @@ var defaultModelPrice = map[string]float64{
 	"seedance-2-0":       0.25 / USD2RMB, // 漫屋 ArcReel 豆包官网 Seedance 2.0 **标准版**（上游真名 doubao-seedance-2-0-260128），按秒 ¥0.25/秒（4–30 秒逐秒，EstimateBilling 给 seconds 倍率）；2026-11-22 上架
 	"seedance-2-5-flash": 4.0 / USD2RMB,  // 漫屋 ArcReel 豆包官网 Seedance 2.5 Flash（上游真名 doubao-seedance-2-5-flash-260628）：**按条一口价 ¥4.0/条**（2026-11-23 用户口径，原按秒 ¥0.25/秒，4–30 秒、固定 720p）；EstimateBilling 必须返回 nil（不乘秒数/分辨率倍率），按次认定见 constant.TaskPerCallModels
 	"seedance-2-0-fast":  0.1 / USD2RMB,  // 漫屋 ArcReel 豆包官网 Seedance 2.0 Fast（公开短名，上游真名 doubao-seedance-2-0-fast-260128），**按秒** ¥0.1/秒（4-30 秒逐秒可选，由 EstimateBilling 返回 seconds 倍率相乘）；2026-10-12 由 db-seedance-2-0 改名并由 ¥1.0/次 改为按秒
-	"gemini-web-video":   1.0 / USD2RMB,  // 漫屋 ArcReel Gemini 官网 Veo，按次计费 ¥1.0/次（站点侧不乘时长）
-	"Nano Banana Pro":    0.3 / USD2RMB,  // 漫屋 ArcReel 远端图片，按张 ¥0.3/张；张数走 OtherRatios{"n":N} 倍率
+	// 2026-12-19 豆包 2.0 Mini（上游真名 doubao-seedance-2-0-mini-260615）：按秒 ¥0.06/秒、
+	// 4–15 秒、分辨率 480p/720p 可选。上游 token 单价 23（fast 37 / 标准 46）→ 约为 fast 的 62%，
+	// 所以对外价在 fast 的 ¥0.10/秒 基础上按同比例落到 ¥0.06/秒。
+	// ⚠️ 生产价以 DB 的 options.ModelPrice 为准，这一行只是「库里没有该键」时的兜底。
+	"sd-seedance-2.0mini": 0.06 / USD2RMB,
+	"gemini-web-video":    1.0 / USD2RMB, // 漫屋 ArcReel Gemini 官网 Veo，按次计费 ¥1.0/次（站点侧不乘时长）
+	"Nano Banana Pro":     0.3 / USD2RMB, // 漫屋 ArcReel 远端图片，按张 ¥0.3/张；张数走 OtherRatios{"n":N} 倍率
 	// 豆包系图片两个模型（2026-11-07 上架，用户口径「定价两毛一张」）：
 	//   - Seedream 5.0 Flash：豆包官网「图像生成」入口的默认模型
 	//   - Seedream 4.5：dola 官网 /chat/create-image 的默认模型

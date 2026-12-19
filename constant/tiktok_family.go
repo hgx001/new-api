@@ -40,12 +40,21 @@ const (
 
 	// Tiktok20Model 是标准档（画质优先）。
 	Tiktok20Model = "sd-seedance-2.0"
+
+	// Tiktok20MiniModel 是 2.0 Mini（2026-12-19 上架，凌晨 ¥0.06/秒）。
+	//
+	// ⚠️ 本档跑的是**豆包官网**的 doubao-seedance-2-0-mini-260615（不是 TikTok
+	// 官网），所以能力口径不同：分辨率 480p/720p 可选、画幅七档（含 auto）、
+	// 时长 4–15 秒。公开名仍用 sd- 前缀（对客不暴露渠道），但**不要**用
+	// “固定 720p 固定 9:16” 的 fast/标准档口径去校验它。
+	Tiktok20MiniModel = "sd-seedance-2.0mini"
 )
 
 // TiktokFamily 是这一族的精确集合（定价、路由、前端判定都查它）。
 var TiktokFamily = map[string]bool{
 	Tiktok20FastModel: true,
 	Tiktok20Model:     true,
+	Tiktok20MiniModel: true,
 }
 
 // TiktokPerSecondModels 是按秒计费的子集。
@@ -55,6 +64,7 @@ var TiktokFamily = map[string]bool{
 var TiktokPerSecondModels = map[string]bool{
 	Tiktok20FastModel: true,
 	Tiktok20Model:     true,
+	Tiktok20MiniModel: true,
 }
 
 // IsTiktokFamily 判断是否本族模型（精确匹配，忽略首尾空白）。

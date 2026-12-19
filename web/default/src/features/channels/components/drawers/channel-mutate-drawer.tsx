@@ -118,6 +118,7 @@ import { ShortCapcutCard } from '@/features/video-route/components/short-capcut-
 import { ShortLinkCard } from '@/features/video-route/components/short-link-card'
 import { ShortYouzanCard } from '@/features/video-route/components/short-youzan-card'
 import { T3T5Seedance25Card } from '@/features/video-route/components/t3t5-seedance25-card'
+import { TiktokFastRerouteCard } from '@/features/video-route/components/tiktok-fast-reroute-card'
 import { TotalFallbackCard } from '@/features/video-route/components/total-fallback-card'
 import { Wan3GuanwangTjCard } from '@/features/video-route/components/wan3-guanwang-tj-card'
 import { Wan3GuanwangXindaluCard } from '@/features/video-route/components/wan3-guanwang-xindalu-card'
@@ -3707,6 +3708,15 @@ export function ChannelMutateDrawer({
                               720p）。与自营短档三选一互斥：最多勾一个，都不勾
                               → 豆包 Fast。同样只在本渠道承载目标模型时渲染。 */}
                           <PromoShortFullCard
+                            channelModels={currentModels ?? ''}
+                          />
+
+                          {/* sd-seedance-2.0fast 手动改派（2026-12-19）：
+                              人工选择把 fast 档的单改派到标准档（sd-seedance-2.0）
+                              或豆包 Mini 档（sd-seedance-2.0mini）；计费仍按 fast 档。
+                              客户端还可用 metadata.route_target 逐单覆盖。
+                              只在承载 fast 档或其目标档的渠道抽屉里渲染。 */}
+                          <TiktokFastRerouteCard
                             channelModels={currentModels ?? ''}
                           />
 

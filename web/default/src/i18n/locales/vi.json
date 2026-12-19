@@ -5869,5 +5869,19 @@
     "Sales are open: customers can place orders normally": "Đang mở bán: khách có thể đặt hàng bình thường",
     "Resume sales": "Mở lại bán",
     "Pause sales": "Tạm dừng bán"
-  }
+  },
+  "Fast tier": "Bậc nhanh",
+  "Standard tier": "Bậc tiêu chuẩn",
+  "Mini tier": "Bậc Mini",
+  "Same platform, better quality (4–15s, 9:16)": "Cùng nền tảng, chất lượng tốt hơn (4–15 giây, 9:16)",
+  "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)": "Doubao Mini, rẻ hơn và nhanh hơn (4–15 giây, 480P/720P)",
+  "Fast tier manual reroute": "Định tuyến thủ công bậc nhanh",
+  "Fast tier reroute is on": "Định tuyến bậc nhanh đang bật",
+  "Fast tier reroute is off": "Định tuyến bậc nhanh đang tắt",
+  "Reroute target": "Mục tiêu định tuyến",
+  "Reroute target switched": "Đã đổi mục tiêu định tuyến",
+  "Failed to update routing policy": "Cập nhật chính sách định tuyến thất bại",
+  "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})": "Yêu cầu đến {{source}} giữ nguyên tuyến gốc. Bật để định tuyến sang {{target}} (tính phí vẫn theo {{source}})",
+  "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}": "Yêu cầu đến {{source}} (4–15 giây, tối đa 9 ảnh, không có video/âm thanh tham chiếu và khung đầu/cuối) được định tuyến sang {{target}}; tính phí vẫn theo {{source}}",
+  "Clients may override per request with metadata.{{field}} ({{values}})": "Khách hàng có thể ghi đè theo từng yêu cầu qua metadata.{{field}} ({{values}})"
 }

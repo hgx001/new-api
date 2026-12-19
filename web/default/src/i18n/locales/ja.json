@@ -5869,5 +5869,19 @@
     "Sales are open: customers can place orders normally": "通常販売中：お客様は通常どおり注文できます",
     "Resume sales": "販売を再開",
     "Pause sales": "販売を停止"
-  }
+  },
+  "Fast tier": "高速ティア",
+  "Standard tier": "標準ティア",
+  "Mini tier": "Mini ティア",
+  "Same platform, better quality (4–15s, 9:16)": "同じプラットフォームで高画質（4〜15 秒、9:16）",
+  "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)": "Doubao Mini、より安価で高速（4〜15 秒、480P/720P）",
+  "Fast tier manual reroute": "高速ティアの手動ルーティング",
+  "Fast tier reroute is on": "高速ティアのルーティングはオン",
+  "Fast tier reroute is off": "高速ティアのルーティングはオフ",
+  "Reroute target": "ルーティング先",
+  "Reroute target switched": "ルーティング先を切り替えました",
+  "Failed to update routing policy": "ルーティングポリシーの更新に失敗しました",
+  "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})": "{{source}} へのリクエストは元のリンクのままです。オンにすると {{target}} へルーティングします（課金は {{source}} のまま）",
+  "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}": "{{source}} へのリクエスト（4〜15 秒、参照画像は最大 9 枚、参照動画/音声と先頭/末尾フレームなし）は {{target}} へルーティングされます。課金は {{source}} のまま",
+  "Clients may override per request with metadata.{{field}} ({{values}})": "クライアントはリクエストごとに metadata.{{field}} で上書きできます（{{values}}）"
 }

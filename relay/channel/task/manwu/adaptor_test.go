@@ -414,20 +414,11 @@ func TestBuildRequestBodyMapsSeedance25FixedPayload(t *testing.T) {
 	assert.Equal(t, "720p", videoPayload["resolution"])
 }
 
-// 豆包链路支持 480P/720P/1080P：分辨率必须被接受并归一后透传到 videoParams。
+// 2026-12-17 起 seedance-2-5 改投 2.5 Flash（固定 720p）：只收 720P，其它分辨率 400。
 func TestBuildRequestBodyForwardsDoubaoSupportedResolution(t *testing.T) {
-	cases := []struct {
-		raw  string
-		want string
-	}{
-		{"480P", "480p"},
-		{"720P", "720p"},
-		{"720p", "720p"},
-		{"1080P", "1080p"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.raw, func(t *testing.T) {
-			c, info, a := postVideoCtx(t, `{"model":"seedance-2-5","prompt":"hi","seconds":30,"resolution":"`+tc.raw+`"}`)
+	for _, raw := range []string{"720P", "720p"} {
+		t.Run(raw, func(t *testing.T) {
+			c, info, a := postVideoCtx(t, `{"model":"seedance-2-5","prompt":"hi","seconds":30,"resolution":"`+raw+`"}`)
 			require.Nil(t, a.ValidateRequestAndSetAction(c, info))
 
 			reader, err := a.BuildRequestBody(c, info)
@@ -439,13 +430,21 @@ func TestBuildRequestBodyForwardsDoubaoSupportedResolution(t *testing.T) {
 			require.NoError(t, json.Unmarshal(data, &payload))
 			videoPayload, ok := payload["videoParams"].(map[string]any)
 			require.True(t, ok)
-			assert.Equal(t, tc.want, videoPayload["resolution"])
+			assert.Equal(t, "720p", videoPayload["resolution"])
+		})
+	}
+	for _, raw := range []string{"480P", "1080P"} {
+		t.Run(raw+" rejected", func(t *testing.T) {
+			c, info, a := postVideoCtx(t, `{"model":"seedance-2-5","prompt":"hi","seconds":30,"resolution":"`+raw+`"}`)
+			taskErr := a.ValidateRequestAndSetAction(c, info)
+			require.NotNil(t, taskErr, "seedance-2-5 已改投固定 720p 的 2.5 Flash，%s 必须被拒", raw)
+			assert.Equal(t, "invalid_resolution", taskErr.Code)
 		})
 	}
 }
 
-// 未传分辨率时不下发 resolution 键（保持官网当前档位），不能编造 720p。
-func TestBuildRequestBodyOmitsDoubaoResolutionWhenAbsent(t *testing.T) {
+// 2026-12-17 起 seedance-2-5 改投 2.5 Flash（固定 720p）：未传分辨率时补唯一规格 720p。
+func TestBuildRequestBodyDoubaoResolutionFixed720pWhenAbsent(t *testing.T) {
 	c, info, a := postVideoCtx(t, `{"model":"seedance-2-5","prompt":"hi","seconds":30}`)
 	require.Nil(t, a.ValidateRequestAndSetAction(c, info))
 
@@ -458,8 +457,7 @@ func TestBuildRequestBodyOmitsDoubaoResolutionWhenAbsent(t *testing.T) {
 	require.NoError(t, json.Unmarshal(data, &payload))
 	videoPayload, ok := payload["videoParams"].(map[string]any)
 	require.True(t, ok)
-	_, hasResolution := videoPayload["resolution"]
-	assert.False(t, hasResolution, "未传分辨率不应下发键")
+	assert.Equal(t, "720p", videoPayload["resolution"], "未传分辨率应补 2.5 Flash 唯一规格 720p")
 }
 
 // 无参考图时 inputs 必须整体省略（omitempty），时长缺省时显式下发 15（与上游兜底口径一致）。
@@ -703,6 +701,9 @@ func TestModelListAndChannelName(t *testing.T) {
 		// 前缀不透露渠道）。与 cp-/el-/豆包短名均不是别名（不同官网、不同价）。
 		"sd-seedance-2.0",
 		"sd-seedance-2.0fast",
+		// 2026-12-19 新增豆包 2.0 Mini（¥0.06/秒、480p/720p、4–15 秒）：
+		// 字节序：`sd-seedance-2.0` / `sd-seedance-2.0fast` 之后、`sd-seedance-2.5` 之前。
+		"sd-seedance-2.0mini",
 		// 2026-11-25 上架 Higgsfield 的 Seedance 2.5（¥0.25/秒、分辨率固定 720p）。
 		// 字节序：`sd-seedance-2.0*` 在前，`sd-seedance-2.5` 在后。
 		"sd-seedance-2.5",
@@ -1223,7 +1224,7 @@ func TestDoubaoVideoRoutesToDoubaoPlatform(t *testing.T) {
 	assert.Equal(t, OutputModeVideo, payload["outputMode"])
 	vp, _ := payload["videoParams"].(map[string]any)
 	require.NotNil(t, vp)
-	assert.Equal(t, "doubao-seedance-2-5-260628", vp["model"], "公开短名必须翻译成官网档位真名")
+	assert.Equal(t, "doubao-seedance-2-5-flash-260628", vp["model"], "2026-12-17 起公开短名 seedance-2-5 必须翻译成 2.5 Flash 真名")
 	assert.Equal(t, float64(30), vp["duration"], "豆包支持 30s 档（与 dola 2.0 的三档不同）")
 }
 
@@ -1252,7 +1253,7 @@ func TestDoubaoIgnoresAudioFields(t *testing.T) {
 
 		vp, _ := payload["videoParams"].(map[string]any)
 		require.NotNil(t, vp, body)
-		assert.Equal(t, "doubao-seedance-2-5-260628", vp["model"], body)
+		assert.Equal(t, "doubao-seedance-2-5-flash-260628", vp["model"], body)
 		for _, key := range banned {
 			_, inVideoParams := vp[key]
 			assert.False(t, inVideoParams, "%s: videoParams 不应带 %s", body, key)
@@ -1366,29 +1367,29 @@ func TestDoubao20FastDurationPassesThroughArbitraryValues(t *testing.T) {
 	}
 }
 
-// 2026-11-09 用户口径：豆包 2.5 支持任意正整数秒，new-api 传多少秒就下发
-// 多少秒，禁止吸附到 5/10/15/30。
-func TestDoubao25DurationPassesThroughAnyPositiveInteger(t *testing.T) {
-	for _, value := range []int{1, 4, 7, 12, 23, 31, 99} {
+// 2026-12-17 用户口径：请求豆包 2.5 的模型全部切换为 2.5 Flash；
+// Flash 时长口径 4–30 秒（2026-11-23 放宽），区间外显式 400。
+func TestDoubao25DurationUsesFlashRange4To30(t *testing.T) {
+	for _, value := range []int{4, 5, 7, 12, 23, 29, 30} {
 		for _, field := range []string{"seconds", "duration"} {
 			c, info, a := postVideoCtx(t,
 				fmt.Sprintf(`{"model":"seedance-2-5","prompt":"hi","%s":%d}`, field, value))
 			require.Nil(t, a.ValidateRequestAndSetAction(c, info),
-				"2.5 %s=%d 应被受理", field, value)
+				"2.5→2.5 Flash %s=%d 应被受理", field, value)
 
 			req, err := getNormalizedRequest(c)
 			require.NoError(t, err)
-			assert.Equal(t, value, req.Duration, "2.5 %s=%d 必须原样透传", field, value)
+			assert.Equal(t, value, req.Duration, "2.5→2.5 Flash %s=%d 必须原样透传", field, value)
 		}
 	}
 
-	// 非正整数不是合法时长。
-	for _, value := range []int{0, -1} {
+	// 区间外 / 非正数不是合法时长。
+	for _, value := range []int{0, -1, 1, 3, 31, 99} {
 		c, info, a := postVideoCtx(t,
 			fmt.Sprintf(`{"model":"seedance-2-5","prompt":"hi","seconds":%d}`, value))
 		taskErr := a.ValidateRequestAndSetAction(c, info)
-		require.NotNil(t, taskErr, "2.5 seconds=%d 应被拒", value)
-		assert.Equal(t, "invalid_duration", taskErr.Code, "2.5 seconds=%d", value)
+		require.NotNil(t, taskErr, "2.5→2.5 Flash seconds=%d 应被拒", value)
+		assert.Equal(t, "invalid_duration", taskErr.Code, "2.5→2.5 Flash seconds=%d", value)
 	}
 }
 

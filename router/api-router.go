@@ -163,6 +163,12 @@ func SetApiRouter(router *gin.Engine) {
 			// （若勾选）或豆包 Fast。与自营短档三选一互斥：打开一个自动关另一个。
 			videoRouteAdmin.POST("/policy/promo-short-full", controller.SetPromoShortFullAdmin)
 
+			// sd-seedance-2.0fast 手动改派（2026-12-19）：
+			// 人工选择把 fast 档的单改派到 sd-seedance-2.0（标准档）或
+			// sd-seedance-2.0mini（豆包 2.0 Mini）；计费仍按 fast 档。
+			// 请求级 metadata.route_target 可逐单覆盖（总开关关则均不生效）。
+			videoRouteAdmin.POST("/policy/tiktok-fast-reroute", controller.SetTiktokFastRerouteAdmin)
+
 			// 规则十「seedance-2-5 短时长 → 豆包 Fast」开关（2026-11-18）：
 			// 打开后 seedance-2-5 的 ≤15 秒请求改派 seedance-2-0-fast。
 			// 与规则六的四条分支不互斥（源模型不同），计费仍按 seedance-2-5 一口价。

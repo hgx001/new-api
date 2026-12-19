@@ -135,6 +135,24 @@ export type VideoRoutePolicy = {
   /** 满血档的一句话状态文案（后端给，与开关行为同源）。 */
   promo_short_full_note?: string
   /**
+   * sd-seedance-2.0fast 手动改派开关（2026-12-19）：总开关。
+   *
+   * 打开：`sd-seedance-2.0fast` 的请求默认改派到 tiktok_fast_reroute_target；
+   * 关闭（默认）：留在原链路；请求级 route_target 也不生效。
+   * 计费仍按源档（sd-seedance-2.0fast）。
+   */
+  tiktok_fast_reroute_enabled?: boolean
+  /** 默认改派目标：sd-seedance-2.0（标准档）或 sd-seedance-2.0mini（豆包 2.0 Mini）。 */
+  tiktok_fast_reroute_target?: string
+  /** 源模型（sd-seedance-2.0fast），后端给值，前端不写死。 */
+  tiktok_fast_reroute_source?: string
+  /** 可选目标集合（后端给值，前端不维护平行枚举）。 */
+  tiktok_fast_reroute_targets?: string[]
+  /** 一句话状态文案（后端给，与开关行为同源）。 */
+  tiktok_fast_reroute_note?: string
+  /** 请求级覆盖字段名（默认 route_target，写在 metadata 或顶层）。 */
+  tiktok_fast_reroute_request_field?: string
+  /**
    * 规则一对主源模型的时长下界（秒，0 = 不设下界）。
    *
    * 2026-11-23 起促销族母本改为「> 15 秒才改派豆包」，
@@ -631,6 +649,24 @@ export async function setPromoShortOwnModel(
 }
 
 /**
+ * sd-seedance-2.0fast 手动改派（2026-12-19）：启停 / 切换目标档。
+ *
+ * 两种传法：只传 enabled（切开关，目标保持原值），只传 target（切档），
+ * 两者都传则一起改。目标为空串 = 清空默认目标（开关同时归一为关）。
+ * 请求级覆盖用 metadata.route_target（总开关关则不生效）。
+ */
+export async function setTiktokFastReroute(payload: {
+  enabled?: boolean
+  target?: string
+}): Promise<VideoRoutePolicy> {
+  const res = await api.post(
+    '/api/video-route/policy/tiktok-fast-reroute',
+    payload
+  )
+  return res.data.data
+}
+
+/**
  * 切换促销族「满血档」开关（2026-11-25）。
  *
  * 打开：≤15 秒（不带参考音视频/首尾帧、720P 或未指定）的请求改派
@@ -810,10 +846,7 @@ export async function setT3T5Seedance25Limits(payload: {
   if (payload.maxPerDay !== undefined) body.max_per_day = payload.maxPerDay
   if (payload.minSeconds !== undefined) body.min_seconds = payload.minSeconds
   if (payload.maxSeconds !== undefined) body.max_seconds = payload.maxSeconds
-  const res = await api.post(
-    '/api/video-route/policy/t3t5-seedance25',
-    body
-  )
+  const res = await api.post('/api/video-route/policy/t3t5-seedance25', body)
   return res.data.data
 }
 
@@ -852,8 +885,10 @@ export async function setSeedance25KivoFlash(payload: {
 }): Promise<VideoRoutePolicy> {
   const body: Record<string, boolean | number> = {}
   if (payload.enabled !== undefined) body.flash_enabled = payload.enabled
-  if (payload.minSeconds !== undefined) body.flash_min_seconds = payload.minSeconds
-  if (payload.maxSeconds !== undefined) body.flash_max_seconds = payload.maxSeconds
+  if (payload.minSeconds !== undefined)
+    body.flash_min_seconds = payload.minSeconds
+  if (payload.maxSeconds !== undefined)
+    body.flash_max_seconds = payload.maxSeconds
   const res = await api.post('/api/video-route/policy/seedance25-kivo', body)
   return res.data.data
 }
@@ -873,10 +908,7 @@ export async function setSeedance25KivoLimits(payload: {
   if (payload.maxPerDay !== undefined) body.max_per_day = payload.maxPerDay
   if (payload.minSeconds !== undefined) body.min_seconds = payload.minSeconds
   if (payload.maxSeconds !== undefined) body.max_seconds = payload.maxSeconds
-  const res = await api.post(
-    '/api/video-route/policy/seedance25-kivo',
-    body
-  )
+  const res = await api.post('/api/video-route/policy/seedance25-kivo', body)
   return res.data.data
 }
 

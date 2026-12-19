@@ -200,10 +200,11 @@ const (
 // 模型名口径：
 //   - seedance-2.0：dola 官网 Seedance 2.0（远端视频，时长固定 10 秒，按次计费）
 //   - seedance-2.5：dola 官网 Seedance 2.5（远端视频，固定 30 秒 / 720p，按次计费）
-//   - seedance-2-5：豆包官网 Seedance 2.5（远端视频，时长任意正整数秒原样透传，
-//     按次计费 ¥5.0/次）。公开名是短名（2026-10-08 用户定稿，2026-10-12 去掉
-//     db- 前缀），转发 ArcReel 前翻译成官网档位真名 doubao-seedance-2-5-260628
-//     （见 modelSpec.UpstreamModel）；与 dola 的 seedance-2.5 同名不同站，**互不通用**
+//   - seedance-2-5：豆包官网 Seedance 2.5 公开短名（⚠️ 2026-12-17 起 2.5 本体彻底停用，
+//     请求全部改投 2.5 Flash：时长 4–30 秒、固定 720p，转发 ArcReel 前翻译成
+//     doubao-seedance-2-5-flash-260628；公开名保留兼容入口、按次计费（价格取 ModelPrice：
+//     2026-12-17 生产 DB 现查 ¥6.42/次，代码默认表的旧 ¥3.5/次已被 DB 覆盖））。
+//     与 dola 的 seedance-2.5 同名不同站，**互不通用**
 //   - seedance-2-0-fast：豆包官网 Seedance 2.0 Fast（远端视频，4-30 秒逐秒可选，
 //     **按秒计费 ¥0.1/秒**），上游真名 doubao-seedance-2-0-fast-260128
 //   - Nano Banana Pro：ArcReel 抽象图片平台（PUBLIC_REMOTE_IMAGE_PLATFORM）。服务端
@@ -213,9 +214,11 @@ const (
 //     官方 Gemini 渠道已占 veo-3.1-generate-preview 等模型名，重名会被路由到错渠道
 //   - jimeng-video-reverse：即梦「视频反解」技能，单视频入参、提示词文本出参
 const (
-	ModelDola         = "seedance-2.0"
-	ModelDola25       = "seedance-2.5"
-	ModelDoubao25     = "seedance-2-5"
+	ModelDola     = "seedance-2.0"
+	ModelDola25   = "seedance-2.5"
+	ModelDoubao25 = "seedance-2-5"
+	// ⚠️ 2026-12-17 用户口径：请求豆包 2.5 的模型全部切换为 2.5 Flash（2.5 本体彻底停用），
+	// modelSpecs 的 ModelDoubao25 已指向 doubaoUpstreamModel25Flash（下游实际执行 2.5 Flash）。
 	ModelDoubao20Fast = "seedance-2-0-fast"
 	// ModelDoubao20 是豆包官网 Seedance **2.0 标准版**（2026-11-22 上架，¥0.25/秒）。
 	//
@@ -225,6 +228,15 @@ const (
 	//   ModelCapcut20  "cp-seedance-2.0"   —— CapCut 官网（按秒 ¥0.15）
 	//   上游真名也不同：doubao-seedance-2-0-260128。
 	ModelDoubao20 = "seedance-2-0"
+	// ModelDoubao20Mini 是豆包官网 Seedance **2.0 Mini**（2026-12-19 上架，¥0.06/秒）。
+	//
+	// 定位：`sd-seedance-2.0fast`（TikTok fast）实测排队慢，运营可用条件路由把它
+	// 手动改派到本档；不带路由参数时也可直接按公开名调用。
+	//
+	// ⚠️ 上游真名 doubao-seedance-2-0-mini-260615：时长 4–15 秒（与 2.0 标准版同区间）、
+	// 分辨率 **480p/720p 可选**（与标准版的固定 720p 不同）、参考图 ≤9 张。
+	// ⚠️ 与 `sd-seedance-2.0fast` / `sd-seedance-2.0` 是三个独立商品，不做别名。
+	ModelDoubao20Mini = "sd-seedance-2.0mini"
 	// ModelDoubao25Flash 是豆包官网 **Seedance 2.5 Flash**（2026-11-22 上架，2026-11-23 改为**按条 ¥4.0/条**）。
 	//
 	// ⚠️ 与 `seedance-2-5` 只差 `-flash`，与 CapCut 的 `cp-seedance-2.5flash` 也不同物：
@@ -346,11 +358,16 @@ const (
 // 豆包官网档位真名：Worker 侧 DOM 点击目标（src/platforms/doubao/params.ts），
 // 只出现在发往 ArcReel 的载荷里，不对客户端暴露。
 const (
-	doubaoUpstreamModel25     = "doubao-seedance-2-5-260628"
+	doubaoUpstreamModel25 = "doubao-seedance-2-5-260628"
+	// ⚠️ 2026-12-17 起 ModelDoubao25 的 UpstreamModel 已改指向 doubaoUpstreamModel25Flash
+	// （用户口径：请求豆包 2.5 的模型全部切换为 2.5 Flash）；本常量只留给历史对照。
 	doubaoUpstreamModel20Fast = "doubao-seedance-2-0-fast-260128"
 	// doubaoUpstreamModel20 是 2.0 **标准版**真名，与 Fast 只差 `-fast` 后缀：
 	// 归一必须精确匹配（前缀判定会把标准版错认成 Fast，客户按 0.25/秒 付费却跑低价档）。
 	doubaoUpstreamModel20 = "doubao-seedance-2-0-260128"
+	// doubaoUpstreamModel20Mini 是 2.0 **Mini** 真名（Worker 侧 DOUBAO_ALLOWED_MODELS
+	// 与 ArcReel DOUBAO_VIDEO_MODELS 必须同时含它，否则会被归一回落成 Fast）。
+	doubaoUpstreamModel20Mini = "doubao-seedance-2-0-mini-260615"
 	// elevenlabsUpstreamModel25 是 ElevenLabs 主售档位的**上游名**。
 	//
 	// 公开名 `el-seedance-2.5` 与实际执行的档位**不是一个东西**：
@@ -515,9 +532,10 @@ type modelSpec struct {
 var modelSpecs = map[string]modelSpec{
 	ModelDola:          {PlatformID: PlatformID, OutputMode: OutputModeVideo, Kind: kindDolaVideo},
 	ModelDola25:        {PlatformID: PlatformID, OutputMode: OutputModeVideo, Kind: kindDola25Video},
-	ModelDoubao25:      {PlatformID: PlatformIDDoubao, OutputMode: OutputModeVideo, Kind: kindDoubaoVideo, UpstreamModel: doubaoUpstreamModel25},
+	ModelDoubao25:      {PlatformID: PlatformIDDoubao, OutputMode: OutputModeVideo, Kind: kindDoubaoVideo, UpstreamModel: doubaoUpstreamModel25Flash},
 	ModelDoubao20Fast:  {PlatformID: PlatformIDDoubao, OutputMode: OutputModeVideo, Kind: kindDoubaoVideo, UpstreamModel: doubaoUpstreamModel20Fast},
 	ModelDoubao20:      {PlatformID: PlatformIDDoubao, OutputMode: OutputModeVideo, Kind: kindDoubaoVideo, UpstreamModel: doubaoUpstreamModel20},
+	ModelDoubao20Mini:  {PlatformID: PlatformIDDoubao, OutputMode: OutputModeVideo, Kind: kindDoubaoVideo, UpstreamModel: doubaoUpstreamModel20Mini},
 	ModelDoubao25Flash: {PlatformID: PlatformIDDoubao, OutputMode: OutputModeVideo, Kind: kindDoubaoVideo, UpstreamModel: doubaoUpstreamModel25Flash},
 	ModelVideo:         {PlatformID: PlatformIDGemini, OutputMode: OutputModeVideo, Kind: kindVeoVideo},
 	ModelImage:         {PlatformID: PlatformIDImage, OutputMode: OutputModeImage, Kind: kindImage},
@@ -929,6 +947,26 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
 
+	// Nim 视频族已上架展示，但尚未开放：在**入口校验**阶段就拒绝，
+	// 不转发到 ArcReel/Worker，因此不会预扣额度、也不会产生真实生成。
+	// 定价确认后删除本分支再接入正式计价。
+	if constant.IsNimFamily(req.Model) {
+		return service.TaskErrorWrapperLocal(
+			fmt.Errorf("%s", constant.NimComingSoonMessage),
+			"model_coming_soon",
+			http.StatusBadRequest,
+		)
+	}
+	// Oraku 视频族已上架展示，但尚未开放（理由同 Nim：真机受理/归属未标定，
+	// 且除 H3 Max 外官网档位都需套餐）。入口拒绝，不转发、不预扣。
+	if constant.IsOrakuFamily(req.Model) {
+		return service.TaskErrorWrapperLocal(
+			fmt.Errorf("%s", constant.OrakuComingSoonMessage),
+			"model_coming_soon",
+			http.StatusBadRequest,
+		)
+	}
+
 	spec, ok := SpecFor(req.Model)
 	if !ok {
 		return service.TaskErrorWrapperLocal(
@@ -1030,6 +1068,11 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		// 漏这一段 = 2.5 档的 11~30 张被全局 10 张误拒（2026-11-26 事故）。
 		referenceImageLimit = elevenlabsReferenceImageLimit(req.Model)
 	}
+	if spec.Kind == kindDoubaoVideo && req.Model == ModelDoubao20Mini {
+		// 2.0 Mini 上游参考图上限 9 张（官网 Video 档同口径）；
+		// 默认 10 张会让第 10 张在 Worker/官网侧被静默丢弃。
+		referenceImageLimit = tiktokMaxReferenceImages
+	}
 	if spec.Kind == kindTikTokVideo {
 		// 官网 Video 档收 9 张（"maximum of 9 images"，2026-11-22 真机取证）；
 		// 超出会被官网静默丢弃，用户会以为全部素材都参与了生成 → 显式拒绝。
@@ -1094,9 +1137,9 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		}
 		// 分辨率归一成链路档位字面量（480p/720p）；空串 = 未指定，不下发键。
 		norm.Resolution = normalizeDoubaoResolution(req.Resolution)
-		if norm.Model == ModelDoubao20 || norm.Model == ModelDoubao25Flash {
-			// Seedance 2.0 标准版 / 2.5 Flash **固定 720p**（用户 2026-11-22 口径）：
-			// 该两档没有分辨率档位可切，官网出片就是 720p。
+		if norm.Model == ModelDoubao20 || norm.Model == ModelDoubao25Flash || norm.Model == ModelDoubao25 {
+			// Seedance 2.0 标准版 / 2.5 Flash（含 2026-12-17 起改投 2.5 Flash 的 seedance-2-5）
+			// **固定 720p**（用户 2026-11-22 口径）：该两档没有分辨率档位可切，官网出片就是 720p。
 			//   · 未指定 → 补 720p（这是该商品的**唯一规格**，不是改编用户选择）；
 			//   · 显式传了别的（480p/1080p/…）→ 400，绝不静默改成 720p 交付。
 			rawResolution := strings.ToUpper(strings.TrimSpace(req.Resolution))
@@ -1583,7 +1626,7 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, _ *relaycommon.RelayInfo) 
 	//
 	// ⚠️ 2.5 Flash **不在这里**：2026-11-23 起改为按条一口价 ¥4.0，
 	// 给 seconds 会变成 ¥4.0 × N（30 秒的片子收 ¥120）。
-	if req.Kind == kindDoubaoVideo && (req.Model == ModelDoubao20Fast || req.Model == ModelDoubao20) && req.Duration > 0 {
+	if req.Kind == kindDoubaoVideo && (req.Model == ModelDoubao20Fast || req.Model == ModelDoubao20 || req.Model == ModelDoubao20Mini) && req.Duration > 0 {
 		return map[string]float64{"seconds": float64(req.Duration)}
 	}
 	// 按秒的视频族：TikTok Symphony 的 sd-seedance-2.0 两档、higgsfield 的
@@ -2136,6 +2179,11 @@ func rejectFields(req clientRequest, kind, modelName string) error {
 		resolution := strings.TrimSpace(req.Resolution)
 		if resolution != "" && normalizeDoubaoResolution(resolution) == "" {
 			return fmt.Errorf("%s supports only 480P/720P/1080P resolution, got %q", modelName, resolution)
+		}
+		// 2.0 Mini（sd-seedance-2.0mini）官网只有 480p/720p 两档：
+		// 1080P 传下去会被上游降成 720p 却照 1080P 的价收 → 显式拒绝。
+		if modelName == ModelDoubao20Mini && normalizeDoubaoResolution(resolution) == "1080p" {
+			return fmt.Errorf("%s supports only 480P/720P resolution, got %q", modelName, resolution)
 		}
 	case kindDola25Video:
 		resolution := strings.TrimSpace(req.Resolution)
@@ -3204,20 +3252,22 @@ func resolveDoubaoDuration(req clientRequest, model string) (int, error) {
 
 // checkDoubaoDuration 豆包时长口径：
 //   - 2.0 Fast = 4–30 秒区间任意整数秒原样透传；
-//   - 2.5 = 任意正整数秒原样透传（不设上限，2026-11-09 用户口径：
-//     new-api 传多少秒就下发多少秒，禁止吸附/回落改写）。
+//   - 2.5 Flash（含 2026-12-17 起完全取代 2.5 的 seedance-2-5）= 4–30 秒；
+//   - 2.0 标准版 = 4–15 秒；
+//   - 2.5 本体（doubao-seedance-2-5-260628）已退役，不再单独放行任意正整数秒。
 func checkDoubaoDuration(field string, value int, model string) (int, error) {
-	if model == ModelDoubao20 {
-		// Seedance 2.0 **标准版**只到 15 秒（用户 2026-11-22 口径）。
-		// ⚠️ 与 Fast 的 4–30 是两档，合并常量会把 30 秒下发给标准版。
+	if model == ModelDoubao20 || model == ModelDoubao20Mini {
+		// Seedance 2.0 **标准版 / Mini** 都只到 15 秒（标准版 2026-11-22 口径；
+		// Mini 官网 4–15 秒）。
+		// ⚠️ 与 Fast 的 4–30 是两档，合并常量会把 30 秒下发给标准版 / Mini。
 		if value < doubao20MinDuration || value > doubao20MaxDuration {
 			return 0, fmt.Errorf("%s must be between 4 and 15 for %s, got %d", field, model, value)
 		}
 		return value, nil
 	}
-	if model == ModelDoubao25Flash {
-		// Seedance 2.5 Flash：4–30 秒（2026-11-23 用户口径放宽；原来与 2.0 标准版
-		// 同为 4–15 秒）。仍必须在「2.5 任意秒」分支之前拦，否则 99 秒会被当成合法值下发。
+	if model == ModelDoubao25Flash || model == ModelDoubao25 {
+		// Seedance 2.5 Flash（及 2026-12-17 起全部改投 Flash 的 seedance-2-5）：4–30 秒
+		// （用户 2026-11-23 口径放宽；2.5 本体已退役，不再有任意正整数秒口径）。
 		if value < doubao25FlashMinDuration || value > doubao25FlashMaxDuration {
 			return 0, fmt.Errorf("%s must be between 4 and 30 for %s, got %d", field, model, value)
 		}
