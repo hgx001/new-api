@@ -28,6 +28,9 @@ SELECT key, value FROM options WHERE key = 'ModelPrice';
 CREATE TABLE IF NOT EXISTS bak_20261219_sd20mini_abilities AS
 SELECT * FROM abilities WHERE channel_id = 20 AND model = 'sd-seedance-2.0mini';
 
+CREATE TABLE IF NOT EXISTS bak_20261219_sd20mini_route AS
+SELECT key, value FROM options WHERE key = 'Seedance25TeHuiRoute30s';
+
 -- ── 1) 渠道 models 追加（幂等：已含则不重复）────────────────────────
 UPDATE channels
    SET models = CASE
@@ -49,6 +52,16 @@ UPDATE options
    SET value = (value::jsonb || jsonb_build_object('sd-seedance-2.0mini', 0.008219178082))::text
  WHERE key = 'ModelPrice';
 
+-- ── 4) 手动改派默认开启（用户 2026-12-19 拍板：上线即开，目标 = 标准档）──
+--    只合并两个字段，其它路由配置原样保留（jsonb || 是扁平合并）。
+--    关闭方式：后台卡片切开关，或把 enabled 改回 false —— 不需要重启。
+UPDATE options
+   SET value = (value::jsonb || jsonb_build_object(
+         'tiktok_fast_reroute_enabled', true,
+         'tiktok_fast_reroute_target', 'sd-seedance-2.0'
+       ))::text
+ WHERE key = 'Seedance25TeHuiRoute30s';
+
 COMMIT;
 
 -- ── 4) 回读校验（应看到 ch20 models 含 mini、abilities 一行、价格键存在）──
@@ -56,3 +69,5 @@ SELECT 'ch20.models = ' || models FROM channels WHERE id = 20;
 SELECT 'ability = ' || model || ' | ' || "group" || ' | enabled=' || enabled FROM abilities
  WHERE channel_id = 20 AND model = 'sd-seedance-2.0mini';
 SELECT 'price.mini = ' || (value::jsonb -> 'sd-seedance-2.0mini')::text FROM options WHERE key = 'ModelPrice';
+SELECT 'route.manual = ' || (value::jsonb -> 'tiktok_fast_reroute_enabled')::text || ' / ' || (value::jsonb -> 'tiktok_fast_reroute_target')::text
+  FROM options WHERE key = 'Seedance25TeHuiRoute30s';
