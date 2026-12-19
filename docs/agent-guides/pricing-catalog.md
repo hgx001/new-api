@@ -71,6 +71,16 @@
   正确写法：`UPDATE options SET value = (value::jsonb || jsonb_build_object('模型', 倍率, ...))::text WHERE key='ModelRatio';`
   改完立刻回读 `length(value)` 与几个键值，并等一轮同步后再看 `/api/pricing`。
 
+## DeepSeek-Flash 缓存按官网口径（2026-12-19 用户决定）
+
+- 背景：`DeepSeek-Flash`（渠道 1，`api.minimax.chat`）原先在生产 `CacheRatio` 里**没有键**，
+  `cache_ratio` 落 1 —— 缓存命中按输入价全价计（单次调用缓存 token 常 12~20 万，是当天 ¥320 账单的主因）。
+- 决定：按官网口径补 `CacheRatio["DeepSeek-Flash"] = 0.1`（缓存命中 = 输入价 1/10，
+  对应 ¥0.2/百万；`ModelRatio` 0.136986 = ¥2/百万、`CompletionRatio` 4 = ¥8/百万不变）。
+- 落地：只改生产 `options`（`jsonb ||` 合并扁平对象），**不用重启**——`model.SyncOptions` 每 60s 重载，
+  实测 70s 后新日志 `other.cache_ratio=0.1`。回滚行：`bak_20261219_dsflash_cacheratio`（老机库）。
+- 只管缓存这一档；输出倍率 4（¥8/百万）是否再压到官网档位**未动**，要改另议。
+
 ## 阿里百炼 Token Plan 订阅通道（2026-12-10 上架）
 
 - 渠道 `Aliyun-TokenPlan`（type 17 阿里，base `https://token-plan.cn-beijing.maas.aliyuncs.com`）：**必须用套餐专属 `sk-sp-` key**（普通百炼 `sk-` key 打这个域名 401，反之亦然）。适配器拼 `/compatible-mode/v1/chat/completions`，正好是套餐专属地址。渠道 id 在不同库里可能不同（老机 41），按名字/模型找，别写死 id。
