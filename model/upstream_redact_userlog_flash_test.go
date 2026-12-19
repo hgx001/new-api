@@ -85,3 +85,18 @@ func TestRedactUpstreamText_即时文案仍保留客户自己的flash档名(t *t
 	assert.Equal(t, text, RedactUpstreamText(text, model),
 		"即时接口文案不归 RedactUserLogFlash 管，客户自己买的名字必须原样")
 }
+
+// 2026-12-19：seedance-2.6-m3 对外名不含 flash，但上游真实商品名是
+// seedance-2.6-flash-m3 —— 提交失败/任务失败这些**即时接口文案**同样要摘掉档位词。
+func TestRedactUpstreamText_Seedance26FlashHidden(t *testing.T) {
+	cases := []string{
+		"seedance-2.6-flash-m3 不支持该分辨率",
+		"Seedance 2.6 Flash 参考视频数量超限",
+		"Seedance 2.6flash 提示词过长",
+	}
+	for _, in := range cases {
+		got := RedactUpstreamText(in, "seedance-2.6-m3")
+		assert.NotContains(t, strings.ToLower(got), "flash", "in=%q", in)
+		assert.Contains(t, got, "2.6", "版本号必须保留，不能把 2.6 改写成 2.5 或删掉")
+	}
+}
