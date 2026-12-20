@@ -20,6 +20,8 @@
 
 老机发版：本机交叉编译 / 本机 `docker build` 导出镜像 → 老机 `docker load` 或「`FROM 现有镜像` + `COPY`」重建，**不在老机编译**。
 
+⚠️ Windows Git Bash 构建务必带 `MSYS_NO_PATHCONV=1`（例：`MSYS_NO_PATHCONV=1 VITE_BASE=/canvas-app/ ./node_modules/.bin/vite build`）：不加的话 MSYS 会把 `VITE_BASE` 改写成 `/Program Files/Git/canvas-app/`，产出的 `index.html` 引用 `/Program Files/Git/canvas-app/assets/…` → 浏览器加载 JS 404 →「画布打不开」（2026-12-20 实踩）。验收：`curl -s https://<域名>/canvas-app/ | grep -o 'src="[^"]*"'` 必须是 `/canvas-app/...`。
+
 ## 凭据注入（关键契约）
 
 画布原生只有「地址栏 `?baseUrl=&apiKey=`」一条导入通道，密钥会进浏览器历史和访问日志。fork 里改成同源 iframe 调用：
