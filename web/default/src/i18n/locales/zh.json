@@ -5868,20 +5868,17 @@
     "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "当前已停售：客户点「支付」时，所有型号都会看到「暂无此型号服务器可以使用」",
     "Sales are open: customers can place orders normally": "当前正常售卖：客户可以正常下单",
     "Resume sales": "恢复售卖",
-    "Pause sales": "暂停售卖"
-  },
-  "Fast tier": "快速档",
-  "Standard tier": "标准档",
-  "Mini tier": "Mini 档",
-  "Same platform, better quality (4–15s, 9:16)": "同一平台，画质更好（4–15 秒，9:16）",
-  "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)": "豆包 Mini，更便宜更快（4–15 秒，480P/720P）",
-  "Fast tier manual reroute": "快速档手动改派",
-  "Fast tier reroute is on": "快速档改派已开启",
-  "Fast tier reroute is off": "快速档改派已关闭",
-  "Reroute target": "改派目标",
-  "Reroute target switched": "改派目标已切换",
-  "Failed to update routing policy": "更新路由策略失败",
-  "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})": "{{source}} 的请求保持原链路。开启后改派到 {{target}}（计费仍按 {{source}}）",
-  "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}": "{{source}} 的请求（4–15 秒、最多 9 张参考图、不带参考音视频与首尾帧）改派到 {{target}}；计费仍按 {{source}}",
-  "Clients may override per request with metadata.{{field}} ({{values}})": "客户端可用 metadata.{{field}} 逐单覆盖（{{values}}）"
+    "Pause sales": "暂停售卖",
+    "Mini tier": "Mini 档",
+    "Same platform, better quality (4–15s, 9:16)": "同一平台，画质更好（4–15 秒，9:16）",
+    "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)": "豆包 Mini，更便宜更快（4–15 秒，480P/720P）",
+    "Fast tier manual reroute": "快速档手动改派",
+    "Fast tier reroute is on": "快速档改派已开启",
+    "Fast tier reroute is off": "快速档改派已关闭",
+    "Reroute target": "改派目标",
+    "Reroute target switched": "改派目标已切换",
+    "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})": "{{source}} 的请求保持原链路。开启后改派到 {{target}}（计费仍按 {{source}}）",
+    "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}": "{{source}} 的请求（4–15 秒、最多 9 张参考图、不带参考音视频与首尾帧）改派到 {{target}}；计费仍按 {{source}}",
+    "Clients may override per request with metadata.{{field}} ({{values}})": "客户端可用 metadata.{{field}} 逐单覆盖（{{values}}）"
+  }
 }

@@ -5868,20 +5868,17 @@
     "Sales are paused: every model shows the unavailable notice when a customer tries to pay": "Sales are paused: every model shows the unavailable notice when a customer tries to pay",
     "Sales are open: customers can place orders normally": "Sales are open: customers can place orders normally",
     "Resume sales": "Resume sales",
-    "Pause sales": "Pause sales"
-  },
-  "Fast tier": "Fast tier",
-  "Standard tier": "Standard tier",
-  "Mini tier": "Mini tier",
-  "Same platform, better quality (4–15s, 9:16)": "Same platform, better quality (4–15s, 9:16)",
-  "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)": "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)",
-  "Fast tier manual reroute": "Fast tier manual reroute",
-  "Fast tier reroute is on": "Fast tier reroute is on",
-  "Fast tier reroute is off": "Fast tier reroute is off",
-  "Reroute target": "Reroute target",
-  "Reroute target switched": "Reroute target switched",
-  "Failed to update routing policy": "Failed to update routing policy",
-  "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})": "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})",
-  "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}": "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}",
-  "Clients may override per request with metadata.{{field}} ({{values}})": "Clients may override per request with metadata.{{field}} ({{values}})"
+    "Pause sales": "Pause sales",
+    "Mini tier": "Mini tier",
+    "Same platform, better quality (4–15s, 9:16)": "Same platform, better quality (4–15s, 9:16)",
+    "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)": "Doubao Mini, cheaper and quicker (4–15s, 480P/720P)",
+    "Fast tier manual reroute": "Fast tier manual reroute",
+    "Fast tier reroute is on": "Fast tier reroute is on",
+    "Fast tier reroute is off": "Fast tier reroute is off",
+    "Reroute target": "Reroute target",
+    "Reroute target switched": "Reroute target switched",
+    "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})": "Requests to {{source}} stay on the original link. Turn on to reroute them to {{target}} (billing stays on {{source}})",
+    "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}": "Requests to {{source}} (4–15s, at most 9 images, no reference video/audio or first/last frame) route to {{target}}; billing stays on {{source}}",
+    "Clients may override per request with metadata.{{field}} ({{values}})": "Clients may override per request with metadata.{{field}} ({{values}})"
+  }
 }

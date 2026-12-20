@@ -1,6 +1,5 @@
 {
   "Deadline must be in the future": "Deadline must be in the future",
-  "Failed to update routing policy": "Failed to update routing policy",
   "Link to this section": "Link to this section",
   "Please pick a valid deadline": "Please pick a valid deadline",
   "Requests up to {{seconds}}s route to {{target}}; switch off to keep them on the source chain": "Requests up to {{seconds}}s route to {{target}}; switch off to keep them on the source chain",
