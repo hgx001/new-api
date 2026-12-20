@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -128,6 +129,50 @@ func TestBuildFallbackTaskBodyNormalizesM3Contract(t *testing.T) {
 		var got map[string]interface{}
 		require.NoError(t, common.Unmarshal(out, &got))
 		assert.Equal(t, want, got["resolution"], "raw=%q", rawRes)
+	}
+}
+
+// 兜底重发必须原样保留客户数字，不能经 float64 中转：
+// seed 超过 2^53 时 float64 会丢低位，成片与客户预期不一致且不可复现。
+func TestBuildFallbackTaskBodyPreservesNumbers(t *testing.T) {
+	raw := `{"model":"z-seedance-2.6","prompt":"p","duration":10,"seed":9223372036854775807,` +
+		`"custom_float":0.30000000000000004,"custom_exp":1e21}`
+	out, err := buildFallbackTaskBody([]byte(raw), "seedance-2.6-m3")
+	require.NoError(t, err)
+
+	text := string(out)
+	assert.Contains(t, text, "9223372036854775807", "seed 必须逐字节保留")
+	assert.Contains(t, text, "0.30000000000000004", "浮点字面量不能被 float64 重排")
+	assert.Contains(t, text, "1e21", "科学计数法按原始数值语义保留")
+	assert.Contains(t, text, `"model":"seedance-2.6-m3"`)
+	assert.NotContains(t, text, "9.223372036854776e+18", "不能出现 float64 失真后的形态")
+}
+
+// resolution 缺失或不是字符串时不能凭空补档位：
+// m3 的档位决定单价，猜一个就会错价；客户给的非字符串值原样保留。
+func TestBuildFallbackTaskBodyDoesNotInventResolution(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"缺失", `{"model":"z-seedance-2.6","prompt":"p"}`, ""},
+		{"数字", `{"model":"z-seedance-2.6","prompt":"p","resolution":720}`, "720"},
+		{"null", `{"model":"z-seedance-2.6","prompt":"p","resolution":null}`, "null"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := buildFallbackTaskBody([]byte(tc.raw), "seedance-2.6-m3")
+			require.NoError(t, err)
+			var decoded map[string]json.RawMessage
+			require.NoError(t, common.Unmarshal(out, &decoded))
+			raw, exists := decoded["resolution"]
+			if tc.want == "" {
+				assert.False(t, exists)
+				return
+			}
+			assert.Equal(t, tc.want, string(raw), "非字符串档位不能被改写")
+		})
 	}
 }
 

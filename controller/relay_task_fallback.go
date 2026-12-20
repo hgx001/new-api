@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -81,17 +82,33 @@ func shouldFallbackTaskError(taskErr *dto.TaskError, execModel, routeOrigin stri
 //     m3 adaptor 会翻译成 referenceImages / referenceVideos / referenceAudios；
 //   - 比例六档（含 21:9）一并透传。
 func buildFallbackTaskBody(raw []byte, targetModel string) ([]byte, error) {
-	var body map[string]interface{}
+	// 值类型必须是 json.RawMessage，不能用 interface{}：
+	// json.Unmarshal 到 interface{} 会把所有数字变成 float64，`seed` 这类
+	// 64 位整数（或超长小数）会在此丢精度 —— 客户传 seed 1234567890123456789，
+	// 重发后会变成 1234567890123456800，成片与预期不一致且不可复现。
+	// RawMessage 原样保留每个字段的字节，只替换本函数需要动的两个键。
+	var body map[string]json.RawMessage
 	if err := common.Unmarshal(raw, &body); err != nil {
 		return nil, err
 	}
 	if body == nil {
 		return nil, fmt.Errorf("invalid task request body")
 	}
-	body["model"] = targetModel
-	if rawResolution, ok := body["resolution"].(string); ok {
-		if normalized := normalizeFallbackResolution(rawResolution); normalized != "" {
-			body["resolution"] = normalized
+	encodedModel, err := common.Marshal(targetModel)
+	if err != nil {
+		return nil, err
+	}
+	body["model"] = encodedModel
+	if rawResolution, ok := body["resolution"]; ok {
+		var value string
+		if err := common.Unmarshal(rawResolution, &value); err == nil {
+			if normalized := normalizeFallbackResolution(value); normalized != "" {
+				encoded, marshalErr := common.Marshal(normalized)
+				if marshalErr != nil {
+					return nil, marshalErr
+				}
+				body["resolution"] = encoded
+			}
 		}
 	}
 	return common.Marshal(body)
