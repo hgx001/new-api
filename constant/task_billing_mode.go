@@ -86,6 +86,7 @@ var TaskPerCallModels = map[string]bool{
 	//   T3-seedance-2.5-flash  ¥4.80/次（上游 ¥3.8）
 	//   T5-seedance-2.5        ¥7.00/次（上游 ¥5.5）
 	//   T1-seedance-2.5-720    ¥4.50/次
+	//   T1-seedance-2.6-flash  ¥4.00/次（图 ≤10 / 音 ≤5、不支持参考视频）
 	//   ak-seedance2.5         ¥5.00/次（米粒 API，type=72）
 	//
 	// ⚠️ T3-seedance-2.5（母本）**不列**：它已被 flash 取代（上游 12-03 起
@@ -93,6 +94,7 @@ var TaskPerCallModels = map[string]bool{
 	"T3-seedance-2.5-flash": true,
 	"T5-seedance-2.5":       true,
 	"T1-seedance-2.5-720":   true,
+	"T1-seedance-2.6-flash": true,
 	"ak-seedance2.5":        true,
 
 	// T3-seedance-2.5-特惠：对外「特惠」壳，实际执行落到 flash（见

@@ -277,6 +277,7 @@ func TestPerCallBilling_MegaAITiersRecognizedAsPerCall(t *testing.T) {
 		"T3-seedance-2.5-特惠",
 		"T5-seedance-2.5",
 		"T1-seedance-2.5-720",
+		"T1-seedance-2.6-flash",
 		"ak-seedance2.5",
 		"wan3.0-video-px",
 	} {
@@ -294,6 +295,7 @@ func TestPerCallBilling_MegaAITiersRejectAdaptorRatios(t *testing.T) {
 		"T3-seedance-2.5-flash",
 		"T5-seedance-2.5",
 		"T1-seedance-2.5-720",
+		"T1-seedance-2.6-flash",
 		"ak-seedance2.5",
 	} {
 		info := newRouteBillingInfo("seedance-2-5", model, nil)
@@ -319,6 +321,7 @@ func TestPerCallBilling_MegaAITiersApplyStepRejectsRatios(t *testing.T) {
 		"T3-seedance-2.5-flash",
 		"T5-seedance-2.5",
 		"T1-seedance-2.5-720",
+		"T1-seedance-2.6-flash",
 		"ak-seedance2.5",
 	} {
 		info := newRouteBillingInfo("seedance-2-5", model, nil)
@@ -341,6 +344,7 @@ func TestPerCallBilling_MegaAITiersSkipSubmitRecalculation(t *testing.T) {
 		"T3-seedance-2.5-flash",
 		"T5-seedance-2.5",
 		"T1-seedance-2.5-720",
+		"T1-seedance-2.6-flash",
 		"ak-seedance2.5",
 	} {
 		info := newRouteBillingInfo("seedance-2-5", model, nil)

@@ -491,6 +491,13 @@ var defaultModelPrice = map[string]float64{
 	// ⚠️ 没有档位差价，所以这里就是唯一价：adaptor 不配 SizeRatios、
 	// EstimateBilling 返回 nil（不乘 size/seconds），改价只改这一处。
 	"T1-seedance-2.5-720": 4.5 / USD2RMB,
+	// T1-seedance-2.6-flash（MegaAI，type=64）2026-12-20 接入：
+	// 独立商品（不是 2.5 的别名）：只出 720p、4–30 秒、图 ≤10 / 音 ≤5、
+	// 不支持参考视频；按次一口价对外 **¥4.00/次**（用户 2026-12-20 口径「定价 4 块一条」）。
+	// 上游名与对外名一致，渠道无需 model_mapping（生产价以 DB options.ModelPrice 为准）。
+	//
+	// ⚠️ 没有档位差价，adaptor 不配 SizeRatios、EstimateBilling 返回 nil。
+	"T1-seedance-2.6-flash": 4.0 / USD2RMB,
 	// T5-seedance-2.5（MegaAI，type=64）2026-12-02 接入：
 	// 与 T3/T1 同上游、同一套任务接口，但为**独立商品**（上游 ¥5.5/次，不是别名）。
 	// 能力：只出 720p、4–30 秒、30 图 / 10 视 / 10 音，上游写明「支持全比例」；

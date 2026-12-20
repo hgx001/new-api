@@ -334,12 +334,26 @@ func buildMegabyaiMedia(req relaycommon.TaskSubmitReq, caps megabyaiCapability) 
 	if err := appendItem("reference_audio", req.Audio); err != nil {
 		return nil, nil, nil, err
 	}
+	// 顶层 video / videos 与 audio / audios 同形（TaskSubmitReq.UnmarshalJSON 已归一）。
+	// 不接会让客户端传来的参考视频被静默丢弃（按纯文生建单），或绕过
+	// ForbidReferenceVideo 的本地门控；其它任务适配器同样按这个口径收集。
+	for _, url := range req.Videos {
+		if err := appendItem("reference_video", url); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if err := appendItem("reference_video", req.Video); err != nil {
+		return nil, nil, nil, err
+	}
 
 	// 报错文案不能点名上游模型：别名模型（seedance2.5-特惠）走的是同一段校验，
 	// 写死 "wan-3.0" 等于把真实上游告诉下游；脱敏层也会把它变成误导性的「上游 accepts...」。
 	// 「this model」对两个对外名都成立，也和锁定档位的文案口径一致。
 	if len(images) > caps.MaxImages {
 		return nil, nil, nil, fmt.Errorf("this model accepts at most %d reference images", caps.MaxImages)
+	}
+	if caps.ForbidReferenceVideo && len(videos) > 0 {
+		return nil, nil, nil, fmt.Errorf("this model does not accept reference videos")
 	}
 	if len(videos) > caps.MaxVideos {
 		return nil, nil, nil, fmt.Errorf("this model accepts at most %d reference videos", caps.MaxVideos)

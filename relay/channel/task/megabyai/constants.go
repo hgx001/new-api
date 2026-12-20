@@ -93,6 +93,21 @@ func MaterialLimitsFor(model string) (images, videos, audios int) {
 // 所以**不进** megabyaiResolutionTierModels / megabyaiPerSecondModels，EstimateBilling 返回 nil。
 const T1Seedance25Model = "T1-seedance-2.5-720"
 
+// T1Seedance26FlashModel 是同上游（MegaAI，type=64）的 T1 Seedance 2.6 按条档
+// （2026-12-20 接入）。
+//
+// 上游目录（/api/pricing）原文：「仅支持 720p，时长 4–30 秒，按条计费。支持文生视频、
+// 首帧、首尾帧和图音参考，最多 10 张图片、5 段音频。不支持参考视频、视频编辑和延长。
+// 支持 16:9、9:16、4:3、3:4、1:1、21:9。」
+//
+// 本站对外 **¥4.00/次**（用户 2026-12-20 口径「定价 4 块一条」）。按次一口价、
+// 只有 720p 一档，所以**不进** megabyaiResolutionTierModels / megabyaiPerSecondModels，
+// EstimateBilling 返回 nil。上游名与对外名一致，渠道无需 model_mapping。
+//
+// ⚠️ 与 T1-seedance-2.5-720 / T3-seedance-2.5-flash 都不是别名：独立的 2.6 商品，
+// 能力表单独一份（图 10 / 音 5、**不接受参考视频**），不能互相映射。
+const T1Seedance26FlashModel = "T1-seedance-2.6-flash"
+
 // T5Seedance25Model 是同上游（MegaAI，type=64）的第三档 Seedance 2.5 商品（2026-12-02 接入）。
 //
 // 上游目录（/api/pricing）原文：「30图10视频10音频，4-30秒，720p，不卡脸，支持全比例。」
@@ -170,6 +185,7 @@ var ModelList = []string{
 	T3Seedance25FlashModel,
 	T3Seedance25TehuiModel,
 	T1Seedance25Model,
+	T1Seedance26FlashModel,
 	T5Seedance25Model,
 	Seedance20FastM5Model,
 	Seedance20M5Model,
@@ -214,6 +230,7 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	T3Seedance25FlashModel: true,
 	T3Seedance25TehuiModel: true,
 	T1Seedance25Model:      true,
+	T1Seedance26FlashModel: true,
 	T5Seedance25Model:      true,
 	Seedance20FastM5Model:  true,
 	Seedance20M5Model:      true,
@@ -264,6 +281,7 @@ var megabyaiUpstreamModels = map[string]string{
 	// 上游收到 T3-seedance-2.5-特惠 会直接 404（上游没有这个商品名）。
 	T3Seedance25TehuiModel: T3Seedance25FlashModel,
 	T1Seedance25Model:      T1Seedance25Model,
+	T1Seedance26FlashModel: T1Seedance26FlashModel,
 	T5Seedance25Model:      T5Seedance25Model,
 	Seedance20FastM5Model:  Seedance20FastM5Model,
 	Seedance20M5Model:      Seedance20M5Model,
@@ -359,6 +377,9 @@ type megabyaiCapability struct {
 	MaxImages int
 	MaxVideos int
 	MaxAudios int
+	// ForbidReferenceVideo 为 true 时该模型完全不接受参考视频（上游目录写明
+	// 「不支持参考视频」）：本地直接 400，不靠上游拒单。
+	ForbidReferenceVideo bool
 
 	MinSeconds int
 	MaxSeconds int
@@ -393,6 +414,12 @@ var t5Resolutions = []string{"720p"}
 const t5DefaultResolution = "720p"
 
 const t1DefaultResolution = "720p"
+
+// t1Seedance26Resolutions / t1Seedance26DefaultResolution 是 T1-seedance-2.6-flash 的档位：
+// 上游目录写明「仅支持 720p」；单列一份，避免以后改 T1 2.5 带偏 2.6。
+var t1Seedance26Resolutions = []string{"720p"}
+
+const t1Seedance26DefaultResolution = "720p"
 
 // m5Resolutions 是上游 m5 两档的分辨率档（同样**没有 1080p**）。
 // 上游价目表只有 480p / 720p 两个 resolution_prices 键，多传档位只会让上游自己拒。
@@ -514,6 +541,19 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MinSeconds:        4,
 		MaxSeconds:        30,
 	},
+	// T1-seedance-2.6-flash：2026-12-20 接入，按次 ¥4.00/次。
+	// 只出 720p、4–30 秒；上游：文生/首帧/首尾帧/图音参考，图 ≤10、音 ≤5，
+	// **不支持参考视频**（本地 fail-loud 400）。没有档位差价，不配 SizeRatios。
+	T1Seedance26FlashModel: {
+		Resolutions:          t1Seedance26Resolutions,
+		DefaultResolution:    t1Seedance26DefaultResolution,
+		MaxImages:            10,
+		MaxVideos:            0,
+		MaxAudios:            5,
+		ForbidReferenceVideo: true,
+		MinSeconds:           4,
+		MaxSeconds:           30,
+	},
 	// T5-seedance-2.5：与 T3 同族（720p、4–30 秒、30/10/10），但上游写明
 	// 「支持全比例」，所以不做画幅限制；同样没有档位差价（固定按次 ¥7/次）。
 	T5Seedance25Model: {
@@ -569,7 +609,7 @@ func capabilityFor(model string) megabyaiCapability {
 		if c.MaxImages == 0 {
 			c.MaxImages = wan30MaxReferenceImages
 		}
-		if c.MaxVideos == 0 {
+		if c.MaxVideos == 0 && !c.ForbidReferenceVideo {
 			c.MaxVideos = wan30MaxReferenceVideos
 		}
 		if c.MaxAudios == 0 {

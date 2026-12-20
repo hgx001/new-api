@@ -531,6 +531,14 @@ func isAllowedPricingModel(name string) bool {
 	if name == "T1-seedance-2.5-720" {
 		return true
 	}
+	// T1-seedance-2.6-flash（MegaAI，type=64，2026-12-20 接入）：
+	// 同上游另一档商品（不是别名）：只出 720p、4–30 秒，图 ≤10 / 音 ≤5、
+	// **不支持参考视频**，按次一口价对外 ¥4.00/次（用户 2026-12-20 口径「定价 4 块一条」）。
+	//
+	// ⚠️ 精确匹配：站内还有 T1-seedance-2.6 / T1-seedance-2.5-720 / T3-seedance-2.5-flash 等相近名。
+	if name == "T1-seedance-2.6-flash" {
+		return true
+	}
 	// T5-seedance-2.5（MegaAI，2026-12-02 接入）：
 	// 与 T3/T1 同一个上游、同一套任务接口，但**是另一个商品**（上游 ¥5.5/次，不是别名）：
 	// 只出 720p、4–30 秒、30图/10视/10音，上游写明「支持全比例」，

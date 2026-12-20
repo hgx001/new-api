@@ -121,6 +121,7 @@ func TestIsTaskPerCallModel_MegaAIPerCallTiers(t *testing.T) {
 		"T3-seedance-2.5-特惠",    // 对外壳，实际执行落 flash，同价
 		"T5-seedance-2.5",       // ¥7.00/次（上游 ¥5.5）
 		"T1-seedance-2.5-720",   // ¥4.50/次
+		"T1-seedance-2.6-flash", // ¥4.00/次
 		"ak-seedance2.5",        // ¥5.00/次（米粒 API，type=72）
 	} {
 		require.True(t, IsTaskPerCallModel(model),
