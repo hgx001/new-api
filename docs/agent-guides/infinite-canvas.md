@@ -123,6 +123,7 @@ window.__infiniteCanvasApplyChannel({
 | 斜杠调用（创作页） | `pages/create/components/create-prompt-editor.tsx` | 同一套注册表；斜杠菜单与方向键/回车/Esc **收在编辑器内部**（选中走 `onChange`，与键盘输入同一条链路），创作页 agent 的 `/h3` 由 `use-create-agent.ts` 注入规范 |
 | 创作页工具 | `pages/create/create-agent-tools.ts` | `createCreateAgentTools` 合并 skill 工具，系统提示词追加技能一行 |
 | 创作页开关 | `pages/create/components/create-agent-settings.tsx` | 与画布共用 `useSkillStore`，关掉即从工具/菜单消失 |
+| 选中后收起菜单 | `skills/registry.ts` `skillMenuQuery()` | 命令后**必须保留一个空格**（`/h3 `）：过滤词只认「整段就是 /前缀」，带空格即收起菜单；创作页选中改写回 contenteditable 并派发 `input`，与键盘输入同链路 |
 
 口径：常驻上下文只多一行「可用技能 + 工具名」，规范正文 42KB 一律按需加载；
 `/h3` 命令与自动调用走同一份注册表，新增技能只加定义 + 三册 md，不改 agent 主流程。
