@@ -128,3 +128,15 @@ window.__infiniteCanvasApplyChannel({
 口径：常驻上下文只多一行「可用技能 + 工具名」，规范正文 42KB 一律按需加载；
 `/h3` 命令与自动调用走同一份注册表，新增技能只加定义 + 三册 md，不改 agent 主流程。
 API 版（api2）与老机共用同一份前端产物，两台都已发（镜像 `infinite-canvas:skill1`）。
+
+## 提示词库内置电商带货来源（2026-12-20 上线）
+
+提示词库（画布节点面板与创作页的「提示词库」按钮）除 GitHub 上的内置图片提示词来源外，新增了一个随画布产物同源的本地来源 `ecommerce-video-prompts`：
+
+| 部件 | 位置 | 说明 |
+| --- | --- | --- |
+| 数据 | `packages/workbench/public/prompts/ecommerce-video-prompts.json`（构建到 `/canvas-app/prompts/…`） | 285 条 9:16 带货短视频模板：39 个电商品类 × 7 种爆款结构 + 6 类通用模板，源自 Yf040528/ecommerce-video-prompts（MIT） |
+| 来源注册 | `packages/workbench/src/services/api/prompt-source-presets.ts` `localSource()` | `builtIn: true`，相对 URL 同源拉取；用户已保存的来源列表合并时按 id 取 enabled，默认 true |
+| 增强 | 电商类提示词末尾追加「产品外观与参考图一致、无变形、不闪烁」句 | 通用类（情节/口播/测评/风景/教程/萌宠）保持原文；标签按 电商带货/品类/结构/9:16 可筛 |
+
+更新时机：上游 `templates.json` 版本变了要重跑生成并放回 `packages/workbench/public/prompts/`（`publicDir` 是 `packages/workbench/public`，不是 `apps/web/public`）。
