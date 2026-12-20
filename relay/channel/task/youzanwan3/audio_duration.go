@@ -60,10 +60,10 @@ func (a *TaskAdaptor) setReferenceAudioSeconds(c *gin.Context, media []relaycomm
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isKivoModel(taskReq.Model) {
 			audioLimit = float64(kivoMaxReferenceSeconds)
 		}
-		// z-seedance-2.6-flash：同 Kivo SD 家族（profile kivo_seedance26_flash），
+		// z-seedance-2.6：同 Kivo SD 家族（profile kivo_seedance26_flash），
 		// 上游目录没写音频时长上限 → 沿用 kivo 的 30 秒保守收口（15 秒会把上游
 		// 接受的 16–30 秒音频本地 400）。
-		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isZSeedance26FlashModel(taskReq.Model) {
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isZSeedance26Model(taskReq.Model) {
 			audioLimit = float64(kivoMaxReferenceSeconds)
 		}
 		// happywan：参考音频不参与计费，上游专节也没给音频时长口径；

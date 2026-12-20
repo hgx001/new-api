@@ -275,8 +275,8 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if taskErr := validateSd25YgExplicitResolution(req); taskErr != nil {
 		return taskErr
 	}
-	// z-seedance-2.6-flash 只有 720P / 1080P 两档：显式 480P / 4K 必须 400。
-	if taskErr := validateZSeedance26FlashExplicitResolution(req); taskErr != nil {
+	// z-seedance-2.6 只有 720P / 1080P 两档：显式 480P / 4K 必须 400。
+	if taskErr := validateZSeedance26ExplicitResolution(req); taskErr != nil {
 		return taskErr
 	}
 	return nil
@@ -381,13 +381,13 @@ func validateSd25YgExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskEr
 	return nil
 }
 
-// validateZSeedance26FlashExplicitResolution 校验 z-seedance-2.6-flash 显式要的档位。
+// validateZSeedance26ExplicitResolution 校验 z-seedance-2.6 显式要的档位。
 //
 // 上游目录只有 **720P / 1080P**。480P / 4K / 2K 等写法 normalizeResolution 可能
 // 返回空串，resolve 会一路落到缺省 720P —— 静默改档等于「客户要的清晰度消失、
 // 按另一个档收费」，所以本地 fail-loud 400。
-func validateZSeedance26FlashExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskError {
-	if !isZSeedance26FlashModel(req.Model) {
+func validateZSeedance26ExplicitResolution(req relaycommon.TaskSubmitReq) *dto.TaskError {
+	if !isZSeedance26Model(req.Model) {
 		return nil
 	}
 	rejected := func(raw string) *dto.TaskError {
@@ -583,9 +583,9 @@ func validateExplicitDurationForModel(req relaycommon.TaskSubmitReq) *dto.TaskEr
 		// sd2.5-yg：上游文档「各档均为 4–30 整秒」—— 下界 4 秒、上界 30 秒。
 		// 按条计费、秒数不影响成本，所以按上游真实边界放行，不夹紧。
 		lowerBound = sd25YgMinDuration
-	case isZSeedance26FlashModel(req.Model):
-		// z-seedance-2.6-flash：上游 4–30 整秒（各档同区间）。
-		lowerBound = zSeedance26FlashMinDuration
+	case isZSeedance26Model(req.Model):
+		// z-seedance-2.6：上游 4–30 整秒（各档同区间）。
+		lowerBound = zSeedance26MinDuration
 	case isPromoFamilyModel(req.Model):
 		// 母本特惠 5 秒起（常驻 SJ-wan3-prime 只接 15-30 秒，5-14 秒由
 		// 路由层改派豆包 Fast）；活动版按次档保持 4 秒下界。
@@ -923,9 +923,9 @@ func validateGenerationSecondsWithReferenceVideo(c *gin.Context, media []relayco
 		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isSd25YgModel(taskReq.Model) {
 			return nil
 		}
-		// z-seedance-2.6-flash：上游 4–30 秒且带参考视频照样可跑（present 只影响计费
+		// z-seedance-2.6：上游 4–30 秒且带参考视频照样可跑（present 只影响计费
 		// 秒数，不压缩生成时长），套上 15 秒上限会把 16–30 秒的单本地 400。
-		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isZSeedance26FlashModel(taskReq.Model) {
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isZSeedance26Model(taskReq.Model) {
 			return nil
 		}
 	}
@@ -978,11 +978,11 @@ func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycomm
 				// 仍会凭空拦掉一条 16–30 秒的参考片，而文档没这条限制。
 				singleLimit = sd25YgMaxReferenceVideoSeconds
 				totalLimit = sd25YgMaxReferenceVideoSeconds
-			case isZSeedance26FlashModel(taskReq.Model):
-				// z-seedance-2.6-flash：上游专节没写参考视频时长上限，沿用 SD2.5 家族
+			case isZSeedance26Model(taskReq.Model):
+				// z-seedance-2.6：上游专节没写参考视频时长上限，沿用 SD2.5 家族
 				// 30 秒合计口径；单条同值，只让「合计 30 秒」生效。
-				singleLimit = zSeedance26FlashMaxReferenceVideoSeconds
-				totalLimit = zSeedance26FlashMaxReferenceVideoSeconds
+				singleLimit = zSeedance26MaxReferenceVideoSeconds
+				totalLimit = zSeedance26MaxReferenceVideoSeconds
 			}
 		}
 	}
@@ -1233,12 +1233,12 @@ func isSd25YgModel(model string) bool {
 	return strings.TrimSpace(model) == sd25YgModel
 }
 
-// isZSeedance26FlashModel 判断是不是 z-seedance-2.6-flash（2026-12-19 接入）。
+// isZSeedance26Model 判断是不是 z-seedance-2.6（2026-12-19 接入）。
 //
 // 边界：720P / 1080P 两档、4–30 秒（不传默认 5）、10 图 / 5 视频 / 5 音频，
 // 按秒计费且**参考视频秒数并入**（上游 billing_expr 的 present 口径）。
-func isZSeedance26FlashModel(model string) bool {
-	return strings.TrimSpace(model) == zSeedance26FlashModel
+func isZSeedance26Model(model string) bool {
+	return strings.TrimSpace(model) == zSeedance26Model
 }
 
 func isPrimeModel(model string) bool {
@@ -1375,8 +1375,11 @@ func upstreamModelFor(model string) (string, error) {
 	case wan30ProModel:
 		// 公开名与上游 ID 完全一致（文档要求「请求使用精确模型 ID」）。
 		return wan30ProModel, nil
+	case zSeedance26Model:
+		// 对外名去掉 flash；上游真实商品 ID 仍带 flash。
+		return zSeedance26UpstreamModel, nil
 	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel,
-		happyWanOrbiModel, zHappyWanPrimeModel, sd25YgModel, zSeedance26FlashModel:
+		happyWanOrbiModel, zHappyWanPrimeModel, sd25YgModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
 		return strings.TrimSpace(model), nil
 	case r2vModel:
@@ -1542,10 +1545,10 @@ func normalizeResolutionForModel(model, resolution string) string {
 			return ""
 		}
 	}
-	if isZSeedance26FlashModel(model) {
-		// z-seedance-2.6-flash：上游目录只有 **720P / 1080P** 两档。
+	if isZSeedance26Model(model) {
+		// z-seedance-2.6：上游目录只有 **720P / 1080P** 两档。
 		// 480P / 4K 等写法返回空串，由校验阶段的
-		// validateZSeedance26FlashExplicitResolution 400 —— 静默落 720P
+		// validateZSeedance26ExplicitResolution 400 —— 静默落 720P
 		// 等于「客户要别的档、我们按 720P 交付却不说」。
 		switch resolution {
 		case "720P", "1080P":
@@ -1646,9 +1649,9 @@ func defaultResolutionForModel(model string) string {
 		// sd2.5-yg 缺省 720P（文档示例值）：按 720P 交付并收 ¥5.00，不替客户降质。
 		return sd25YgDefaultResolution
 	}
-	if isZSeedance26FlashModel(model) {
-		// z-seedance-2.6-flash 缺省 720P（最低价档）：收的价 = 上游执行档。
-		return zSeedance26FlashDefaultResolution
+	if isZSeedance26Model(model) {
+		// z-seedance-2.6 缺省 720P（最低价档）：收的价 = 上游执行档。
+		return zSeedance26DefaultResolution
 	}
 	if isWan30PxModel(model) {
 		// px 文档缺省 720p（不是最便宜的 480P，也不是更贵的 1080P）。
@@ -1685,9 +1688,9 @@ func resolveResolutionForModel(req relaycommon.TaskSubmitReq, model string) stri
 			}
 		}
 	}
-	// z-seedance-2.6-flash：客户只给 size（1920x1080 等）时按短边推档，
+	// z-seedance-2.6：客户只给 size（1920x1080 等）时按短边推档，
 	// 避免一律落缺省 720P（1080p 尺寸被静默降质）。
-	if isZSeedance26FlashModel(model) {
+	if isZSeedance26Model(model) {
 		if value := happyWanResolutionFromSize(req.Size); value == "720P" || value == "1080P" {
 			return value
 		}
@@ -1903,9 +1906,9 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 			// px 按条计费（秒数不影响上游成本），缺省取文档示例值 5 秒 ——
 			// 与促销族对外下界同值，客户不传时拿到的片长不低于承诺。
 			return wan30PxDefaultDuration
-		case isZSeedance26FlashModel(model):
-			// z-seedance-2.6-flash 按秒计费：不传就按最短示例 5 秒，不替客户多买秒数。
-			return zSeedance26FlashDefaultDuration
+		case isZSeedance26Model(model):
+			// z-seedance-2.6 按秒计费：不传就按最短示例 5 秒，不替客户多买秒数。
+			return zSeedance26DefaultDuration
 		}
 		if isPerCallModel(model) || isPrimeOnlyModel(model) {
 			return perCallFixedDuration
@@ -2017,14 +2020,14 @@ func resolveDurationForModel(req relaycommon.TaskSubmitReq, model string) int {
 		}
 		return duration
 	}
-	if isZSeedance26FlashModel(model) {
-		// z-seedance-2.6-flash：4–30 整秒。显式越界已在 validate 阶段 400，
+	if isZSeedance26Model(model) {
+		// z-seedance-2.6：4–30 整秒。显式越界已在 validate 阶段 400，
 		// 这里夹紧只是兜底（例如路由层改写进来的秒数）。
-		if duration < zSeedance26FlashMinDuration {
-			return zSeedance26FlashMinDuration
+		if duration < zSeedance26MinDuration {
+			return zSeedance26MinDuration
 		}
-		if duration > zSeedance26FlashMaxDuration {
-			return zSeedance26FlashMaxDuration
+		if duration > zSeedance26MaxDuration {
+			return zSeedance26MaxDuration
 		}
 		return duration
 	}
@@ -2147,9 +2150,9 @@ func resolveRatio(req relaycommon.TaskSubmitReq) string {
 		allowedRatios = kivoRatios
 		fallback = kivoDefaultRatio
 	}
-	// z-seedance-2.6-flash：同 Kivo SD 家族（profile kivo_seedance26_flash），
+	// z-seedance-2.6：同 Kivo SD 家族（profile kivo_seedance26_flash），
 	// 沿用六档画幅、缺省 16:9 —— 不能落到全站默认 adaptive（SD 家族不收）。
-	if isZSeedance26FlashModel(req.Model) {
+	if isZSeedance26Model(req.Model) {
 		allowedRatios = kivoRatios
 		fallback = kivoDefaultRatio
 	}
@@ -2285,7 +2288,7 @@ func buildMedia(req relaycommon.TaskSubmitReq) ([]relaycommon.TaskMedia, error) 
 	// 客户照文档只传这些字段时，不并进来就会被静默丢弃（付了钱、成片里没素材）。
 	if isWan30ProModel(req.Model) || isWan30Model(req.Model) || isHkWan3Model(req.Model) ||
 		isPromoResidentMw(req.Model) || isMagi2Model(req.Model) || isKivoModel(req.Model) ||
-		isHappyWanModel(req.Model) || isZSeedance26FlashModel(req.Model) {
+		isHappyWanModel(req.Model) || isZSeedance26Model(req.Model) {
 		media = append(media, legacyVideoAudioMedia(req)...)
 	}
 	return media, validateMedia(media, req.Model)
@@ -2496,7 +2499,7 @@ func validateMedia(media []relaycommon.TaskMedia, model string) error {
 	// 变成「比原来更窄的能力」—— 原来音视频靠规则九改派 CapCut，现在直达。
 	if !isPrimeOnlyModel(model) && !isWan30ProModel(model) && !isWan30Model(model) && !isHkWan3Model(model) &&
 		!isPromoResidentMw(model) && !isMagi2Model(model) && !isKivoModel(model) && !isWan30PxModel(model) &&
-		!isHappyWanModel(model) && !isSd25YgModel(model) && !isZSeedance26FlashModel(model) &&
+		!isHappyWanModel(model) && !isSd25YgModel(model) && !isZSeedance26Model(model) &&
 		(counts["reference_video"] > 0 || counts["reference_audio"] > 0) {
 		return errors.New("参考视频/参考音频已不再支持：上游 2026-11-15 切换后该链路仅接受 reference_image 参考图，请去掉视频/音频素材后重试（需要参考音视频请改用支持它们的模型）")
 	}
@@ -2822,8 +2825,8 @@ func (a *TaskAdaptor) buildRequestBodyWithOptions(req relaycommon.TaskSubmitReq,
 		// kivo：与 SD2.5 母本同形态（duration 整数 + 小写 resolution + ratio
 		// + media 数组），所以与 mw-sd2.5-flash 共用同一个构造函数。
 		return buildKivoRequestBody(req, upstreamModel, prompt, media)
-	case isZSeedance26FlashModel(req.Model):
-		// z-seedance-2.6-flash：同属 Kivo SD 家族（上游 video_reference_profile =
+	case isZSeedance26Model(req.Model):
+		// z-seedance-2.6：同属 Kivo SD 家族（上游 video_reference_profile =
 		// kivo_seedance26_flash），请求体与 kivo 同形 —— duration（整数）+
 		// **小写** resolution（上游 billing_usage_schema 的 enum 是 720p / 1080p）
 		// + ratio + media 数组。
@@ -3533,13 +3536,13 @@ func resolutionRatioForModel(model, resolution string) float64 {
 		}
 		return 1
 	}
-	if isZSeedance26FlashModel(model) {
-		// z-seedance-2.6-flash：上游 /v1/models 没有价格字段，动态倍率不会为它生成；
+	if isZSeedance26Model(model) {
+		// z-seedance-2.6：上游 /v1/models 没有价格字段，动态倍率不会为它生成；
 		// 这里先查一次（将来若上游补价格可自动生效），读不到用代码常量表。
-		if ratio, ok := youzanwan3_setting.GetResolutionRatio(zSeedance26FlashModel, resolution); ok {
+		if ratio, ok := youzanwan3_setting.GetResolutionRatio(zSeedance26Model, resolution); ok {
 			return ratio
 		}
-		if ratio := zSeedance26FlashResolutionSizeRatio[resolution]; ratio > 0 {
+		if ratio := zSeedance26ResolutionSizeRatio[resolution]; ratio > 0 {
 			return ratio
 		}
 		return 1

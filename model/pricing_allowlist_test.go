@@ -237,14 +237,14 @@ func TestIsAllowedPricingModelSeedance26M3(t *testing.T) {
 		"不带 -m3 的上游泛名不得上广场")
 }
 
-// z-seedance-2.6-flash（有赞 Wan3，2026-12-19 接入）：公开名 == 上游 ID，
-// 与 seedance-2.6-m3 同价，必须上广场。
-func TestIsAllowedPricingModelZSeedance26Flash(t *testing.T) {
-	require.True(t, isAllowedPricingModel("z-seedance-2.6-flash"),
-		"z-seedance-2.6-flash must show in pricing square")
+// z-seedance-2.6（有赞 Wan3，2026-12-19 接入）：对外名去掉上游档位里的 flash
+// （上游真实商品 ID z-seedance-2.6-flash），与 seedance-2.6-m3 同价，必须上广场。
+func TestIsAllowedPricingModelZSeedance26(t *testing.T) {
+	require.True(t, isAllowedPricingModel("z-seedance-2.6"),
+		"z-seedance-2.6 must show in pricing square")
 
-	require.False(t, isAllowedPricingModel("z-seedance-2.6"),
-		"上游同名家族的另一档（未定价）不得上广场")
+	require.False(t, isAllowedPricingModel("z-seedance-2.6-flash"),
+		"上游真名/旧公开名带 flash 不得再上广场")
 }
 
 // 豆包 Seedance 2.5 Flash（2026-11-22 上架）：`isAllowedPricingModel` 是逐个放行的

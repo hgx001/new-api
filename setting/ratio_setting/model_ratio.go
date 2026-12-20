@@ -457,13 +457,14 @@ var defaultModelPrice = map[string]float64{
 	// 1080p 与带参考视频三档由 megabyai 的 seedance26M3SizeRatios /
 	// seedance26M3RefVideoSizeRatios 乘上去，两处必须成对改。
 	"seedance-2.6-m3": 0.20 / USD2RMB,
-	// z-seedance-2.6-flash（有赞 Wan3，type=63）2026-12-19 接入：
+	// z-seedance-2.6（有赞 Wan3，type=63）2026-12-19 接入：
+	// 对外名去掉上游档位里的 flash（上游真实商品 ID z-seedance-2.6-flash）。
 	// 与 seedance-2.6-m3 同价（用户 2026-12-19 口径「定价一样」）——
 	// 720P ¥0.20/秒、1080P ¥0.50/秒；上游按「成片 + 参考视频合计秒数」计费，本站同构。
 	//
 	// ⚠️ 只能写 **720P 基准秒价**；1080P 由 youzanwan3 的
-	// zSeedance26FlashResolutionSizeRatio（2.5）乘上去，两处必须成对改。
-	"z-seedance-2.6-flash": 0.20 / USD2RMB,
+	// zSeedance26ResolutionSizeRatio（2.5）乘上去，两处必须成对改。
+	"z-seedance-2.6": 0.20 / USD2RMB,
 	// T3-seedance-2.5（MegaAI，type=64）2026-11-30 **重新上架**：
 	// 上游只剩 720p 一档、按次 ¥3.8/次 → 对外 720p **¥4.8/次**（用户口径「上游 +¥1」）。
 	//

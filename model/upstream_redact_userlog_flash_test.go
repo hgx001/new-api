@@ -100,3 +100,18 @@ func TestRedactUpstreamText_Seedance26FlashHidden(t *testing.T) {
 		assert.Contains(t, got, "2.6", "版本号必须保留，不能把 2.6 改写成 2.5 或删掉")
 	}
 }
+
+// 2026-12-20：z-seedance-2.6 对外名去 flash（上游真实 ID z-seedance-2.6-flash）——
+// 即时接口报错与用户日志里带 flash 的模型名 / 档位名都要摘掉。
+func TestRedactUpstreamText_ZSeedance26FlashHidden(t *testing.T) {
+	for _, in := range []string{
+		"z-seedance-2.6-flash 不支持该分辨率",
+		"z-seedance-2.6-flash 参考视频数量超限",
+		"Seedance 2.6 Flash 不支持该比例",
+	} {
+		got := RedactUpstreamText(in, "z-seedance-2.6")
+		assert.NotContains(t, strings.ToLower(got), "flash", "in=%q", in)
+		assert.Contains(t, got, "2.6", "版本号必须保留")
+	}
+	assert.NotContains(t, strings.ToLower(RedactUserLogFlash("z-seedance-2.6-flash 生成失败")), "flash")
+}
