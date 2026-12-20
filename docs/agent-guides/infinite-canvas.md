@@ -119,7 +119,10 @@ window.__infiniteCanvasApplyChannel({
 | 规范正文 | `packages/workbench/src/lib/agent/skills/h3/{core,base,ref}.md` | 由 `?raw` **动态 import**，构建成独立 chunk，不调用就不进主包、也不进上下文 |
 | 工具 | `packages/workbench/src/lib/agent/skill-tools.ts`（并入 `canvas-tools.ts`） | `skill_h3_prompt({guide})`：模型按需取 core/base/ref |
 | 开关 | `stores/use-skill-store.ts`（localStorage 持久化） | 用户逐个启停；关掉后该技能既不出工具也不出斜杠菜单 |
-| 斜杠调用 | `components/agent/agent-chat.tsx` | 输入 `/` 弹菜单、选中后显示技能条；发送时把规范正文注入**本轮**系统消息，保证不跑偏 |
+| 斜杠调用（画布） | `components/agent/agent-chat.tsx` | 输入 `/` 弹菜单、选中后显示技能条；发送时把规范正文注入**本轮**系统消息，保证不跑偏 |
+| 斜杠调用（创作页） | `pages/create/components/create-prompt-editor.tsx` | 同一套注册表；斜杠菜单与方向键/回车/Esc **收在编辑器内部**（选中走 `onChange`，与键盘输入同一条链路），创作页 agent 的 `/h3` 由 `use-create-agent.ts` 注入规范 |
+| 创作页工具 | `pages/create/create-agent-tools.ts` | `createCreateAgentTools` 合并 skill 工具，系统提示词追加技能一行 |
+| 创作页开关 | `pages/create/components/create-agent-settings.tsx` | 与画布共用 `useSkillStore`，关掉即从工具/菜单消失 |
 
 口径：常驻上下文只多一行「可用技能 + 工具名」，规范正文 42KB 一律按需加载；
 `/h3` 命令与自动调用走同一份注册表，新增技能只加定义 + 三册 md，不改 agent 主流程。
