@@ -462,6 +462,35 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 - 需先发布二进制再改库（旧二进制的常驻目标校验走客美默认分支）。执行脚本
   `scripts/prod-tehui-route-zsd26-20261220.sql`（仅老机库），回滚表 `bak_20261220_tehui_zsd26_option`。
 
+### z-seedance-2.6 提交失败兜底 seedance-2.6-m3（2026-12-20 用户口径）
+
+- 口径：`seedance2.5-特惠 → z-seedance-2.6` 的请求失败后，再重新发一次到
+  `seedance-2.6-m3` 提高成功率；不新增配置开关，只在 controller 重试回路的
+  `tryTaskSubmitFallback` 实现（`controller/relay_task_fallback.go`）。
+- 触发边界：
+  - 执行模型 = `z-seedance-2.6` **且** `RouteOriginModel = seedance2.5-特惠`；
+    直连 `z-seedance-2.6` 不兜底（m3 是另一套单价，会把对客价打歪）。
+  - 只对确定未受理的上游 4xx 兜底（youzanwan3 把上游拒绝统一包成 400）；
+    `408`（结果未知）/`425`/`429`/`499`/`5xx` 一律不兜底，防重复扣费。
+  - 兜底只发一次：整轮重选渠道（ch33 MegaAI）+ 换 adaptor（type 64）重跑
+    `RelayTaskSubmit`；失败会恢复首轮 body / model / context，保留原错误继续原有
+    重试判定，不叠加重试。
+- 参数差异与适配：m3 走 MegaAI 统一参数合同，body 里的 `model` 换成
+  `seedance-2.6-m3`、`resolution` 归一小写（`720P`→`720p`）；`duration` / `ratio`
+  六档（含 21:9）/ `media` / `metadata.input.media` / `videos` / `audios` 原样带给
+  m3 adaptor 翻译成 `referenceImages/Videos/Audios`。素材上限同为 10/5/5、时长
+  4–30 秒。差异：m3 单条参考视频 ≤15 秒（z-seedance 单条/合计 ≤30 秒），超长时
+  m3 本地 400 → 兜底失败保留原错误。
+- 计费仍按源模型 `seedance2.5-特惠`：用失败前源口径的 `seconds`
+  （输出秒数 + 参考视频秒数）经 `ContextKeyRouteBillingSecondsOverride` 强制覆盖
+  m3 自己的 seconds；`size` 仍用源倍率 1.0 覆盖 m3 带参考视频的 1.45；首轮预扣
+  与结算金额不变。m3 上游成本高于特惠，兜底是用成本换成功率。
+- 日志：对客日志 `content`/`other.reason` 继续由 `RedactUserLogFlash` 过滤
+  flash；新增应用日志与兜底流水条目只用公开名 `z-seedance-2.6` /
+  `seedance-2.6-m3`，不写上游 `seedance-2.6-flash-m3`（管理员 `task_logs`
+  提交快照的 `upstream_model` 仍按管理员原文留档）。
+- 回滚：仅需回退该提交并发布二进制即可；不涉及生产 option / 渠道数据。
+
 ## 有赞 seedance-2.5-kivo：SD2.5 按秒稳定线路（2026-11-30）
 
 公开名 == 上游 ID `seedance-2.5-kivo`（上游卡片名「SD2.5特价渠道」）。

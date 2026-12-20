@@ -40,6 +40,15 @@ const (
 	// 只在「目标 adaptor 没给出 seconds」时生效，不覆盖 adaptor 自己的判断。
 	ContextKeyRouteBillingSeconds ContextKey = "route_billing_seconds"
 
+	// ContextKeyRouteBillingSecondsOverride 是任务提交失败兜底重发时「强制覆盖成的源模型口径秒数」。
+	//
+	// 与 ContextKeyRouteBillingSeconds 的区别是覆盖优先级：兜底目标 adaptor（如 m3）会
+	// 按自己的口径给出 seconds（只算输出秒数、不含参考视频秒数），而源模型
+	// seedance2.5-特惠 的计费秒数包含参考视频秒数。2026-12-20 起 z-seedance-2.6
+	// 提交失败会兜底重发到 seedance-2.6-m3，这里把失败前源口径算好的 seconds
+	// 带进第二轮，目标 adaptor 给了 seconds 也以本键为准。
+	ContextKeyRouteBillingSecondsOverride ContextKey = "route_billing_seconds_override"
+
 	// ContextKeyRouteBillingSizeRatio 是条件路由改派时「源模型口径的 size 倍率」。
 	//
 	// 与 ContextKeyRouteBillingSeconds 是同一个问题的两面：计费按源模型

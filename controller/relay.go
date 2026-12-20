@@ -18,12 +18,14 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/relay/channel/task/manwu"
+	"github.com/QuantumNous/new-api/relay/channel/task/megabyai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
+	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/bytedance/gopkg/util/gopool"
@@ -528,6 +530,12 @@ func RelayTask(c *gin.Context) {
 		Retry:       common.GetPointer(0),
 	}
 
+	// 任务提交失败兜底（2026-12-20 用户口径）：2.5 特惠改派到 z-seedance-2.6 的
+	// 请求确定未受理地失败后，整轮换渠道/adaptor 重发一次到 seedance-2.6-m3。
+	// 成功时才覆盖 result / 清掉 taskErr；失败会恢复首轮状态，继续原有重试判定。
+	fallbackUsed := false
+	fallbackApplied := false
+
 	for ; retryParam.GetRetry() <= common.RetryTimes; retryParam.IncreaseRetry() {
 		var channel *model.Channel
 
@@ -571,6 +579,18 @@ func RelayTask(c *gin.Context) {
 				*types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey,
 					common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()),
 				types.NewOpenAIError(taskErr.Error, types.ErrorCodeBadResponseStatusCode, taskErr.StatusCode))
+		}
+
+		if !fallbackUsed {
+			if _, eligible := shouldFallbackTaskError(taskErr, relayInfo.OriginModelName, relayInfo.RouteOriginModel); eligible {
+				fallbackUsed = true
+				if fallbackResult, ok := tryTaskSubmitFallback(c, relayInfo, taskErr); ok {
+					result = fallbackResult
+					taskErr = nil
+					fallbackApplied = true
+					break
+				}
+			}
 		}
 
 		if !shouldRetryTaskRelay(c, channel.Id, taskErr, common.RetryTimes-retryParam.GetRetry()) {
@@ -626,6 +646,16 @@ func RelayTask(c *gin.Context) {
 			model.AddTaskLog(task.TaskID, result.UpstreamTaskID,
 				model.TaskLogStageSubmit, model.TaskLogLevelInfo,
 				"task submitted", buildTaskSubmitSnapshot(c, relayInfo, result.Quota))
+			if fallbackApplied {
+				model.AddTaskLog(task.TaskID, result.UpstreamTaskID,
+					model.TaskLogStageSubmit, model.TaskLogLevelInfo,
+					"task submit fallback: z-seedance-2.6 -> seedance-2.6-m3",
+					map[string]any{
+						"fallback_from": seedanceroute_setting.PromoResidentZSeedance26Model,
+						"fallback_to":   megabyai.Seedance26M3Model,
+						"route_origin":  relayInfo.RouteOriginModel,
+					})
+			}
 		}
 
 		// 豆包链路接单计数（2026-11-13 老板定）。

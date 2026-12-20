@@ -1,0 +1,259 @@
+package controller
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/relay"
+	"github.com/QuantumNous/new-api/relay/channel/task/megabyai"
+	relaycommon "github.com/QuantumNous/new-api/relay/common"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
+	"github.com/QuantumNous/new-api/types"
+	"github.com/gin-gonic/gin"
+)
+
+// 任务提交失败兜底（2026-12-20 用户口径）：
+//
+//	seedance2.5-特惠 → z-seedance-2.6 提交失败时，再重新发一次到 seedance-2.6-m3，
+//	提高成功率。
+//
+// 为什么放在 controller 的重试回路里、且要整轮换渠道：z-seedance-2.6 与
+// seedance-2.6-m3 是两个不同渠道（有赞 type 63 / MegaAI type 64），必须重选
+// 渠道 + 换 adaptor，任务落库的 channel_id / platform 才是 m3 的真实值
+// （否则轮询会打到错误上游）。
+//
+// 安全边界（与项目硬约束一致）：
+//   - 只对「确定未受理」的上游 4xx 拒绝兜底；408/425/429/499 与 5xx 不兜底，
+//     防止上游已受理后被重提造成重复扣费；
+//   - 只对条件路由改派到 z-seedance-2.6 的请求生效，直连请求不兜底（m3 是另一套单价）；
+//   - 兜底后计费仍按源模型 seedance2.5-特惠 口径：秒数（含参考视频秒数）与
+//     size 倍率（720P = 1.0）都用失败前算好的源口径覆盖目标 adaptor 的倍率。
+
+const taskFallbackRouteOriginTehui = "seedance2.5-特惠"
+
+// taskSubmitFallbackTarget 返回执行模型失败后允许兜底的目标模型。
+func taskSubmitFallbackTarget(execModel, routeOrigin string) (string, bool) {
+	if strings.TrimSpace(execModel) != seedanceroute_setting.PromoResidentZSeedance26Model {
+		return "", false
+	}
+	if strings.TrimSpace(routeOrigin) != taskFallbackRouteOriginTehui {
+		return "", false
+	}
+	return megabyai.Seedance26M3Model, true
+}
+
+// shouldFallbackTaskError 判断这次失败是否既允许兜底、又确定没被上游受理。
+func shouldFallbackTaskError(taskErr *dto.TaskError, execModel, routeOrigin string) (string, bool) {
+	target, ok := taskSubmitFallbackTarget(execModel, routeOrigin)
+	if !ok || taskErr == nil || taskErr.LocalError {
+		return "", false
+	}
+	status := taskErr.StatusCode
+	switch status {
+	case http.StatusRequestTimeout, // 408：提交结果未知，可能已受理
+		http.StatusTooEarly,        // 425
+		http.StatusTooManyRequests, // 429：保留限流语义，不绕过
+		service.ClientClosedRequestStatusCode:
+		return "", false
+	}
+	// 只有确定「上游拒单未受理」的 4xx（youzanwan3 把上游拒绝统一包成 400）才重提。
+	if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+		return target, true
+	}
+	return "", false
+}
+
+// buildFallbackTaskBody 按 seedance-2.6-m3 的入参口径准备兜底请求体。
+//
+// 参数差异核对（2026-12-20）：
+//   - 两边契约相近（duration / ratio / resolution / media 均可直接解析）；
+//   - m3 统一参数合同下发 resolution 用小写档位（720p/1080p），而改派中间件写的
+//     是 720P —— 这里显式归一，避免依赖目标解析器的大小写兼容；
+//   - m3 只认 720p/1080p，特惠改派已把 1080P 挡在源链路，兜底只会见到 720P；
+//   - media / metadata（含 metadata.input.media）/ videos / audios 原样保留，
+//     m3 adaptor 会翻译成 referenceImages / referenceVideos / referenceAudios；
+//   - 比例六档（含 21:9）一并透传。
+func buildFallbackTaskBody(raw []byte, targetModel string) ([]byte, error) {
+	var body map[string]interface{}
+	if err := common.Unmarshal(raw, &body); err != nil {
+		return nil, err
+	}
+	if body == nil {
+		return nil, fmt.Errorf("invalid task request body")
+	}
+	body["model"] = targetModel
+	if rawResolution, ok := body["resolution"].(string); ok {
+		if normalized := normalizeFallbackResolution(rawResolution); normalized != "" {
+			body["resolution"] = normalized
+		}
+	}
+	return common.Marshal(body)
+}
+
+func normalizeFallbackResolution(raw string) string {
+	value := strings.ToLower(strings.TrimSpace(raw))
+	switch value {
+	case "":
+		return ""
+	case "480", "720", "1080":
+		return value + "p"
+	default:
+		return value
+	}
+}
+
+// applyTaskSubmitFallback 把请求、执行模型与源模型计费口径切换到兜底目标。
+//
+// 返回 false 表示缺必要信息、不切换（调用方继续返回原错误）。
+func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam, taskErr *dto.TaskError) bool {
+	if c == nil || c.Request == nil || info == nil || retryParam == nil {
+		return false
+	}
+	target, ok := shouldFallbackTaskError(taskErr, info.OriginModelName, info.RouteOriginModel)
+	if !ok {
+		return false
+	}
+	if info.PriceData.OtherRatios == nil {
+		return false
+	}
+	// 没有失败前源模型口径的秒数就不能兜底：否则第二轮会按 m3 自己的计价口径扣费。
+	sourceSeconds := info.PriceData.OtherRatios["seconds"]
+	sourceSize := info.PriceData.OtherRatios["size"]
+	if sourceSeconds <= 0 || sourceSize <= 0 {
+		return false
+	}
+
+	storage, err := common.GetBodyStorage(c)
+	if err != nil {
+		return false
+	}
+	raw, err := storage.Bytes()
+	if err != nil {
+		return false
+	}
+	newRaw, err := buildFallbackTaskBody(raw, target)
+	if err != nil {
+		return false
+	}
+	newStorage, err := common.CreateBodyStorage(newRaw)
+	if err != nil {
+		return false
+	}
+
+	common.SetContextKey(c, constant.ContextKeyRouteBillingSecondsOverride, sourceSeconds)
+	common.SetContextKey(c, constant.ContextKeyRouteBillingSizeRatio, sourceSize)
+
+	info.OriginModelName = target
+	retryParam.ModelName = target
+
+	c.Set(common.KeyBodyStorage, newStorage)
+	c.Request.Body = io.NopCloser(newStorage)
+	c.Request.ContentLength = int64(len(newRaw))
+	return true
+}
+
+// tryTaskSubmitFallback 执行一次兜底提交：重选 m3 渠道 → 重跑 RelayTaskSubmit。
+//
+// 返回 (result, true) 表示兜底成功；否则返回 (nil, false)，调用方保留原错误返回。
+func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, originalErr *dto.TaskError) (*relay.TaskSubmitResult, bool) {
+	if info == nil || originalErr == nil {
+		return nil, false
+	}
+	if _, ok := shouldFallbackTaskError(originalErr, info.OriginModelName, info.RouteOriginModel); !ok {
+		return nil, false
+	}
+
+	origModel := info.OriginModelName
+	origUpstream := info.UpstreamModelName
+	origAction := info.Action
+	origMeta := info.ChannelMeta
+	origOriginalModel := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
+	oldOverride, hadOverride := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSecondsOverride)
+	oldSize, hadSize := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSizeRatio)
+
+	// 失败时要能原样回到首轮状态（后续同模型重试不能被兜底改写污染）。
+	storage, err := common.GetBodyStorage(c)
+	if err != nil {
+		return nil, false
+	}
+	origRaw, err := storage.Bytes()
+	if err != nil {
+		return nil, false
+	}
+	fallbackModel := megabyai.Seedance26M3Model
+	fallbackRetry := &service.RetryParam{
+		Ctx:         c,
+		TokenGroup:  info.TokenGroup,
+		ModelName:   fallbackModel,
+		RequestPath: c.Request.URL.Path,
+		Retry:       common.GetPointer(0),
+	}
+	// applyTaskSubmitFallback 内部按 info.OriginModelName 判定来源模型，必须在它之前保存。
+	if !applyTaskSubmitFallback(c, info, fallbackRetry, originalErr) {
+		return nil, false
+	}
+
+	restoreFailure := func() {
+		info.OriginModelName = origModel
+		info.UpstreamModelName = origUpstream
+		info.Action = origAction
+		info.ChannelMeta = origMeta
+		c.Set(string(constant.ContextKeyOriginalModel), origOriginalModel)
+		if hadOverride {
+			common.SetContextKey(c, constant.ContextKeyRouteBillingSecondsOverride, oldOverride)
+		} else {
+			common.SetContextKey(c, constant.ContextKeyRouteBillingSecondsOverride, nil)
+		}
+		if hadSize {
+			common.SetContextKey(c, constant.ContextKeyRouteBillingSizeRatio, oldSize)
+		} else {
+			common.SetContextKey(c, constant.ContextKeyRouteBillingSizeRatio, nil)
+		}
+		if restored, restoreErr := common.CreateBodyStorage(origRaw); restoreErr == nil {
+			c.Set(common.KeyBodyStorage, restored)
+			c.Request.Body = io.NopCloser(restored)
+			c.Request.ContentLength = int64(len(origRaw))
+		}
+	}
+
+	channel, channelErr := getChannel(c, info, fallbackRetry)
+	if channelErr != nil || channel == nil {
+		logger.LogWarn(c, fmt.Sprintf(
+			"[SYS] 任务提交兜底：z-seedance-2.6 失败后改发 seedance-2.6-m3，但目标无可用渠道，保留原错误（%d）",
+			originalErr.StatusCode))
+		restoreFailure()
+		return nil, false
+	}
+	addUsedChannel(c, channel.Id)
+
+	// 兜底渠道本轮不刷新首轮失败已记过的渠道错误；只按兜底自身结果记账。
+	result, fallbackErr := relay.RelayTaskSubmit(c, info)
+	if fallbackErr == nil && result != nil {
+		logger.LogInfo(c, fmt.Sprintf(
+			"[SYS] 任务提交兜底：z-seedance-2.6 提交失败（%d），改发 seedance-2.6-m3 成功",
+			originalErr.StatusCode))
+		return result, true
+	}
+	if fallbackErr != nil && !fallbackErr.LocalError {
+		processChannelError(c,
+			*types.NewChannelError(channel.Id, channel.Type, channel.Name, channel.ChannelInfo.IsMultiKey,
+				common.GetContextKeyString(c, constant.ContextKeyChannelKey), channel.GetAutoBan()),
+			types.NewOpenAIError(fallbackErr.Error, types.ErrorCodeBadResponseStatusCode, fallbackErr.StatusCode))
+	}
+	status := 0
+	if fallbackErr != nil {
+		status = fallbackErr.StatusCode
+	}
+	logger.LogWarn(c, fmt.Sprintf(
+		"[SYS] 任务提交兜底：z-seedance-2.6 提交失败（%d）后改发 seedance-2.6-m3 仍失败（%d），保留原错误",
+		originalErr.StatusCode, status))
+	restoreFailure()
+	return nil, false
+}

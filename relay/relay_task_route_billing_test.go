@@ -96,3 +96,29 @@ func TestApplyRouteBillingSeconds_NilInfo(t *testing.T) {
 		applyRouteBillingSeconds(newRouteBillingCtx(30), nil)
 	})
 }
+
+// 失败兜底重发到另一个模型时，目标 adaptor 会给出它自己的秒数（如 m3 只给输出秒数，
+// 不带参考视频秒数）。ContextKeyRouteBillingSecondsOverride 必须强制覆盖回源模型口径。
+func TestApplyRouteBillingSeconds_OverrideBeatsAdaptorSeconds(t *testing.T) {
+	ctx := newRouteBillingCtx(0)
+	common.SetContextKey(ctx, constant.ContextKeyRouteBillingSecondsOverride, 15.0)
+	info := newRouteBillingInfo("seedance-2.6-m3", "seedance2.5-特惠",
+		map[string]float64{"seconds": 10, "size": 1.45})
+
+	applyRouteBillingSeconds(ctx, info)
+
+	assert.Equal(t, 15.0, info.PriceData.OtherRatios["seconds"],
+		"兜底必须按源模型特惠口径算（输出 10s + 参考视频 5s），不能只算目标给的 10s")
+	assert.Equal(t, 1.45, info.PriceData.OtherRatios["size"], "size 由 applyRouteBillingSizeRatio 处理")
+}
+
+// 按次档（一口价）不吃兜底秒数覆盖，与既有口径一致。
+func TestApplyRouteBillingSeconds_OverrideSkippedForPerCallBilling(t *testing.T) {
+	ctx := newRouteBillingCtx(0)
+	common.SetContextKey(ctx, constant.ContextKeyRouteBillingSecondsOverride, 15.0)
+	info := newRouteBillingInfo("seedance-2.6-m3", "seedance2.5-活动", nil)
+
+	applyRouteBillingSeconds(ctx, info)
+
+	assert.Empty(t, info.PriceData.OtherRatios, "按次源模型是一口价，不该被秒数倍率乘歪")
+}

@@ -176,3 +176,27 @@ func TestSeedance26M3MediaLimits(t *testing.T) {
 	_, _, _, err = buildMegabyaiMedia(build(6, "reference_audio"), caps)
 	require.Error(t, err, "6 段参考音频超出上限 5")
 }
+
+// 促销族 2.5 特惠改派 z-seedance-2.6 失败后兜底重发到 m3 时，请求体由本渠道统一合同解析。
+// 这条测试锁住「z-seedance 改派后的 body 形状（顶层 duration/resolution/ratio + metadata.input.media +
+// 顶层 videos/audios）→ m3 上游统一参数」的兼容性：resolution 大小写归一、素材不丢、比例不丢。
+func TestSeedance26M3AcceptsZSeedanceFallbackShape(t *testing.T) {
+	raw := `{"model":"seedance-2.6-m3","prompt":"一只猫","seconds":"10","duration":10,` +
+		`"resolution":"720P","ratio":"21:9",` +
+		`"audios":["https://e.com/a.mp3"],` +
+		`"metadata":{"input":{"media":[` +
+		`{"type":"reference_image","url":"https://e.com/a.png"},` +
+		`{"type":"reference_video","url":"https://e.com/v.mp4"}]}}}`
+	result := runChainWithModel(t, raw, Seedance26M3Model, "")
+	require.Nil(t, result.taskErr, "m3 必须能接住 z-seedance-2.6 的改派请求形状: %+v", result.taskErr)
+	assert.Equal(t, Seedance26M3UpstreamModel, result.body["model"])
+	assert.Equal(t, float64(10), result.body["duration"])
+	assert.Equal(t, "720p", result.body["resolution"])
+	assert.Equal(t, "21:9", result.body["ratio"])
+	assert.Len(t, result.body["referenceImages"], 1)
+	assert.Len(t, result.body["referenceVideos"], 1)
+	assert.Len(t, result.body["referenceAudios"], 1)
+	for _, forbidden := range []string{"seconds", "size", "media", "metadata"} {
+		assert.NotContains(t, result.body, forbidden, "统一合同不能透传旧字段 %s", forbidden)
+	}
+}

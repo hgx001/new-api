@@ -1091,6 +1091,12 @@ func applyRouteBillingSeconds(c *gin.Context, info *relaycommon.RelayInfo) {
 	if isPerCallBilling(info) {
 		return
 	}
+	// 兜底重发：目标 adaptor 会按它自己的口径给 seconds（例如 m3 只给输出秒数），
+	// 这里以失败前源模型口径算好的秒数为准强制覆盖（含参考视频秒数）。
+	if override, ok := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSecondsOverride); ok && override > 0 {
+		info.PriceData.AddOtherRatio("seconds", override)
+		return
+	}
 	if _, hasSeconds := info.PriceData.OtherRatios["seconds"]; hasSeconds {
 		return
 	}
