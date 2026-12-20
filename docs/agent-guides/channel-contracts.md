@@ -719,9 +719,9 @@ api2（`api2.heibaidao.cn`，hh 版，库 `newapi_hh`）**不经老机中转**�
 | `seedance-2.6-m3` | ch184 MegaAI 直连（新建，type=61） | `seedance-2.6-flash-m3` | 720P 0.20 / 1080P 0.50；**带参考视频** 0.29 / 0.88 |
 | `T1-seedance-2.6-flash` | ch184 | 同名 | 按次 ¥4.00（`tier("per_call", 4)`） |
 
-- **落地件**：插件 `hbdvideo` **v1.2.0**（源 `C:/work/new-api-src/.pi/hbdvideo_plugin_v120.js`，生成器 `.pi/gen_hbdvideo_v120.cjs`、本地断言 `.pi/check_hbdvideo_v120.cjs`）；
-  数据库 `task_plugins` 里 v1.2.0 active、v1.0.0/1.0.1 停用；插件热加载每 30s 一次，无需重启。
-- **SQL 工件**：`.pi/a2_direct_plugin120.sql`、`.pi/a2_onboard_sd26_happywan_20261220.sql`（备份表 `bak_20261220_a2_*`）。
+- **落地件**：插件 `hbdvideo` **v1.2.1**（源 `C:/work/new-api-src/.pi/hbdvideo_plugin_v120.js`，生成器 `.pi/gen_hbdvideo_v120.cjs`、本地断言 `.pi/check_hbdvideo_v120.cjs`）；
+  数据库 `task_plugins` 里 v1.2.1 active、v1.0.0/1.0.1/1.2.0 停用；插件热加载每 30s 一次，无需重启。
+- **SQL 工件**：`.pi/a2_direct_plugin121.sql`（v1.2.1 安装；1.2.0 为 `a2_direct_plugin120.sql`）、`.pi/a2_onboard_sd26_happywan_20261220.sql`（备份表 `bak_20261220_a2_*`）。
 - **ch184 的 key** 是从老机 ch33 直灌的（ssh 管道，不经终端明文）；渠道 `model_mapping` 必须留空 —— 映射在插件 `MEGABYAI_MODELS` 里，
   配成 channel mapping 会让 `ctx.upstreamModel` 变成带 flash 的上游名而插件认不出。
 - **计费口径**：api2 的任务计费用 `billing_setting.billing_mode=tiered_expr` + `billing_expr`（表达式数字 = **元/单位**，结算时 ×`QuotaPerUnit`）；
