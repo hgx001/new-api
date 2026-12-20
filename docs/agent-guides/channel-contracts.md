@@ -674,10 +674,10 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 - 上架脚本：`scripts/prod-upsert-happywan-20261208.sql`（双机各跑一次，幂等）。
   广场显示「/秒」—— 前端 `isPerSecondModel` 已登记 `happywan` / `happywan-prime`。
 
-## 有赞 happywan-orbi / z-happywan-prime：按输出秒数 + 分辨率档（2026-12-18，仅老机）
+## 有赞 happywan-orbi / z-happywan-prime：按输出秒数 + 分辨率档（2026-12-18；2026-12-20 起 api2 也直连）
 
 上游 `/api/pricing` 2026-12-18 实查的两个新商品（tags「系列:happywan」，公开名 == 上游 ID）。
-**用户 2026-12-18 口径：只接老机（api.heibaidao.cn），api2 不接**；售价 = 上游每档 +¥0.05/秒。
+**2026-12-18 口径是「只接老机」；2026-12-20 用户改口要 api2 同价直连**，故两台都在售（api2 走 JS 插件，见下节）；售价 = 上游每档 +¥0.05/秒。
 
 | 模型 | 时长（默认） | 默认分辨率 | 画幅（默认） | 参考上限 | 首尾帧 | 上游成本（480/720/1080P 元/秒） | 对外售价（元/秒） |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -704,6 +704,33 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   旧 happywan 两档维持原口径（音频需配图/视频、不支持首尾帧、参考视频秒数并入计费）不变。
 - **上架脚本**：`scripts/prod-upsert-happywan-new-20261218.sql`（**只在老机跑一次**，幂等）。
   广场显示「/秒」：前端 `isPerSecondModel` 已登记这两个名字。
+
+### api2 直连接入 seedance 2.6 + happywan 家族（2026-12-20 用户口径）
+
+api2（`api2.heibaidao.cn`，hh 版，库 `newapi_hh`）**不经老机中转**，按老机同价直连两家上游：
+
+| 模型 | 渠道 | 上游商品名（`model_mapping` 留空，映射写在插件里） | 计费（api2 表达式单位 = 元） |
+| --- | --- | --- | --- |
+| `z-seedance-2.6` | ch175 有赞直连 | `z-seedance-2.6-flash` | 720P ¥0.20/秒、1080P ¥0.50/秒 |
+| `happywan` | ch175 | 同名 | 480P ¥0.18、720P ¥0.31、1080P ¥0.57（元/秒） |
+| `happywan-prime` | ch175 | 同名 | 0.258 / 0.466 / 0.869 |
+| `happywan-orbi` | ch175 | 同名 | 0.166 / 0.235 / 0.327 |
+| `z-happywan-prime` | ch175 | 同名 | 0.206 / 0.284 / 0.401 |
+| `seedance-2.6-m3` | ch184 MegaAI 直连（新建，type=61） | `seedance-2.6-flash-m3` | 720P 0.20 / 1080P 0.50；**带参考视频** 0.29 / 0.88 |
+| `T1-seedance-2.6-flash` | ch184 | 同名 | 按次 ¥4.00（`tier("per_call", 4)`） |
+
+- **落地件**：插件 `hbdvideo` **v1.2.0**（源 `C:/work/new-api-src/.pi/hbdvideo_plugin_v120.js`，生成器 `.pi/gen_hbdvideo_v120.cjs`、本地断言 `.pi/check_hbdvideo_v120.cjs`）；
+  数据库 `task_plugins` 里 v1.2.0 active、v1.0.0/1.0.1 停用；插件热加载每 30s 一次，无需重启。
+- **SQL 工件**：`.pi/a2_direct_plugin120.sql`、`.pi/a2_onboard_sd26_happywan_20261220.sql`（备份表 `bak_20261220_a2_*`）。
+- **ch184 的 key** 是从老机 ch33 直灌的（ssh 管道，不经终端明文）；渠道 `model_mapping` 必须留空 —— 映射在插件 `MEGABYAI_MODELS` 里，
+  配成 channel mapping 会让 `ctx.upstreamModel` 变成带 flash 的上游名而插件认不出。
+- **计费口径**：api2 的任务计费用 `billing_setting.billing_mode=tiered_expr` + `billing_expr`（表达式数字 = **元/单位**，结算时 ×`QuotaPerUnit`）；
+  `ref_video` 是插件上报的 enum 事实（`none`/`present`），只给 `seedance-2.6-m3` 的「带参考视频加价」当开关，不参与秒数。
+- **参考视频秒数并入的差异（已知）**：`z-seedance-2.6` / `happywan` / `happywan-prime` 在老机是按「输出秒 + 参考视频秒」计费，
+  而插件宿主**不能探测外部素材时长**（`utils.fetch` 只允许渠道域名），因此 api2 走 `extractUsageOnComplete` 尽力而为：
+  上游回执带 `input_video_seconds` 才并入，不带就按输出秒结算。卡片文案暂与老机一致（同价、同口径），此处是**唯一未对齐项**。
+- 参数口径与老机逐项对齐（`seconds`/`duration` 分族、小写 `resolution`、`ratio` 缺省、首尾帧与参考上限、
+  `T1` 拒参考视频、`m3` 只收 720p/1080p），且**全部本地 400**，不会把参数错误打到上游触发 AutoBan。
 
 ### 成本分流：happywan / -prime 优先跑新模型（2026-12-18）
 
