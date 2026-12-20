@@ -107,3 +107,20 @@ window.__infiniteCanvasApplyChannel({
 - 图片走任务协议时 `gpt-image-2.5-官方` 不可用（ch13 已禁、OAuth 未恢复），只能用 Seedream / Nano Banana 系列。
 - 画布数据在**浏览器本地**：换浏览器/清缓存会丢作品和渠道配置，注入会在下次进入时重新做。
 - 演示站 `canvas.best` 会在 2026-12-01 升 1.0 且数据结构不兼容，不要拿演示站当长期入口。
+
+## 画布 Agent 的技能（2026-12-20 上线）
+
+画布原生没有「技能」概念（系统提示词是写死的一段 `instructions` + 用户「偏好设置 → 系统提示词」），
+现在补了一层技能机制：
+
+| 部件 | 位置 | 作用 |
+| --- | --- | --- |
+| 注册表 | `packages/workbench/src/lib/agent/skills/registry.ts` | 技能定义（id / 工具名 / 斜杠 / 适用场景 / 三册规范加载器） |
+| 规范正文 | `packages/workbench/src/lib/agent/skills/h3/{core,base,ref}.md` | 由 `?raw` **动态 import**，构建成独立 chunk，不调用就不进主包、也不进上下文 |
+| 工具 | `packages/workbench/src/lib/agent/skill-tools.ts`（并入 `canvas-tools.ts`） | `skill_h3_prompt({guide})`：模型按需取 core/base/ref |
+| 开关 | `stores/use-skill-store.ts`（localStorage 持久化） | 用户逐个启停；关掉后该技能既不出工具也不出斜杠菜单 |
+| 斜杠调用 | `components/agent/agent-chat.tsx` | 输入 `/` 弹菜单、选中后显示技能条；发送时把规范正文注入**本轮**系统消息，保证不跑偏 |
+
+口径：常驻上下文只多一行「可用技能 + 工具名」，规范正文 42KB 一律按需加载；
+`/h3` 命令与自动调用走同一份注册表，新增技能只加定义 + 三册 md，不改 agent 主流程。
+API 版（api2）与老机共用同一份前端产物，两台都已发（镜像 `infinite-canvas:skill1`）。
