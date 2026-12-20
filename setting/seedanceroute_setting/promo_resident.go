@@ -61,6 +61,13 @@ const (
 	// 改了任一处都要同步另一处（单测锁住）。
 	PromoResidentWan3PxModel = "wan3.0-video-px"
 
+	// PromoResidentZSeedance26Model 是有赞 z-seedance-2.6 的对外名（= 上游 ID）。
+	//
+	// 2026-12-20 起促销族母本（seedance2.5-特惠）的常驻目标：所有特惠请求
+	// 全量改派到它，不再落豆包 / 客美 / hk-wan3。与 adaptor 的
+	// youzanwan3.zSeedance26Model 同值（setting 不能 import relay）。
+	PromoResidentZSeedance26Model = "z-seedance-2.6"
+
 	// DefaultPromoShortOwnModel 自营短档（漫屋 ch20：固定 720p / 9:16 /
 	// 4–15 秒 / **9 张**参考图）。
 	DefaultPromoShortOwnModel = "sd-seedance-2.0fast"

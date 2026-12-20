@@ -441,6 +441,25 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   `wan3.0-video` 的 `seconds`（字符串）+ 大写 `"720P"`，上游对不上档位枚举。
 - 回滚：老机库 `bak_20261219_zseedance26_*`（channels / abilities / models / options）。
 
+### 促销族母本 seedance2.5-特惠 全量改派 z-seedance-2.6（2026-12-20 用户口径）
+
+- 用户口径：「把 2.5 特惠全部路由到 z-seedance-2.6，不路由豆包了，兜底也不要选客美和有赞 hk-wan3」。
+- 落地（生产 `options.Seedance25TeHuiRoute30s` 的 `source_overrides["seedance2.5-特惠"]`）：
+  - `seconds_rule_enabled=false` 停规则一（豆包 2.5）；
+  - `short_rule_enabled=false` 同时停规则六豆包 Fast 与促销族自营短档（两条都要过该源闸门），
+    `promo_short_own_enabled=false` 同步关闭；
+  - `promo_resident_model="z-seedance-2.6"`（原客美 tj `wan3.0-video-tj`）；规则八总兜底保持关闭。
+  - 规则二/三/七/九按源覆盖已是 false，不改。
+- 中间件对 `z-seedance-2.6` 常驻目标的契约（`middleware/seedance_route_promo_resident.go`）：
+  - 画幅白名单为 SD 家族六档（含 21:9，**不含** `auto` / `adaptive`）；
+  - 素材校验走 `youzanwan3.ValidateIncomingMedia(req, "z-seedance-2.6")`（10 图 / 5 视频 / 5 音频 / 合计 20）；
+  - 首尾帧不收（留在源链路）；时长下限按源商品售卖口径 5 秒；交付档钉 720P。
+- 接不住的请求留在源链路（不再落豆包 / 客美 / hk-wan3）：显式 1080P（源商品本来 400）、
+  `auto`/`adaptive` 画幅、带 `first_frame`/`last_frame`、素材超限、目标无可用渠道。
+- 计费仍按源模型 `seedance2.5-特惠`（720P ¥0.20/秒，参考视频秒数并入），`RouteOriginModel` 记源模型，改派不改对客价。
+- 需先发布二进制再改库（旧二进制的常驻目标校验走客美默认分支）。执行脚本
+  `scripts/prod-tehui-route-zsd26-20261220.sql`（仅老机库），回滚表 `bak_20261220_tehui_zsd26_option`。
+
 ## 有赞 seedance-2.5-kivo：SD2.5 按秒稳定线路（2026-11-30）
 
 公开名 == 上游 ID `seedance-2.5-kivo`（上游卡片名「SD2.5特价渠道」）。

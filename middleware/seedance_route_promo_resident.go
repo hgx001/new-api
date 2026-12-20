@@ -78,6 +78,14 @@ var promoResidentWan3PxRatios = map[string]bool{
 	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true,
 }
 
+// promoResidentZSeedance26Ratios 是 z-seedance-2.6 的画幅白名单（SD 家族六档）。
+//
+// 与 kivo 同口径：含 21:9，**不含** auto / adaptive（档位名由
+// promoResidentSlotRatioName 单独挡住）。
+var promoResidentZSeedance26Ratios = map[string]bool{
+	"16:9": true, "9:16": true, "4:3": true, "3:4": true, "1:1": true, "21:9": true,
+}
+
 // promoResidentRatioAllowed 按目标链接各自的白名单判断画幅能否改派。
 //
 // 为什么要按目标分：常驻目标换过四次货（客美 tj / 二春 / hk-wan3 / px），
@@ -87,6 +95,8 @@ func promoResidentRatioAllowed(target, normalized string) bool {
 	switch strings.TrimSpace(target) {
 	case seedanceroute_setting.PromoResidentWan3PxModel:
 		return promoResidentWan3PxRatios[normalized]
+	case seedanceroute_setting.PromoResidentZSeedance26Model:
+		return promoResidentZSeedance26Ratios[normalized]
 	case seedanceroute_setting.Wan3HkModel:
 		return promoResidentHkWan3Ratios[normalized]
 	default:
@@ -308,6 +318,10 @@ func promoResidentTargetMediaError(target string, req relaycommon.TaskSubmitReq)
 		// 不收尾帧**（见 youzanwan3.validateMedia 的 px 分支）。用目标链路自己的
 		// 校验器判，避免「路由层放行、adaptor 在提交阶段才 400」。
 		return youzanwan3.ValidateIncomingMedia(req, seedanceroute_setting.PromoResidentWan3PxModel)
+	case seedanceroute_setting.PromoResidentZSeedance26Model:
+		// z-seedance-2.6 同在有赞渠道（type 63），但契约是 SD2.6 Flash：
+		// 图 10 / 视频 5 / 音频 5 / 合计 20、不收首尾帧、只收公网 http(s)。
+		return youzanwan3.ValidateIncomingMedia(req, seedanceroute_setting.PromoResidentZSeedance26Model)
 	default:
 		return kemeitv.ValidateIncomingMedia(req)
 	}
@@ -320,6 +334,11 @@ func promoResidentTargetMediaError(target string, req relaycommon.TaskSubmitReq)
 func promoResidentTargetKeepsFrames(target string) bool {
 	switch strings.TrimSpace(target) {
 	case seedanceroute_setting.Wan3XindaluTargetModel:
+		return false
+	case seedanceroute_setting.PromoResidentZSeedance26Model:
+		// z-seedance-2.6 只收 reference_image / reference_video / reference_audio，
+		// first_frame / last_frame 会被目标 adaptor 本地 400；源链路（mw-sd2.5-flash）
+		// 原生支持首尾帧，所以带帧的请求留在源链路，不降级也不制造 400。
 		return false
 	default:
 		return true
@@ -334,6 +353,8 @@ func promoResidentTargetKeepsFrames(target string) bool {
 func promoResidentTargetKeepsLastFrame(target string) bool {
 	switch strings.TrimSpace(target) {
 	case seedanceroute_setting.PromoResidentWan3PxModel:
+		return false
+	case seedanceroute_setting.PromoResidentZSeedance26Model:
 		return false
 	default:
 		return true
@@ -353,6 +374,10 @@ func promoResidentTargetMinSeconds(target string) int {
 		return 2
 	case seedanceroute_setting.Wan3XindaluTargetModel:
 		return 2
+	case seedanceroute_setting.PromoResidentZSeedance26Model:
+		// 目标上游 4–30 秒，但特惠这个源商品对客售卖下界是 5 秒（promoMinDuration）：
+		// 4 秒请求留在源链路 fail-loud，不因改派放宽源商品的售卖口径。
+		return 5
 	default:
 		return kemeitv.MinDurationSeconds
 	}

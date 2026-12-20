@@ -563,3 +563,123 @@ func TestPromoShortOwnWinsWhenBothEnabled(t *testing.T) {
 	assert.Equal(t, seedanceroute_setting.DefaultPromoShortFullModel, decodeBody(t, full.body)["model"],
 		"自营档接不住的非 9:16 请求由满血档接手")
 }
+
+// ─────────── 促销族全量改派 z-seedance-2.6（2026-12-20）───────────
+
+// applyPromoZSD26Policy 写一份「2026-12-20 起生产同形」的策略：
+// 特惠的规则一/六都停用，常驻改派目标设为 z-seedance-2.6 ——
+// 所有特惠请求只走常驻分支，不再落豆包 / 客美 / hk-wan3。
+func applyPromoZSD26Policy(t *testing.T) {
+	t.Helper()
+	applyPromoPolicy(t, false, map[string]interface{}{
+		"seconds_rule_enabled": false,
+		"short_rule_enabled":   false,
+		"promo_resident_model": seedanceroute_setting.PromoResidentZSeedance26Model,
+	})
+}
+
+// TestPromoZSD26RoutesAllDurations 5/15/30 秒都改派 z-seedance-2.6，
+// 计费原点仍是特惠，交付档钉 720P、秒数落 duration。
+func TestPromoZSD26RoutesAllDurations(t *testing.T) {
+	for _, seconds := range []int{5, 15, 30} {
+		t.Run(fmt.Sprint(seconds), func(t *testing.T) {
+			applyPromoZSD26Policy(t)
+
+			rec := runRouteFull(t, fmt.Sprintf(`{"model":"seedance2.5-特惠","prompt":"a cat",`+
+				`"seconds":"%d","ratio":"9:16","videos":["https://cdn.example.com/ref.mp4"]}`, seconds))
+
+			decoded := decodeBody(t, rec.body)
+			assert.Equal(t, seedanceroute_setting.PromoResidentZSeedance26Model, decoded["model"])
+			assert.Equal(t, "seedance2.5-特惠", rec.originModel)
+			assert.Equal(t, float64(seconds), decoded["duration"])
+			assert.Equal(t, "720P", decoded["resolution"])
+			assert.Equal(t, "9:16", decoded["ratio"])
+			require.True(t, rec.hasBillingSize)
+			assert.InDelta(t, 1.0, rec.billingSizeRatio, 1e-9, "特惠 720P 倍率 1.0")
+			assert.False(t, rec.hasBillingSec, "秒数由目标 adaptor 按源模型口径算")
+		})
+	}
+}
+
+// TestPromoZSD26RoutesWideRatio 21:9 在 z-seedance-2.6 六档画幅内，必须改派，
+// 不能因为沿用客美白名单而留在源链路。
+func TestPromoZSD26RoutesWideRatio(t *testing.T) {
+	applyPromoZSD26Policy(t)
+
+	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",`+
+		`"ratio":"21:9","media":[{"type":"reference_image","url":"https://cdn.example.com/a.png"}]}`)
+
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.PromoResidentZSeedance26Model, decoded["model"])
+	assert.Equal(t, "21:9", decoded["ratio"])
+	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
+}
+
+// TestPromoZSD26SkipsUnsupportedShapes 目标不支持的形态留在源链路（特惠原链路），
+// 绝不改派去 400，也不改派豆包/客美/hk-wan3：
+// - auto/adaptive 不是 z-seedance-2.6 认的画幅；
+// - first_frame/last_frame 目标 adaptor 拒收；
+// - 1080P 特惠本来就不交付（保持源链路 fail-loud）；
+// - 参考图超过 10 张超过目标上限。
+func TestPromoZSD26SkipsUnsupportedShapes(t *testing.T) {
+	cases := map[string]string{
+		"auto-ratio":     `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"auto"}`,
+		"adaptive-ratio": `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"adaptive"}`,
+		"first-frame": `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",` +
+			`"media":[{"type":"first_frame","url":"https://cdn.example.com/f.png"}]}`,
+		"last-frame": `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",` +
+			`"media":[{"type":"last_frame","url":"https://cdn.example.com/l.png"}]}`,
+		"1080P": `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","resolution":"1080P"}`,
+	}
+	images := make([]string, 0, 11)
+	for i := 0; i < 11; i++ {
+		images = append(images, fmt.Sprintf(`{"type":"reference_image","url":"https://cdn.example.com/%d.png"}`, i))
+	}
+	cases["too-many-images"] = `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","media":[` + strings.Join(images, ",") + `]}`
+
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			applyPromoZSD26Policy(t)
+
+			rec := runRouteFull(t, body)
+
+			assert.Equal(t, body, rec.body, "目标接不住的请求必须原样留在源链路")
+			assert.Empty(t, rec.originModel)
+		})
+	}
+}
+
+// TestPromoZSD26NeverFallsToDoubao 20 秒（原来走规则一）与 10 秒（原来走规则六）
+// 都只落 z-seedance-2.6，不再落豆包 2.5 / 豆包 Fast。
+func TestPromoZSD26NeverFallsToDoubao(t *testing.T) {
+	applyPromoZSD26Policy(t)
+
+	for _, body := range []string{
+		`{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"20","ratio":"16:9"}`,
+		`{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"16:9"}`,
+	} {
+		rec := runRouteFull(t, body)
+		assert.Equal(t, seedanceroute_setting.PromoResidentZSeedance26Model, decodeBody(t, rec.body)["model"])
+		assert.Equal(t, "seedance2.5-特惠", rec.originModel)
+	}
+}
+
+// TestPromoZSD26RoutesMetadataInputMedia ArcReel 实际请求形状（media 在
+// metadata.input.media、比例在 metadata.ratio）必须原样交给目标 adaptor 解析，
+// 不能因改派丢图或丢画幅。
+func TestPromoZSD26RoutesMetadataInputMedia(t *testing.T) {
+	applyPromoZSD26Policy(t)
+
+	body := `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10",` +
+		`"metadata":{"ratio":"9:16","input":{"media":[` +
+		`{"type":"reference_image","url":"https://cdn.example.com/a.png"}]}}}`
+	rec := runRouteFull(t, body)
+
+	decoded := decodeBody(t, rec.body)
+	assert.Equal(t, seedanceroute_setting.PromoResidentZSeedance26Model, decoded["model"])
+	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
+	assert.Equal(t, "9:16", decoded["ratio"])
+	assert.Equal(t, "720P", decoded["resolution"])
+	assert.Equal(t, float64(10), decoded["duration"])
+	assert.NotNil(t, decoded["metadata"], "metadata 里的素材源位置必须保留给有赞 adaptor 解析")
+}
