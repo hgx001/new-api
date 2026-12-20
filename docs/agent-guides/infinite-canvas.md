@@ -140,3 +140,14 @@ API 版（api2）与老机共用同一份前端产物，两台都已发（镜像
 | 增强 | 电商类提示词末尾追加「产品外观与参考图一致、无变形、不闪烁」句 | 通用类（情节/口播/测评/风景/教程/萌宠）保持原文；标签按 电商带货/品类/结构/9:16 可筛 |
 
 更新时机：上游 `templates.json` 版本变了要重跑生成并放回 `packages/workbench/public/prompts/`（`publicDir` 是 `packages/workbench/public`，不是 `apps/web/public`）。
+
+## Wan 3.0 视频提示词技能（2026-12-20 上线）
+
+第二个画布技能，与 h3 同一套注册表 / 开关 / 斜杠菜单 / 按需工具：
+
+| 项 | 值 |
+| --- | --- |
+| id / 工具名 / 斜杠 | `wan-prompt` / `skill_wan_prompt` / `/wan` |
+| 三册 | `core`=工作流；`base`=五段式公式（主体/风格/时间线/BGM/限制，默认册）；`ref`=优化规则 + 参考素材读取 + 10 个真实案例 |
+| 目录 | `packages/workbench/src/lib/agent/skills/wan/{core,base,ref}.md` |
+| 与 H3 的差别 | `guideLabels` 改为按技能自定义（不再把 base/ref 的 H3 范式名写进通用工具描述）；素材读取按画布能力适配（图片可读；视频/音频/文档读不了，以用户文字为准，不虚构素材内容） |
