@@ -1237,8 +1237,13 @@ func isSd25YgModel(model string) bool {
 //
 // 边界：720P / 1080P 两档、4–30 秒（不传默认 5）、10 图 / 5 视频 / 5 音频，
 // 按秒计费且**参考视频秒数并入**（上游 billing_expr 的 present 口径）。
+//
+// 上游真名 z-seedance-2.6-flash 也算：BuildRequestBody 在渠道 model_mapping
+// 把对外名映射成上游名后会拿上游名做分支判断（2026-12-21 故障）；不认它就会
+// 掉进 wan3.0-video 的默认请求体（seconds 字符串 + 大写分辨率），上游档位对不上。
 func isZSeedance26Model(model string) bool {
-	return strings.TrimSpace(model) == zSeedance26Model
+	trimmed := strings.TrimSpace(model)
+	return trimmed == zSeedance26Model || trimmed == zSeedance26UpstreamModel
 }
 
 func isPrimeModel(model string) bool {
