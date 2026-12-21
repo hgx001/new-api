@@ -1378,6 +1378,13 @@ func upstreamModelFor(model string) (string, error) {
 	case zSeedance26Model:
 		// 对外名去掉 flash；上游真实商品 ID 仍带 flash。
 		return zSeedance26UpstreamModel, nil
+	case zSeedance26UpstreamModel:
+		// 幂等：渠道 model_mapping 若把对外名映射成了上游真名（如渠道 17 曾配
+		// {"z-seedance-2.6":"z-seedance-2.6-flash"}），BuildRequestBody 会把
+		// req.Model 换成 info.UpstreamModelName 后再调 upstreamModelFor —— 不接住
+		// 就会落到 default 报 unsupported Youzan Wan3 model（2026-12-21 线上故障）。
+		// 映射本该只做一次（adaptor 自己做），这里兜底防渠道配置重复映射。
+		return zSeedance26UpstreamModel, nil
 	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel,
 		happyWanOrbiModel, zHappyWanPrimeModel, sd25YgModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
