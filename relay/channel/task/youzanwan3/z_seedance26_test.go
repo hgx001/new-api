@@ -280,3 +280,41 @@ func TestZSeedance26MergesTopLevelVideoAudio(t *testing.T) {
 	assert.True(t, seen["reference_video"], "顶层 videos 不得被静默丢弃")
 	assert.True(t, seen["reference_audio"], "顶层 audios 不得被静默丢弃")
 }
+
+// size 传的是档位写法（"720P"）时必须放行。
+//
+// 2026-12-21 生产故障：ArcReel 对 seedance2.5-特惠 发 wan3 体
+// size="720P"，特惠常驻改派到 z-seedance-2.6 后被
+// validateZSeedance26ExplicitResolution 当成像素尺寸解析 → 400
+// 「分辨率 "720P" 不受支持：该模型只提供 720P / 1080P」自相矛盾。
+// resolveResolutionForModel 本来就认 size 档位写法，校验必须同口径。
+func TestZSeedance26SizeAcceptsTierNotation(t *testing.T) {
+	pass := []relaycommon.TaskSubmitReq{
+		{Model: zSeedance26Model, Size: "720P"},
+		{Model: zSeedance26Model, Size: "1080P"},
+		{Model: zSeedance26Model, Size: "1080x1920"},
+		{Model: zSeedance26Model, Size: "1920x1080"},
+		{Model: zSeedance26Model, Size: "720P", Metadata: map[string]interface{}{"size": "720P"}},
+	}
+	for _, req := range pass {
+		require.Nil(t, validateZSeedance26ExplicitResolution(req),
+			"size=%q 应放行（档位写法与像素尺寸同口径）", req.Size)
+	}
+
+	reject := []relaycommon.TaskSubmitReq{
+		{Model: zSeedance26Model, Size: "480P"},
+		{Model: zSeedance26Model, Size: "4K"},
+		{Model: zSeedance26Model, Size: "640x480"},
+		{Model: zSeedance26Model, Size: "720P", Metadata: map[string]interface{}{"size": "480P"}},
+	}
+	for _, req := range reject {
+		require.NotNil(t, validateZSeedance26ExplicitResolution(req),
+			"size=%q 应 400（上游没有对应档位，不能静默改档）", req.Size)
+	}
+
+	// 解析链路也要能推出档位：buildKivoRequestBody 走 resolveResolutionForModel。
+	got := resolveResolutionForModel(relaycommon.TaskSubmitReq{
+		Model: zSeedance26Model, Size: "1080P",
+	}, zSeedance26Model)
+	assert.Equal(t, "1080P", got, "size 档位写法也要能推出发下档位")
+}

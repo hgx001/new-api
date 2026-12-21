@@ -411,8 +411,17 @@ func validateZSeedance26ExplicitResolution(req relaycommon.TaskSubmitReq) *dto.T
 			return rejected(raw)
 		}
 	}
-	// size：给了像素尺寸时，只有推得出 720P / 1080P 才放行
-	//（480p 级尺寸上游没有对应档位，静默升 720P 是偷换档位）。
+	// size：可能是像素尺寸（1920x1080），也可能是档位写法（720P）。
+	//
+	// ⚠️ 档位写法必须认：ArcReel 对 seedance2.5-特惠 发的是 wan3 体
+	// size="720P"（见 lib/video_backends/openai.py 的 wan3_tier），
+	// 特惠常驻改派到 z-seedance-2.6 后就会走进本函数。
+	// resolveResolutionForModel 里 normalizeResolution(req.Size) 本来就认
+	// 档位写法 —— 这里不同口径就会出现「分辨率 "720P" 不受支持：该模型
+	// 只提供 720P / 1080P」这种自相矛盾的 400。
+	//
+	// 像素尺寸仍只放行能推出 720P / 1080P 的（480p 级尺寸上游没有对应档位，
+	// 静默升 720P 是偷换档位）。
 	sizes := make([]string, 0, 2)
 	if strings.TrimSpace(req.Size) != "" {
 		sizes = append(sizes, req.Size)
@@ -424,6 +433,10 @@ func validateZSeedance26ExplicitResolution(req relaycommon.TaskSubmitReq) *dto.T
 	}
 	for _, raw := range sizes {
 		resolution := happyWanResolutionFromSize(raw)
+		if resolution == "" {
+			// 不是像素尺寸 → 按档位写法解析（"720P" / "1080P" / "480P"）
+			resolution = normalizeResolution(raw)
+		}
 		if resolution != "720P" && resolution != "1080P" {
 			return rejected(raw)
 		}
