@@ -53,6 +53,10 @@ func TestZSeedance26Registered(t *testing.T) {
 	idempotent, err := upstreamModelFor(zSeedance26UpstreamModel)
 	require.NoError(t, err, "上游真名再映射一次不能报错")
 	assert.Equal(t, zSeedance26UpstreamModel, idempotent)
+
+	// 同理，请求体分支判断（isZSeedance26Model）也要认上游真名，否则会掉进
+	// wan3.0-video 默认请求体（seconds 字符串 + 大写分辨率），上游档位对不上。
+	assert.True(t, isZSeedance26Model(zSeedance26UpstreamModel), "上游真名也要走 z-seedance-2.6 分支")
 }
 
 func TestZSeedance26DefaultPrice(t *testing.T) {
@@ -222,6 +226,27 @@ func TestZSeedance26RequestBodyShape(t *testing.T) {
 	media, ok := parsed["media"].([]interface{})
 	require.True(t, ok, "素材走 media 数组")
 	require.Len(t, media, 3, "参考图/视频/音频都应并入 media")
+}
+
+// 渠道 model_mapping 把对外名映射成上游真名后，BuildRequestBody 会拿上游名
+// 进 buildRequestBodyWithOptions —— 请求体契约必须与对外名完全一致，
+// 不能掉进 wan3.0-video 的默认体（seconds 字符串 + 大写分辨率）。
+func TestZSeedance26RequestBodyShapeWithUpstreamName(t *testing.T) {
+	body, err := (&TaskAdaptor{}).buildRequestBody(relaycommon.TaskSubmitReq{
+		Model:      zSeedance26UpstreamModel,
+		Prompt:     "镜头缓慢推近",
+		Duration:   10,
+		Resolution: "1080P",
+		Ratio:      "9:16",
+	})
+	require.NoError(t, err)
+
+	var parsed map[string]interface{}
+	require.NoError(t, common.Unmarshal(body, &parsed))
+	assert.Equal(t, zSeedance26UpstreamModel, parsed["model"])
+	assert.Equal(t, float64(10), parsed["duration"], "上游名也要走 duration 契约")
+	assert.NotContains(t, parsed, "seconds")
+	assert.Equal(t, "1080p", parsed["resolution"], "上游名也要下发小写分辨率")
 }
 
 // 画幅：SD2.6 与 SD2.5 同六档、缺省 16:9；不能落到全站默认 adaptive
