@@ -70,6 +70,11 @@ func TestApplyTaskSubmitFallbackKeepsSeedance20FastAsOrigin(t *testing.T) {
 	assert.Equal(t, "seedance-2.0-fast-m1", info.OriginModelName, "执行模型切到 m1")
 	assert.Equal(t, "seedance-2.0fast", info.RouteOriginModel,
 		"直连单也要把客户请求的模型记成原点（否则任务/日志变 m1）")
+	// context key 也必须写：第二轮 RelayTaskSubmit 会用它无条件覆盖结构体，
+	// 只写结构体的话响应/任务里的模型会变成 m1（2026-12-22 生产实测）。
+	assert.Equal(t, "seedance-2.0fast",
+		common.GetContextKeyString(c, constant.ContextKeyRouteOriginModel),
+		"计费原点必须同步到 context key")
 	assert.Equal(t, "seedance-2.0-fast-m1", retryParam.ModelName)
 
 	seconds, hasSeconds := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSecondsOverride)

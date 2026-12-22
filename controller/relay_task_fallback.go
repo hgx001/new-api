@@ -167,8 +167,14 @@ func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryP
 	// 直连单的 RouteOriginModel 是空的：兜底后必须把客户请求的模型记成原点，
 	// 否则任务/日志/计费都会变目标模型名（客户会看到「我买 A，账单写 B」）。
 	// 已经由条件路由写过原点（改派进来的单）就不覆盖 —— 那个原点是计费真相。
+	//
+	// ⚠️ 必须同时写 context key：第二轮的 RelayTaskSubmit 会用
+	// `info.RouteOriginModel = ContextKeyRouteOriginModel` **无条件覆盖**结构体上的值。
+	// 只改结构体的话兜底成功后任务/响应里的模型会变成目标模型
+	//（2026-12-22 实测：POST /v1/videos 回了 seedance-2.0-fast-m1）。
 	if strings.TrimSpace(info.RouteOriginModel) == "" {
 		info.RouteOriginModel = info.OriginModelName
+		common.SetContextKey(c, constant.ContextKeyRouteOriginModel, info.RouteOriginModel)
 	}
 
 	storage, err := common.GetBodyStorage(c)
@@ -217,6 +223,7 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 	origAction := info.Action
 	origMeta := info.ChannelMeta
 	origRouteOrigin := info.RouteOriginModel
+	origRouteOriginKey := common.GetContextKeyString(c, constant.ContextKeyRouteOriginModel)
 	origOriginalModel := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
 	oldOverride, hadOverride := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSecondsOverride)
 	oldSize, hadSize := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSizeRatio)
@@ -248,6 +255,7 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 		info.Action = origAction
 		info.ChannelMeta = origMeta
 		info.RouteOriginModel = origRouteOrigin
+		common.SetContextKey(c, constant.ContextKeyRouteOriginModel, origRouteOriginKey)
 		c.Set(string(constant.ContextKeyOriginalModel), origOriginalModel)
 		if hadOverride {
 			common.SetContextKey(c, constant.ContextKeyRouteBillingSecondsOverride, oldOverride)

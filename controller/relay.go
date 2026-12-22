@@ -18,14 +18,12 @@ import (
 	perfmetrics "github.com/QuantumNous/new-api/pkg/perf_metrics"
 	"github.com/QuantumNous/new-api/relay"
 	"github.com/QuantumNous/new-api/relay/channel/task/manwu"
-	"github.com/QuantumNous/new-api/relay/channel/task/megabyai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
-	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 	"github.com/QuantumNous/new-api/types"
 
 	"github.com/bytedance/gopkg/util/gopool"
@@ -647,12 +645,16 @@ func RelayTask(c *gin.Context) {
 				model.TaskLogStageSubmit, model.TaskLogLevelInfo,
 				"task submitted", buildTaskSubmitSnapshot(c, relayInfo, result.Quota))
 			if fallbackApplied {
+				// 兜底来源/目标按**本次实际发生的**那一次填（两套兜底见
+				// shouldFallbackTaskError 的注释：特惠→z-2.6→m3 与
+				// seedance-2.0fast→m1）。写死成某一套会让另一套的日志说假话。
 				model.AddTaskLog(task.TaskID, result.UpstreamTaskID,
 					model.TaskLogStageSubmit, model.TaskLogLevelInfo,
-					"task submit fallback: z-seedance-2.6 -> seedance-2.6-m3",
+					fmt.Sprintf("task submit fallback: %s -> %s",
+						relayInfo.RouteOriginModel, relayInfo.OriginModelName),
 					map[string]any{
-						"fallback_from": seedanceroute_setting.PromoResidentZSeedance26Model,
-						"fallback_to":   megabyai.Seedance26M3Model,
+						"fallback_from": relayInfo.RouteOriginModel,
+						"fallback_to":   relayInfo.OriginModelName,
 						"route_origin":  relayInfo.RouteOriginModel,
 					})
 			}
