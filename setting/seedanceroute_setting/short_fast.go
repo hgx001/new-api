@@ -23,10 +23,11 @@ package seedanceroute_setting
 
 // DefaultShortFastTargetModel 是规则六第四分支的目标模型（豆包 Seedance 2.0 Fast）。
 //
-// 它是 manwu 渠道的**公开模型名**（ch20），客户可以直接调用（¥0.1/秒）；
+// 它是 manwu 渠道的**公开模型名**（ch20），客户可以直接调用。
 // 规则六改派过去后计费仍按**源模型**口径算（seedance2.5-特惠 ¥0.20/秒），
 // 差价是毛利，不改变对客价格。
-const DefaultShortFastTargetModel = "seedance-2-0-fast"
+// 2026-12-22 改名（seedance-2-0-fast → seedance-2.0fast，旧名已停用）。
+const DefaultShortFastTargetModel = "seedance-2.0fast"
 
 // ShortFastMaxSeconds 是「720P / 未指定分辨率」走 Fast 的时长上界（秒，**含**）。
 //
@@ -40,7 +41,7 @@ const ShortFastMaxSeconds = 14
 
 // ShortFastMinSeconds 是 Fast 链路的时长下界（秒，**含**）。
 //
-// 豆包 2.0 Fast 上游口径是 4–30 秒，但促销族对外下界是 5 秒
+// 豆包 2.0 Fast 对客口径 4–15 秒（2026-12-22），但促销族对外下界是 5 秒
 // （youzanwan3 的 promoMinDuration），两边取更严的 5。
 const ShortFastMinSeconds = 5
 

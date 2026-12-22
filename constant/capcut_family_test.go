@@ -38,7 +38,7 @@ func TestIsCapcutFamilyTrimsSpace(t *testing.T) {
 func TestIsCapcutFamilyRejectsOthers(t *testing.T) {
 	// 豆包官网档位不是 CapCut —— 两者同名族但不互为别名。
 	for _, name := range []string{
-		"seedance-2-0-fast",
+		"seedance-2.0fast",
 		"seedance-2.5",
 		"seedance-2-5",
 		"cp-seedance-3.0",

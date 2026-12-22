@@ -31,14 +31,15 @@ const (
 	//
 	// 与规则六第四分支共用同一个目标：两者都是 manwu ch20 的 kindDoubaoVideo，
 	// 只是触发源模型不同（促销族 vs seedance-2-5）。
-	DefaultDoubaoFastTargetModel = "seedance-2-0-fast"
+	// 2026-12-22 改名（seedance-2-0-fast → seedance-2.0fast），旧名已停用。
+	DefaultDoubaoFastTargetModel = "seedance-2.0fast"
 
 	// DefaultDoubaoFastTriggerSeconds 是规则十的时长上界（秒，**含**）。
 	//
 	// 老板口径：15 秒以下包含 15 秒 → Fast，>15 秒留在 seedance-2-5。
 	DefaultDoubaoFastTriggerSeconds = 15
 
-	// DoubaoFastMinSeconds 是目标链路 seedance-2-0-fast 的**硬下界**（秒，含）。
+	// DoubaoFastMinSeconds 是目标链路 seedance-2.0fast 的**硬下界**（秒，含）。
 	//
 	// 来源是 relay/channel/task/manwu 的 doubao20FastMinDuration = 4：
 	// 小于 4 秒的请求改写过去会被上游拒单，所以留在源链路（豆包 2.5 支持

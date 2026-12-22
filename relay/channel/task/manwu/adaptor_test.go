@@ -682,7 +682,7 @@ func TestModelListAndChannelName(t *testing.T) {
 		"Seedream 4.5",
 		"Seedream 5.0 Flash",
 		// CapCut（剪映国际版）五个公开模型（2026-11-13 接入，同日扩到 5 档）。
-		// ⚠️ 与豆包 `seedance-2-0-fast` 形近但不同物，两者不互为别名。
+		// ⚠️ 与豆包 `seedance-2.0fast` 形近但不同物，两者不互为别名。
 		"cp-seedance-2.0",
 		"cp-seedance-2.0fast",
 		"cp-seedance-2.0mini",
@@ -708,13 +708,13 @@ func TestModelListAndChannelName(t *testing.T) {
 		// 字节序：`sd-seedance-2.0*` 在前，`sd-seedance-2.5` 在后。
 		"sd-seedance-2.5",
 		"seedance-2-0",
-		"seedance-2-0-fast",
 		"seedance-2-5",
 		// 2026-11-22 上架（2026-11-23 改为按条 ¥4.0、4–30s、固定 720p）。
 		// ⚠️ 字节序：`seedance-2-5` 是 `seedance-2-5-flash` 的前缀，短名在前；
 		//   另一个近名是 CapCut 的 `cp-seedance-2.5flash`（不同官网、不同价，不互为别名）。
 		"seedance-2-5-flash",
 		"seedance-2.0",
+		"seedance-2.0fast",
 		"seedance-2.5",
 		// TikTok Symphony（2026-11-15 接入）：公开名不用 cp- 前缀
 		//（那是 CapCut/剪映国际版的身份），字节序在 seedance-* 之后、wan-* 之前。
@@ -729,7 +729,7 @@ func TestModelListAndChannelName(t *testing.T) {
 	assert.Equal(t, ChannelName, a.GetChannelName())
 }
 
-// 2026-10-12 豆包官网两个公开名去掉 `db-` 前缀：db-seedance-2-0 → seedance-2-0-fast、
+// 2026-10-12 豆包官网两个公开名去掉 `db-` 前缀：db-seedance-2-0 → seedance-2.0fast、
 // db-seedance-2-5 → seedance-2-5。旧名必须彻底下线（400），否则客户端改了一半名字
 // 会静默走到旧计费口径。
 func TestDoubaoOldPublicNamesAreRejected(t *testing.T) {
@@ -1266,7 +1266,7 @@ func TestDoubaoIgnoresAudioFields(t *testing.T) {
 func TestDoubaoRatioNotInventedWhenUnspecified(t *testing.T) {
 	// 豆包「未指定不编造」：公共段 resolveRatio 会把空值填成 16:9（dola 口径），
 	// 豆包必须覆盖回空 —— Worker 端保持官网当前状态（出厂「自动」档）。
-	c, info, a := postVideoCtx(t, `{"model":"seedance-2-0-fast","prompt":"x"}`)
+	c, info, a := postVideoCtx(t, `{"model":"seedance-2.0fast","prompt":"x"}`)
 	require.Nil(t, a.ValidateRequestAndSetAction(c, info))
 
 	req, err := getNormalizedRequest(c)
@@ -1281,20 +1281,24 @@ func TestDoubaoRatioNotInventedWhenUnspecified(t *testing.T) {
 
 	// 缺省时长回落 5（与 Worker 侧 DOUBAO_DEFAULT_DURATION 一致）。
 	assert.Equal(t, 5, req.Duration)
+	// 2026-12-22 新口径：只卖 480p/720p，未指定时**显式下发 480p**
+	// （留空会让官网自选高档，我们却只按 480p 收钱）。
+	assert.Equal(t, "480p", req.Resolution, "未指定分辨率时固定 480p")
+	assert.Equal(t, "480p", vp["resolution"])
 }
 
-func TestDoubao20FastAccepts30sAndRejectsOutOfRange(t *testing.T) {
-	// 2026-11-09 用户口径：2.0 Fast 放开到 4–30 秒，30s 必须受理且原样透传；
-	// 3/31 越界仍在入口 400（不编造、不吸附）。
+func TestDoubao20FastAccepts15sAndRejectsOutOfRange(t *testing.T) {
+	// 2026-11-09 用户口径：2.0 Fast 当时放开到 4–30 秒；2026-12-22 商品口径
+	// 收窄到 **4–15 秒**（15 秒必须受理且原样透传，16 秒起在入口 400，不截断）。
 	for _, field := range []string{"seconds", "duration"} {
-		c, info, a := postVideoCtx(t, fmt.Sprintf(`{"model":"seedance-2-0-fast","prompt":"x","%s":30}`, field))
+		c, info, a := postVideoCtx(t, fmt.Sprintf(`{"model":"seedance-2.0fast","prompt":"x","%s":15}`, field))
 		require.Nil(t, a.ValidateRequestAndSetAction(c, info), field)
 		req, err := getNormalizedRequest(c)
 		require.NoError(t, err)
-		assert.Equal(t, 30, req.Duration, "%s=30 必须原样透传", field)
+		assert.Equal(t, 15, req.Duration, "%s=15 必须原样透传", field)
 	}
-	for _, value := range []int{3, 31} {
-		c, info, a := postVideoCtx(t, fmt.Sprintf(`{"model":"seedance-2-0-fast","prompt":"x","seconds":%d}`, value))
+	for _, value := range []int{3, 16, 30} {
+		c, info, a := postVideoCtx(t, fmt.Sprintf(`{"model":"seedance-2.0fast","prompt":"x","seconds":%d}`, value))
 		taskErr := a.ValidateRequestAndSetAction(c, info)
 		require.NotNil(t, taskErr, "seconds=%d 应被拒", value)
 		assert.Equal(t, "invalid_duration", taskErr.Code, "seconds=%d", value)
@@ -1304,8 +1308,8 @@ func TestDoubao20FastAccepts30sAndRejectsOutOfRange(t *testing.T) {
 // dola（seedance-2.0）时长口径为 5–15 秒区间（2026-10-24 曾锁定 10 秒，
 // 2026-10-26 按用户要求恢复为区间透传）：区间内任意整数秒原样透传、不吸附，
 // 区间外一律 400；未指定 → 缺省 15。价格不变（按次计费，与时长无关）。
-// ⚠️ 豆包 2.0 Fast 已改为 4–30 秒，与 dola **不再同口径**，见
-// TestDoubao20FastDurationPassesThroughArbitraryValues。
+// ⚠️ 豆包 2.0 Fast 是 4–15 秒，与 dola **不再同口径**，见
+// TestDoubao20FastAccepts15sAndRejectsOutOfRange。
 func TestDolaDurationPassesThroughArbitraryValues(t *testing.T) {
 	// 区间内任意整数秒原样透传（含非档位值 7）。
 	for _, value := range []int{5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15} {
@@ -1342,8 +1346,9 @@ func TestDolaDurationPassesThroughArbitraryValues(t *testing.T) {
 }
 
 func TestDoubao20FastDurationPassesThroughArbitraryValues(t *testing.T) {
-	// 4–30 区间内任意整数秒原样透传（含非档位值 7/13/23）。
-	for value := 4; value <= 30; value++ {
+	// 对外 4–15 区间内任意整数秒原样透传（含非档位值 7/13）。
+	// 2026-12-22 由 4–30 收窄：官网仍能吃 16–30，但本商品不再卖。
+	for value := 4; value <= 15; value++ {
 		for _, field := range []string{"seconds", "duration"} {
 			c, info, a := postVideoCtx(t,
 				fmt.Sprintf(`{"model":%q,"prompt":"hi","%s":%d}`, ModelDoubao20Fast, field, value))
@@ -1357,8 +1362,8 @@ func TestDoubao20FastDurationPassesThroughArbitraryValues(t *testing.T) {
 		}
 	}
 
-	// 区间外一律 400（3 与 31 越界，入口就挡，不回落默认）。
-	for _, value := range []int{3, 31} {
+	// 区间外一律 400（3 与 16/31 越界，入口就挡，不回落默认、不截到 15）。
+	for _, value := range []int{3, 16, 31} {
 		c, info, a := postVideoCtx(t,
 			fmt.Sprintf(`{"model":%q,"prompt":"hi","seconds":%d}`, ModelDoubao20Fast, value))
 		taskErr := a.ValidateRequestAndSetAction(c, info)
@@ -1393,24 +1398,34 @@ func TestDoubao25DurationUsesFlashRange4To30(t *testing.T) {
 	}
 }
 
-// 2026-10-12 计价口径分家：seedance-2-0-fast 改按秒（¥0.10/秒），
-// seedance-2-5 按次（¥3.50/次）。EstimateBilling 必须如实给出 seconds 倍率——
-// 漏掉它会**静默按 1 秒收费**（relay_task.go 用返回的 OtherRatios 乘 ModelPrice）。
+// 2026-10-12 计价口径分家；2026-12-22 改价并分档：
+//   - seedance-2.0fast 按秒 + 分辨率分档：480p ¥0.11 / 720p ¥0.18 元每秒
+//     （ModelPrice 只存 480p 基准，720p 由 size 倍率乘回）；
+//   - seedance-2-5 按次（¥3.50/次）。
+//
+// EstimateBilling 必须如实给出 seconds + size：漏 seconds 会**静默按 1 秒收费**，
+// 漏 size 会让 720p 按 480p 的价卖（每单少收 0.07 元/秒）。
 func TestDoubaoBillingModeIsPerSecondForFastAndPerCallFor25(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		body     string
 		wantSecs float64
+		wantSize float64
 	}{
-		{"5 秒", `{"model":"seedance-2-0-fast","prompt":"x","duration":5}`, 5},
-		{"9 秒非档位值", `{"model":"seedance-2-0-fast","prompt":"x","duration":9}`, 9},
-		{"缺省 5 秒", `{"model":"seedance-2-0-fast","prompt":"x"}`, 5},
-		{"30 秒上限", `{"model":"seedance-2-0-fast","prompt":"x","duration":30}`, 30},
-		{"23 秒非档位值", `{"model":"seedance-2-0-fast","prompt":"x","duration":23}`, 23},
+		{"5 秒 480p 默认", `{"model":"seedance-2.0fast","prompt":"x","duration":5}`, 5, 1},
+		{"9 秒非档位值", `{"model":"seedance-2.0fast","prompt":"x","duration":9}`, 9, 1},
+		{"缺省 5 秒", `{"model":"seedance-2.0fast","prompt":"x"}`, 5, 1},
+		{"15 秒上限", `{"model":"seedance-2.0fast","prompt":"x","duration":15}`, 15, 1},
+		{"11 秒非档位值", `{"model":"seedance-2.0fast","prompt":"x","duration":11}`, 11, 1},
+		{"5 秒 720p", `{"model":"seedance-2.0fast","prompt":"x","duration":5,"resolution":"720p"}`, 5, 0.18 / 0.11},
+		{"5 秒 720P 大写", `{"model":"seedance-2.0fast","prompt":"x","duration":5,"resolution":"720P"}`, 5, 0.18 / 0.11},
 	} {
 		c, info, a := postVideoCtx(t, tc.body)
 		require.Nil(t, a.ValidateRequestAndSetAction(c, info), tc.name)
-		assert.Equal(t, map[string]float64{"seconds": tc.wantSecs}, a.EstimateBilling(c, info), tc.name)
+		billing := a.EstimateBilling(c, info)
+		require.NotNil(t, billing, tc.name)
+		assert.InDelta(t, tc.wantSecs, billing["seconds"], 1e-9, tc.name)
+		assert.InDelta(t, tc.wantSize, billing["size"], 1e-9, tc.name)
 	}
 
 	// 按次模型不得注入任何倍率（否则 relay_task.go 会把按次价再乘一遍）。

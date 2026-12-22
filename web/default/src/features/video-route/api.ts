@@ -153,6 +153,18 @@ export type VideoRoutePolicy = {
   /** 请求级覆盖字段名（默认 route_target，写在 metadata 或顶层）。 */
   tiktok_fast_reroute_request_field?: string
   /**
+   * seedance-2.0fast 的「豆包优先」开关（2026-12-22）。
+   *
+   * true（默认）：豆包官网 Fast 优先，提交失败（确定未受理）兜底一次 m1；
+   * false：直走 m1，豆包一个请求都不发（成本/稳定性应急开关）。
+   * 两条链路同价同档（480p ¥0.11 / 720p ¥0.18 元每秒），对客账单不变。
+   */
+  seedance_20_fast_doubao_enabled?: boolean
+  /** 对客公开名（seedance-2.0fast，2026-12-22 由 seedance-2-0-fast 改名）。 */
+  seedance_20_fast_model?: string
+  /** 兜底执行模型（seedance-2.0-fast-m1，MegaAI 渠道）。 */
+  seedance_20_fast_m1_model?: string
+  /**
    * 规则一对主源模型的时长下界（秒，0 = 不设下界）。
    *
    * 2026-11-23 起促销族母本改为「> 15 秒才改派豆包」，
@@ -644,6 +656,21 @@ export async function setPromoShortOwnModel(
 ): Promise<VideoRoutePolicy> {
   const res = await api.post('/api/video-route/policy/promo-short-own', {
     model,
+  })
+  return res.data.data
+}
+
+/**
+ * 设置「seedance-2.0fast 是否优先走豆包官网」（2026-12-22）。
+ *
+ * 关掉 = 直走 seedance-2.0-fast-m1（豆包一个请求都不发）；计费与任务展示
+ * 仍按 seedance-2.0fast（两条链路同价同档：480p ¥0.11 / 720p ¥0.18 元每秒）。
+ */
+export async function setSeedance20FastDoubaoEnabled(
+  enabled: boolean
+): Promise<VideoRoutePolicy> {
+  const res = await api.post('/api/video-route/policy/seedance-20-fast-doubao', {
+    enabled,
   })
   return res.data.data
 }

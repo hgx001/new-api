@@ -146,7 +146,7 @@ func TestUnifiedContractModelSet(t *testing.T) {
 	require.True(t, megabyaiUnifiedContractModels[Seedance25TeHuiModel])
 	require.False(t, megabyaiUnifiedContractModels["sd-2.5"])
 	// 相近的 seedance 名字不能被误判进来（站内有很多 seedance-* 模型）。
-	for _, other := range []string{"seedance-2-5", "seedance-2.5", "seedance2.5特惠版", "seedance-2-0-fast"} {
+	for _, other := range []string{"seedance-2-5", "seedance-2.5", "seedance2.5特惠版", "seedance-2.0fast"} {
 		require.False(t, megabyaiUnifiedContractModels[other], other)
 	}
 	// 只有 wan-3.0-megabyai-retired 按分辨率档计价。

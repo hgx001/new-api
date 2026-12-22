@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// 规则十：seedance-2-5 的 ≤15 秒请求 → seedance-2-0-fast（2026-11-18）。
+// 规则十：seedance-2-5 的 ≤15 秒请求 → seedance-2.0fast（2026-11-18）。
 //
 // 与规则六（促销族短时长）分开守：
 //  1. 15 秒（含边界）改派，计费仍按 seedance-2-5 一口价（屏蔽目标倍率）；
@@ -20,7 +20,7 @@ import (
 //  6. 开关关闭时不改派；
 //  7. 阈值可配（配 10 时 11 秒不改派）。
 
-const testDoubaoFastShortModel = "seedance-2-0-fast"
+const testDoubaoFastShortModel = "seedance-2.0fast"
 
 // enableDoubaoFastShort 只打开规则十，其它规则保持关闭。
 //
@@ -73,7 +73,7 @@ func TestDoubaoFastShortSkipsAboveFifteenSeconds(t *testing.T) {
 	require.False(t, rec.suppressTaskRatios)
 }
 
-// 4 秒是目标链路（seedance-2-0-fast）的硬下界，必须改派。
+// 4 秒是目标链路（seedance-2.0fast）的硬下界，必须改派。
 func TestDoubaoFastShortRoutesAtMinSeconds(t *testing.T) {
 	enableDoubaoFastShort(t, nil)
 

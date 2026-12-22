@@ -270,7 +270,7 @@ func TestNonElevenlabsManwuStillRejectsElevenImages(t *testing.T) {
 // 豆包 Seedance 2.0 **标准版**（2026-11-22 上架，按秒 ¥0.25）。
 //
 // 与 dola 的 `seedance-2.0`（点号）、CapCut 的 `cp-seedance-2.0` 是三个不同商品，
-// 与豆包自己的 `seedance-2-0-fast` 只差价格与上游真名后缀 —— 这四条断言逐一钉住，
+// 与豆包自己的 `seedance-2.0fast` 只差价格与上游真名后缀 —— 这四条断言逐一钉住，
 // 防「顺手加别名」把三档串成一个。
 func TestDoubaoSeedance20Standard(t *testing.T) {
 	spec, ok := SpecFor(ModelDoubao20)
@@ -330,10 +330,12 @@ func TestDoubaoSeedance20StandardDurationAndResolution(t *testing.T) {
 		_, err := checkDoubaoDuration("duration", seconds, ModelDoubao20)
 		assert.Error(t, err, "seconds=%d 越界必须拒绝（只支持 4–15）", seconds)
 	}
-	// Fast 不受影响（仍 4–30）
-	got, err := checkDoubaoDuration("duration", 30, ModelDoubao20Fast)
+	// Fast 同样是 4–15（2026-12-22 商品口径由 4–30 收窄）。
+	got, err := checkDoubaoDuration("duration", 15, ModelDoubao20Fast)
 	require.NoError(t, err)
-	assert.Equal(t, 30, got)
+	assert.Equal(t, 15, got)
+	_, err = checkDoubaoDuration("duration", 30, ModelDoubao20Fast)
+	assert.Error(t, err, "Fast 只卖 4–15 秒，30 秒必须拒")
 
 	// 分辨率：未指定 → 720p；显式 720p 通过；其它档显式 400
 	for _, body := range []string{

@@ -40,7 +40,19 @@ import (
 const taskFallbackRouteOriginTehui = "seedance2.5-特惠"
 
 // taskSubmitFallbackTarget 返回执行模型失败后允许兜底的目标模型。
+//
+// 两套兜底，互不干扰：
+//
+//  1. seedance-2.0fast（豆包官网 Fast，2026-12-22 新增）：**直连与改派进来的单都适用**。
+//     这个商品从第一天起就是「豆包优先、失败落 m1」的两链路设计，两条链路规格
+//     与价格完全一致（4–15 秒、480p/720p、¥0.11/¥0.18 每秒），所以兜底不改账单。
+//     与下面那条的区别：这里**不要求** routeOrigin（直连也要兜底）。
+//  2. 特惠 → z-seedance-2.6 → m3（2026-12-20）：只对条件路由改派过来的单生效，
+//     直连 z-seedance-2.6 不兜底（m3 是另一套单价）。
 func taskSubmitFallbackTarget(execModel, routeOrigin string) (string, bool) {
+	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance20FastDoubaoModel {
+		return seedanceroute_setting.Seedance20FastM1FallbackModel, true
+	}
 	if strings.TrimSpace(execModel) != seedanceroute_setting.PromoResidentZSeedance26Model {
 		return "", false
 	}
@@ -121,6 +133,11 @@ func normalizeFallbackResolution(raw string) string {
 		return ""
 	case "480", "720", "1080":
 		return value + "p"
+	case "auto":
+		// 豆包链路允许 auto（画幅自适应），m1（MegaAI 统一参数契约）没有这个档；
+		// 原样下发会被上游拒。空串 = 该解析器走自己的默认（缺省画幅），不影响计费
+		// （比例不参与计价）。
+		return ""
 	default:
 		return value
 	}
@@ -140,11 +157,18 @@ func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryP
 	if info.PriceData.OtherRatios == nil {
 		return false
 	}
-	// 没有失败前源模型口径的秒数就不能兜底：否则第二轮会按 m3 自己的计价口径扣费。
+	// 没有失败前源模型口径的秒数/倍率就不能兜底：否则第二轮会按目标模型自己的
+	// 计价口径扣费（两边价表一旦漂移就是静默错价）。
 	sourceSeconds := info.PriceData.OtherRatios["seconds"]
 	sourceSize := info.PriceData.OtherRatios["size"]
 	if sourceSeconds <= 0 || sourceSize <= 0 {
 		return false
+	}
+	// 直连单的 RouteOriginModel 是空的：兜底后必须把客户请求的模型记成原点，
+	// 否则任务/日志/计费都会变目标模型名（客户会看到「我买 A，账单写 B」）。
+	// 已经由条件路由写过原点（改派进来的单）就不覆盖 —— 那个原点是计费真相。
+	if strings.TrimSpace(info.RouteOriginModel) == "" {
+		info.RouteOriginModel = info.OriginModelName
 	}
 
 	storage, err := common.GetBodyStorage(c)
@@ -183,7 +207,8 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 	if info == nil || originalErr == nil {
 		return nil, false
 	}
-	if _, ok := shouldFallbackTaskError(originalErr, info.OriginModelName, info.RouteOriginModel); !ok {
+	fallbackModel, ok := shouldFallbackTaskError(originalErr, info.OriginModelName, info.RouteOriginModel)
+	if !ok {
 		return nil, false
 	}
 
@@ -191,6 +216,7 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 	origUpstream := info.UpstreamModelName
 	origAction := info.Action
 	origMeta := info.ChannelMeta
+	origRouteOrigin := info.RouteOriginModel
 	origOriginalModel := common.GetContextKeyString(c, constant.ContextKeyOriginalModel)
 	oldOverride, hadOverride := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSecondsOverride)
 	oldSize, hadSize := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSizeRatio)
@@ -204,7 +230,6 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 	if err != nil {
 		return nil, false
 	}
-	fallbackModel := megabyai.Seedance26M3Model
 	fallbackRetry := &service.RetryParam{
 		Ctx:         c,
 		TokenGroup:  info.TokenGroup,
@@ -222,6 +247,7 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 		info.UpstreamModelName = origUpstream
 		info.Action = origAction
 		info.ChannelMeta = origMeta
+		info.RouteOriginModel = origRouteOrigin
 		c.Set(string(constant.ContextKeyOriginalModel), origOriginalModel)
 		if hadOverride {
 			common.SetContextKey(c, constant.ContextKeyRouteBillingSecondsOverride, oldOverride)
@@ -243,8 +269,8 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 	channel, channelErr := getChannel(c, info, fallbackRetry)
 	if channelErr != nil || channel == nil {
 		logger.LogWarn(c, fmt.Sprintf(
-			"[SYS] 任务提交兜底：z-seedance-2.6 失败后改发 seedance-2.6-m3，但目标无可用渠道，保留原错误（%d）",
-			originalErr.StatusCode))
+			"[SYS] 任务提交兜底：%s 失败后改发 %s，但目标无可用渠道，保留原错误（%d）",
+			origModel, fallbackModel, originalErr.StatusCode))
 		restoreFailure()
 		return nil, false
 	}
@@ -254,8 +280,8 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 	result, fallbackErr := relay.RelayTaskSubmit(c, info)
 	if fallbackErr == nil && result != nil {
 		logger.LogInfo(c, fmt.Sprintf(
-			"[SYS] 任务提交兜底：z-seedance-2.6 提交失败（%d），改发 seedance-2.6-m3 成功",
-			originalErr.StatusCode))
+			"[SYS] 任务提交兜底：%s 提交失败（%d），改发 %s 成功",
+			origModel, originalErr.StatusCode, fallbackModel))
 		return result, true
 	}
 	if fallbackErr != nil && !fallbackErr.LocalError {
@@ -269,8 +295,8 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 		status = fallbackErr.StatusCode
 	}
 	logger.LogWarn(c, fmt.Sprintf(
-		"[SYS] 任务提交兜底：z-seedance-2.6 提交失败（%d）后改发 seedance-2.6-m3 仍失败（%d），保留原错误",
-		originalErr.StatusCode, status))
+		"[SYS] 任务提交兜底：%s 提交失败（%d）后改发 %s 仍失败（%d），保留原错误",
+		origModel, originalErr.StatusCode, fallbackModel, status))
 	restoreFailure()
 	return nil, false
 }

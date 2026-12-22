@@ -116,6 +116,7 @@ import { PromoShortOwnCard } from '@/features/video-route/components/promo-short
 import { Seedance25KivoCard } from '@/features/video-route/components/seedance25-kivo-card'
 import { ShortCapcutCard } from '@/features/video-route/components/short-capcut-card'
 import { ShortLinkCard } from '@/features/video-route/components/short-link-card'
+import { Seedance20FastDoubaoCard } from '@/features/video-route/components/seedance20fast-doubao-card'
 import { ShortYouzanCard } from '@/features/video-route/components/short-youzan-card'
 import { T3T5Seedance25Card } from '@/features/video-route/components/t3t5-seedance25-card'
 import { TiktokFastRerouteCard } from '@/features/video-route/components/tiktok-fast-reroute-card'
@@ -3673,6 +3674,15 @@ export function ChannelMutateDrawer({
                               承载规则六目标模型时渲染 —— 与豆包卡同理，别的
                               渠道抽屉里显示会让人以为按了会停掉整条渠道。 */}
                           <ShortLinkCard channelModels={currentModels ?? ''} />
+
+                          {/* seedance-2.0fast 的「豆包优先」开关（2026-12-22）：
+                              一个商品两条链路（豆包官网 / MegaAI m1，同价同档
+                              480p ¥0.11、720p ¥0.18 元每秒）。打开 = 豆包优先、
+                              提交失败兜底一次 m1；关闭 = 直走 m1。两个渠道的抽屉
+                              都渲染（开关只决定谁先跑，不改变账单）。 */}
+                          <Seedance20FastDoubaoCard
+                            channelModels={currentModels ?? ''}
+                          />
 
                           {/* 规则六（短时长分流）的有赞标准版兜底开关：
                               心笔接不住（余额耗尽 / AutoBan / 契约不兼容）时，

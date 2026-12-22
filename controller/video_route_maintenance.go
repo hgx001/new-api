@@ -536,6 +536,11 @@ func doubaoRouteAdminState() gin.H {
 	state["ratio_target_model"] = policy.RatioTargetModel
 	state["trigger_ratio"] = policy.TriggerRatio
 	state["frames_target_model"] = policy.FramesTargetModel
+	// seedance-2.0fast 的「豆包优先 / 关掉直走 m1」开关（2026-12-22）。
+	// 前端要显示「现在优先用豆包还是已经切到 m1」以及两条链路的模型名。
+	state["seedance_20_fast_doubao_enabled"] = seedanceroute_setting.IsSeedance20FastDoubaoPreferred()
+	state["seedance_20_fast_model"] = seedanceroute_setting.Seedance20FastDoubaoModel
+	state["seedance_20_fast_m1_model"] = seedanceroute_setting.Seedance20FastM1FallbackModel
 	// 规则六（短时长分流）的全局链路开关：与豆包链路开关同款展示口径，
 	// 运营要能读出「开/关」「改派到谁」「阈值几秒」。
 	state["short_link_enabled"] = seedanceroute_setting.IsShortLinkEnabled()

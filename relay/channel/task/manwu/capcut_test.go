@@ -75,7 +75,7 @@ func TestCapcutOfficialToPublicMappingIsBidirectional(t *testing.T) {
 	assert.Equal(t, "some_unknown_model", capcutPublicNameFor("some_unknown_model"))
 }
 
-// 与豆包 `seedance-2-0-fast` 同名族但**不互为别名**：豆包公开名不能路由到 CapCut。
+// 与豆包 `seedance-2.0fast` 同名族但**不互为别名**：豆包公开名不能路由到 CapCut。
 func TestCapcutPublicNamesDoNotCollideWithDoubao(t *testing.T) {
 	doubao, ok := SpecFor(ModelDoubao20Fast)
 	require.True(t, ok)

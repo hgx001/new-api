@@ -32,7 +32,7 @@ func TestClassifyModelTag_媒体标签契约表(t *testing.T) {
 		{"wan2.7-图生", "video"},
 		{"seedance-2.0", "video"},
 		{"seedance-2-5", "video"},
-		{"seedance-2-0-fast", "video"},
+		{"seedance-2.0fast", "video"},
 		{"cp-seedance-2.0", "video"},
 		{"cp-seedance-2.5flash", "video"},
 		{"el-seedance-2.5", "video"},

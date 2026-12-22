@@ -13,7 +13,7 @@ import (
 //
 // 背景：特惠母本的常驻上游换成 SJ-wan3-prime（仅 15–30 秒、仅 720P）。
 // 为了让对外仍是 5–30 秒，≤14 秒的 720P 与非 720P 档位必须改派
-// seedance-2-0-fast（豆包官网，4–30 秒、480P/720P/1080P）。
+// seedance-2.0fast（豆包官网，4–30 秒、480P/720P/1080P）。
 //
 // 本文件守四件事：
 //  1. 10 秒 720P → 改派 Fast，计费按源模型（10 秒 × 1.0）；
@@ -21,7 +21,7 @@ import (
 //  3. 1080P 的 20 秒 → 改派 Fast（SJ 只支持 720P），size 倍率按源模型 1.5；
 //  4. 带参考视频 → 不改派（豆包官网只收参考图，传过去会被静默忽略）。
 
-const testShortFastModel = "seedance-2-0-fast"
+const testShortFastModel = "seedance-2.0fast"
 
 // enableShortFast 配置规则六：只开豆包 Fast 分支，阈值 14 秒。
 func enableShortFast(t *testing.T) {
@@ -71,17 +71,24 @@ func TestShortFastSkipsAtFifteenSeconds(t *testing.T) {
 }
 
 // 1080P 的 20 秒 → 改派 Fast（SJ 只支持 720P），倍率按源模型 1.5。
-func TestShortFastRoutesNon720PAnyDuration(t *testing.T) {
+// 2026-12-22 起 seedance-2.0fast 只卖 480p/720p、4–15 秒：1080P / 20 秒都超出
+// 目标能力，路由层必须**放弃改派**（留在源链路），不能改写到会本地 400 的链路。
+func TestShortFastSkipsNon720PAndLongSeconds(t *testing.T) {
 	enableShortFast(t)
 
-	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","seconds":20,"resolution":"1080P","prompt":"a cat"}`)
-	body := decodeBody(t, rec.body)
+	for _, body := range []string{
+		`{"model":"seedance2.5-特惠","seconds":20,"resolution":"1080P","prompt":"a cat"}`,
+		`{"model":"seedance2.5-特惠","seconds":8,"resolution":"1080P","prompt":"a cat"}`,
+	} {
+		rec := runRouteFull(t, body)
+		decoded := decodeBody(t, rec.body)
+		require.NotEqual(t, testShortFastModel, decoded["model"],
+			"1080P 超出目标能力，不能改派 Fast：%s", body)
+	}
 
-	require.Equal(t, testShortFastModel, body["model"], "1080P 任意时长都应改派 Fast")
-	require.True(t, rec.hasBillingSec)
-	require.Equal(t, float64(20), rec.billingSeconds)
-	require.True(t, rec.hasBillingSize)
-	require.Equal(t, 1.5, rec.billingSizeRatio, "1080P 按源模型倍率 1.5 计费")
+	// 480P / 10 秒仍在目标能力内 → 照常改派。
+	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","seconds":10,"resolution":"480P","prompt":"a cat"}`)
+	require.Equal(t, testShortFastModel, decodeBody(t, rec.body)["model"], "480P 10 秒应改派 Fast")
 }
 
 // 带参考视频 → 不改派（豆包官网只收参考图）。

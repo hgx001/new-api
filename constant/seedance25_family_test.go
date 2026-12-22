@@ -83,7 +83,7 @@ func TestSeedance25_族成员判定(t *testing.T) {
 	for _, other := range []string{
 		"seedance-2-5",
 		"seedance-2.5",
-		"seedance-2-0-fast",
+		"seedance-2.0fast",
 		"seedance2.5特惠版", // 历史旧名（按次旧模型，不属本族）
 		"wan3.0-video-prime",
 		"wan3.0-720p-按次",

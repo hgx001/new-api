@@ -198,20 +198,42 @@ const (
 // 差异只在 platformId + outputMode + 参数白名单，故用一张路由表而不是多个 adaptor。
 //
 // 模型名口径：
+//
 //   - seedance-2.0：dola 官网 Seedance 2.0（远端视频，时长固定 10 秒，按次计费）
+//
 //   - seedance-2.5：dola 官网 Seedance 2.5（远端视频，固定 30 秒 / 720p，按次计费）
+//
 //   - seedance-2-5：豆包官网 Seedance 2.5 公开短名（⚠️ 2026-12-17 起 2.5 本体彻底停用，
 //     请求全部改投 2.5 Flash：时长 4–30 秒、固定 720p，转发 ArcReel 前翻译成
 //     doubao-seedance-2-5-flash-260628；公开名保留兼容入口、按次计费（价格取 ModelPrice：
 //     2026-12-17 生产 DB 现查 ¥6.42/次，代码默认表的旧 ¥3.5/次已被 DB 覆盖））。
 //     与 dola 的 seedance-2.5 同名不同站，**互不通用**
-//   - seedance-2-0-fast：豆包官网 Seedance 2.0 Fast（远端视频，4-30 秒逐秒可选，
-//     **按秒计费 ¥0.1/秒**），上游真名 doubao-seedance-2-0-fast-260128
+//
+//   - seedance-2.0fast：豆包官网 Seedance 2.0 Fast（远端视频，4–15 秒逐秒可选，
+//     **按秒 + 分辨率分档：480p ¥0.11/秒、720p ¥0.18/秒**），上游真名
+//     doubao-seedance-2-0-fast-260128。
+//
+//     ⚠️ 2026-12-22 用户口径改名（原名 `seedance-2-0-fast` 立即停用）：
+//
+//   - 对外只卖 **4–15 秒**（官网本身支持 4–30；多出来的 16–30 秒**本地 400**，
+//     不再静默发给官网按老价结算）；
+//
+//   - 分辨率只卖 **480p / 720p**（1080p 本地 400）；未指定时显式下发 480p，
+//     不能留空让官网自己选高档；
+//
+//   - 参考素材只收图片（≤ 9 张）：豆包这条链路本来就不收参考视频/音频，
+//     客户传了直接 400，不静默丢掉；
+//
+//   - 提交失败（确定未受理的 4xx）由 controller 兜底**再试一次**
+//     `seedance-2.0-fast-m1`（MegaAI 渠道；同价同档，客户账单不变）。
+//
 //   - Nano Banana Pro：ArcReel 抽象图片平台（PUBLIC_REMOTE_IMAGE_PLATFORM）。服务端
 //     MANWU_REMOTE_IMAGE_PROVIDER 决定实际走 gemini(nano_banana_2) 还是
 //     jimeng(dreamina_image_5_0_lite)，客户端不感知，也不该猜
+//
 //   - gemini-web-video：Gemini 官网 Veo（远端视频，按次计费）。**故意不叫 veo-***：
 //     官方 Gemini 渠道已占 veo-3.1-generate-preview 等模型名，重名会被路由到错渠道
+//
 //   - jimeng-video-reverse：即梦「视频反解」技能，单视频入参、提示词文本出参
 const (
 	ModelDola     = "seedance-2.0"
@@ -219,7 +241,13 @@ const (
 	ModelDoubao25 = "seedance-2-5"
 	// ⚠️ 2026-12-17 用户口径：请求豆包 2.5 的模型全部切换为 2.5 Flash（2.5 本体彻底停用），
 	// modelSpecs 的 ModelDoubao25 已指向 doubaoUpstreamModel25Flash（下游实际执行 2.5 Flash）。
-	ModelDoubao20Fast = "seedance-2-0-fast"
+	ModelDoubao20Fast = "seedance-2.0fast"
+	// ⚠️ 2026-12-22 改名：原公开名 `seedance-2-0-fast` **立即停用**（已从 spec 表、
+	// 价表、广场白名单与生产库删除）。改名同时改了商品口径（4–15 秒、480p/720p、
+	// 480p ¥0.11 / 720p ¥0.18 元每秒），不是同一批规格换了个名字：
+	//   · 旧名能跑 4–30 秒、1080p；新名不行（超范围本地 400）；
+	//   · 旧价不分档；新价 720p 有溢价。
+	// 所以**不能**把旧名当兼容别名放行 —— 那等于用新价卖旧规格、且 1080p 照收。
 	// ModelDoubao20 是豆包官网 Seedance **2.0 标准版**（2026-11-22 上架，¥0.25/秒）。
 	//
 	// ⚠️ 三个"2.0"不是一回事，别互相别名：
@@ -657,14 +685,18 @@ var allowedRatios = map[string]bool{
 // 豆包官网参数白名单（与 Worker 侧 cron_video_brach
 // src/platforms/doubao/params.ts 同口径，2026-11-09 用户口径更新）：
 //   - 时长：2.5 **任意正整数秒原样透传、不设上限**（new-api 传多少秒就下发
-//     多少秒，禁止吸附/回落改写）；2.0 Fast 与 2.5 Flash 为 4–30 秒任意整数秒；
-//     2.0 标准版为 4–15 秒；
+//     多少秒，禁止吸附/回落改写）；2.5 Flash 与 2.0 标准版为 4–15 秒；
+//     2.0 Fast 官网 4–30 秒，但**对外只卖 4–15 秒**（见 doubao20FastMaxDuration）；
 //   - 比例七档，含官网出厂默认档 `auto`（「自动 · 10s」）；
 //   - 比例「未指定不编造」：豆包未指定时保持官网当前状态（App 侧
 //     resolveDoubaoRatioLabel 空 → null 纪律），不强补 16:9。
 const (
+	// doubao20FastMinDuration = 4、doubao20FastMaxDuration = 15：
+	// **对外商品口径**（2026-12-22 用户口径「支持4-15秒」）。
+	// 官网 Fast 本身仍支持 4–30 秒，但那 16–30 段已不再对外售卖：超范围在
+	// 本层 400，绝不静默截到 15 秒交给官网（客户按 30 秒下单、拿到 15 秒片子）。
 	doubao20FastMinDuration = 4
-	doubao20FastMaxDuration = 30
+	doubao20FastMaxDuration = 15
 	// doubao20MinDuration / MaxDuration：Seedance 2.0 **标准版** 只到 15 秒
 	// （用户 2026-11-22 口径「这个 2.0 模型只支持 4-15 秒」）。
 	// ⚠️ 与 Fast 的 4–30 是两档，不要合并常量。
@@ -677,11 +709,10 @@ const (
 	doubao25FlashMaxDuration = 30
 )
 
-// validateDoubao20FastDuration 校验豆包 2.0 Fast 的 4–30 秒区间：
+// validateDoubao20FastDuration 校验豆包 2.0 Fast 的**对外**时长区间（4–15 秒）：
 // 区间内任意整数秒**原样透传**，区间外报错。
-// ⚠️ 与 dola 的 `validateSeedance20Duration`（5–15）刻意分开：
-// 两者曾共用一张表，但 2026-11-09 起豆包 2.0 Fast 已放宽到 4–30，
-// dola 仍保持 5–15，不能再合并。
+// ⚠️ 与 dola 的 `validateSeedance20Duration`（5–15）刻意分开；
+// 与官网的 4–30 也刻意分开（2026-12-22 起只卖 4–15，见常量注释）。
 func validateDoubao20FastDuration(field string, value int, model string) (int, error) {
 	if value < doubao20FastMinDuration || value > doubao20FastMaxDuration {
 		return 0, fmt.Errorf("%s must be between 4 and 30 for %s, got %d", field, model, value)
@@ -1068,9 +1099,11 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		// 漏这一段 = 2.5 档的 11~30 张被全局 10 张误拒（2026-11-26 事故）。
 		referenceImageLimit = elevenlabsReferenceImageLimit(req.Model)
 	}
-	if spec.Kind == kindDoubaoVideo && req.Model == ModelDoubao20Mini {
-		// 2.0 Mini 上游参考图上限 9 张（官网 Video 档同口径）；
+	if spec.Kind == kindDoubaoVideo && (req.Model == ModelDoubao20Mini || req.Model == ModelDoubao20Fast) {
+		// 2.0 Mini / 2.0 Fast 上游参考图上限 9 张（官网 Video 档同口径）；
 		// 默认 10 张会让第 10 张在 Worker/官网侧被静默丢弃。
+		// Fast 还有一层理由：兜底目标 seedance-2.0-fast-m1 只收 9 张，放宽到这里
+		// 等于让「豆包失败、改发 m1」的单在兜底轮必输。
 		referenceImageLimit = tiktokMaxReferenceImages
 	}
 	if spec.Kind == kindTikTokVideo {
@@ -1137,6 +1170,26 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		}
 		// 分辨率归一成链路档位字面量（480p/720p）；空串 = 未指定，不下发键。
 		norm.Resolution = normalizeDoubaoResolution(req.Resolution)
+		if norm.Model == ModelDoubao20Fast {
+			// 2026-12-22 商品口径：只卖 480p / 720p（1080p 本地 400）。
+			//   · 未指定 → **显式下发 480p**：留空会让官网自己选高档，
+			//     我们却只按 480p 的价收（少收，而且客户不知道实际档位）；
+			//   · 显式 1080p → 400，不静默降档（客户会为一个没生效的档位付费）。
+			switch strings.ToUpper(strings.TrimSpace(req.Resolution)) {
+			case "", "480", "480P":
+				norm.Resolution = "480p"
+			case "720", "720P":
+				norm.Resolution = "720p"
+			default:
+				return service.TaskErrorWrapperLocal(
+					fmt.Errorf("resolution must be 480p/720p for %s (fixed spec), got %q", norm.Model, req.Resolution),
+					"invalid_resolution", http.StatusBadRequest,
+				)
+			}
+			if err := rejectDoubaoFastAvReferences(req); err != nil {
+				return service.TaskErrorWrapperLocal(err, "invalid_input_reference", http.StatusBadRequest)
+			}
+		}
 		if norm.Model == ModelDoubao20 || norm.Model == ModelDoubao25Flash || norm.Model == ModelDoubao25 {
 			// Seedance 2.0 标准版 / 2.5 Flash（含 2026-12-17 起改投 2.5 Flash 的 seedance-2-5）
 			// **固定 720p**（用户 2026-11-22 口径）：该两档没有分辨率档位可切，官网出片就是 720p。
@@ -1627,7 +1680,14 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, _ *relaycommon.RelayInfo) 
 	// ⚠️ 2.5 Flash **不在这里**：2026-11-23 起改为按条一口价 ¥4.0，
 	// 给 seconds 会变成 ¥4.0 × N（30 秒的片子收 ¥120）。
 	if req.Kind == kindDoubaoVideo && (req.Model == ModelDoubao20Fast || req.Model == ModelDoubao20 || req.Model == ModelDoubao20Mini) && req.Duration > 0 {
-		return map[string]float64{"seconds": float64(req.Duration)}
+		ratios := map[string]float64{"seconds": float64(req.Duration)}
+		if req.Model == ModelDoubao20Fast {
+			// 2026-12-22：对外 480p ¥0.11 / 720p ¥0.18 元每秒（分档）。
+			// ModelPrice 只写 480p 基准秒价，720p 溢价由这里乘回；
+			// 改价必须两处成对改（与 megabyai 的 m1 档倍率同值）。
+			ratios["size"] = doubaoFast720PRatio(req.Resolution)
+		}
+		return ratios
 	}
 	// 按秒的视频族：TikTok Symphony 的 sd-seedance-2.0 两档、higgsfield 的
 	// sd-seedance-2.5。
@@ -3156,10 +3216,59 @@ func normalizePicsartRatio(raw string) string {
 	return normalized
 }
 
+// doubaoFastBaseYuanPerSecond / doubaoFast720pYuanPerSecond 是 seedance-2.0fast
+// 的对外秒价（2026-12-22 用户口径）。
+//
+// ModelPrice 只能写 480p 基准单价（元/秒），720p 由 doubaoFast720PRatio 乘回去。
+// ⚠️ 与 megabyai 的 seedance-2.0-fast-m1 同价同档：兜底后客户账单不变，
+// 两处价表必须长期一致（megaSide 改价时这里也要改）。
+const (
+	doubaoFastBaseYuanPerSecond = 0.11
+	doubaoFast720pYuanPerSecond = 0.18
+)
+
+// doubaoFast720PRatio 返回 seedance-2.0fast 的分辨率倍率（480p = 1）。
+// 未归一/空分辨率也回 1.0：归一阶段已把空值显式落成 480p，
+// 真到这里还是空只能是上下文缺失，按最低档收比凭空溢价安全。
+func doubaoFast720PRatio(resolution string) float64 {
+	if strings.ToLower(strings.TrimSpace(resolution)) != "720p" {
+		return 1
+	}
+	return doubaoFast720pYuanPerSecond / doubaoFastBaseYuanPerSecond
+}
+
+// rejectDoubaoFastAvReferences 拒掉参考视频/音频。
+//
+// 豆包这条链路只收图片：旧实现把顶层 videos/audios **静默丢掉**（客户以为
+// 传了参考素材，实际是纯文生；还要为不存在的素材付费）—— 同「丢图事故」同型。
+// 新商品口径直接 400：要么只传图，要么换支持视频的模型。
+//
+// 同时覆盖四种写法：顶层 video/videos、顶层 audio/audios、media 数组、
+// metadata.media / metadata.input.media（与 CapCut 素材审计同一批解析器）。
+func rejectDoubaoFastAvReferences(req clientRequest) error {
+	hasAV := hasValue(req.Video) || hasValue(req.Videos) || hasValue(req.Audio) || hasValue(req.Audios)
+	mediaEntries, _ := parseCapcutMediaEntries(req.Media)
+	for _, entry := range mediaEntries {
+		if entry.Type == capcutMediaTypeVideo || entry.Type == capcutMediaTypeAudio {
+			hasAV = true
+		}
+	}
+	for _, entry := range parseCapcutMetadataMediaEntries(req.Metadata) {
+		if entry.Type == capcutMediaTypeVideo || entry.Type == capcutMediaTypeAudio {
+			hasAV = true
+		}
+	}
+	if hasAV {
+		return fmt.Errorf("%s accepts reference images only (no reference video/audio)", ModelDoubao20Fast)
+	}
+	return nil
+}
+
 // normalizeDoubaoResolution 把分辨率归一成豆包链路的档位字面量（480p/720p/1080p）。
 //
 // 返回空串 = 未指定（不下发键，保持官网当前档位）或不在支持集合（调用方 400）。
 // 支持 480P/720P/1080P 三档（2026-11-09 确认）。
+// ⚠️ 单一模型可以更窄：seedance-2.0fast 只卖 480p/720p（见 kindDoubaoVideo 分支）。
 func normalizeDoubaoResolution(raw string) string {
 	switch strings.ToUpper(strings.TrimSpace(raw)) {
 	case "", "AUTO":
@@ -3274,8 +3383,7 @@ func checkDoubaoDuration(field string, value int, model string) (int, error) {
 		return value, nil
 	}
 	if model == ModelDoubao20Fast {
-		// 2.0 Fast 4–30 秒任意整数（官网 tiers 5/10/15/30 只是快捷点；
-		// 非档位值由 Worker 的 durationHack 提交前改写请求体真跑）。
+		// 2.0 Fast 对外 4–15 秒任意整数（官网 tiers 5/10/15 只是快捷点）。
 		return validateDoubao20FastDuration(field, value, model)
 	}
 	if value < 1 {

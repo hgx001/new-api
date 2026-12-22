@@ -281,19 +281,26 @@ func TestDefaultModelPriceSeedance20PerUse(t *testing.T) {
 	require.InDelta(t, 1.0/USD2RMB, price, 1e-12, "seedance-2.0 must be ¥1/call in USD (2026-10-05 由 ¥1.5 下调)")
 }
 
-// 2026-10-12 豆包官网计价分家：
-//   - seedance-2-0-fast（豆包 2.0 Fast）改按**秒**计价 ¥0.10/秒，由 EstimateBilling
-//     返回 seconds 倍率相乘（与 wan3.0 家族同范式），时长 5–15 秒逐秒可选；
+// 2026-10-12 豆包官网计价分家（2026-12-22 更新）：
+//   - seedance-2.0fast（豆包 2.0 Fast）按**秒 + 分辨率分档**计价：
+//     480p ¥0.11/秒（ModelPrice 基准）、720p ¥0.18/秒（manwu adaptor 的
+//     doubaoFast720PRatio = 0.18/0.11）；由 EstimateBilling 返回 seconds + size
+//     倍率相乘，时长 4–15 秒逐秒可选；
 //   - seedance-2-5（豆包 2.5）按**次**计价 ¥3.50/次（2026-11-01 由 ¥3.00 上调到
 //     ¥5.00，2026-11-04 再下调到 ¥3.50）；
 //   - 旧公开名 db-seedance-2-0 / db-seedance-2-5 彻底下线，不得再有价格。
+//   - 2026-12-22 改名前的老名 seedance-2-0-fast 也彻底下线（新口径不是旧商品）。
 func TestDefaultModelPriceDoubaoSeedance(t *testing.T) {
 	InitRatioSettings()
 
-	fast, ok := GetModelPrice("seedance-2-0-fast", false)
-	require.True(t, ok, "seedance-2-0-fast must have an explicit per-second price")
-	require.InDelta(t, 0.1/USD2RMB, fast, 1e-12, "seedance-2-0-fast must be ¥0.10/sec in USD")
-	require.InDelta(t, 0.0136986, fast, 1e-7, "seedance-2-0-fast must be ¥0.10/sec in USD")
+	fast, ok := GetModelPrice("seedance-2.0fast", false)
+	require.True(t, ok, "seedance-2.0fast must have an explicit per-second price")
+	require.InDelta(t, 0.11/USD2RMB, fast, 1e-12, "seedance-2.0fast must be ¥0.11/sec (480p base) in USD")
+	require.InDelta(t, 0.01506849, fast, 1e-7, "seedance-2.0fast must be ¥0.11/sec (480p base) in USD")
+
+	// 旧名必须没有价格（不然又会被广场当成在售商品）。
+	_, retiredOK := GetModelPrice("seedance-2-0-fast", false)
+	require.False(t, retiredOK, "retired seedance-2-0-fast must not keep a price")
 
 	perCall, ok := GetModelPrice("seedance-2-5", false)
 	require.True(t, ok, "seedance-2-5 must have an explicit per-use price")

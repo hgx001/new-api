@@ -1976,8 +1976,41 @@ func hasUnsupportedMediaEntries(value interface{}) bool {
 //     - 顶层 size 不能透传：漫屋把 size 当**比例**读
 //     （firstNonEmpty(Size, Ratio, AspectRatio)），"1080P" 不在
 //     allowedDoubaoRatios 里 → 400。所以 size 里表达的分辨率要**抬到顶层 resolution**；
-//     - metadata.resolution / metadata.size 同理：必须抬到顶层；
+//
+// isDoubaoFastTarget 判断目标是 2026-12-22 改名后的 seedance-2.0fast。
+// 该商品口径比其它豆包档位窄（4–15 秒、480p/720p、参考图 ≤9）。
+func isDoubaoFastTarget(targetModel string) bool {
+	return trimSpace(targetModel) == seedanceroute_setting.Seedance20FastDoubaoModel
+}
+
+const (
+	doubaoFastMinSeconds            = 4
+	doubaoFastMaxSecondsCap         = 15
+	doubaoFastMaxReferenceImagesCap = 9
+)
+
+// - metadata.resolution / metadata.size 同理：必须抬到顶层；
 func rewriteBodyForDoubaoWithDuration(c *gin.Context, body map[string]interface{}, policy seedanceroute_setting.Policy, targetModel string, seconds int) (map[string]interface{}, bool) {
+	// 目标能力闸门（2026-12-22）：seedance-2.0fast 只卖 4–15 秒、480p/720p
+	// （1080p 本地 400）、参考图 ≤9 张。超出能力时**放弃改派**（请求留在源
+	// 链路继续跑），而不是改写到一条会在 adaptor 层 400 的链路上。
+	//
+	// 为什么闸门放在这里而不是每条规则各写一遍：所有豆包改派（规则一/六/七/十）
+	// 最终都走本函数，写一处就不会漏；将来再收窄目标能力也只改这里。
+	if isDoubaoFastTarget(targetModel) {
+		if seconds < doubaoFastMinSeconds || seconds > doubaoFastMaxSecondsCap {
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由放弃改派 %s：%d 秒超出目标 4–15 秒口径",
+				seedanceroute_setting.Seedance20FastDoubaoModel, seconds))
+			return nil, false
+		}
+		if tier := doubaoResolutionTier(body); tier != "" && tier != "480P" && tier != "720P" {
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由放弃改派 %s：分辨率 %s 不在目标的 480p/720p 口径内",
+				seedanceroute_setting.Seedance20FastDoubaoModel, tier))
+			return nil, false
+		}
+	}
 	out := make(map[string]interface{}, len(body)+2)
 	for key, value := range body {
 		// model 要换成目标模型；metadata 整块丢掉（源链路的素材/比例格式目标链路不认，
@@ -2006,6 +2039,14 @@ func rewriteBodyForDoubaoWithDuration(c *gin.Context, body map[string]interface{
 		return nil, false
 	}
 	if len(images) > 0 {
+		// 目标能力闸门（2026-12-22）：seedance-2.0fast 参考图上限 9 张
+		// （豆包官网 Video 档与兜底 m1 同口径）。超过时留在源链路。
+		if isDoubaoFastTarget(targetModel) && len(images) > doubaoFastMaxReferenceImagesCap {
+			logger.LogInfo(c, fmt.Sprintf(
+				"条件路由放弃改派 %s：参考图 %d 张超出目标 %d 张上限",
+				seedanceroute_setting.Seedance20FastDoubaoModel, len(images), doubaoFastMaxReferenceImagesCap))
+			return nil, false
+		}
 		out["input_reference"] = images
 	}
 

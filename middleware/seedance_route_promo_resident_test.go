@@ -10,7 +10,7 @@ package middleware
 //  3. 1080P / 21:9 / 目标无渠道 / 目标不收尾帧 / 低于目标时长下限 → 不改派
 //     （静默降档、静默改画幅、路由层制造的 400 都比「留在原链路」糟）；
 //  4. >15 秒 → seedance-2-5（规则一 + seconds_trigger_seconds=15）；
-//  5. ≤15 秒 → seedance-2-0-fast；开关打开且 9:16 → 自营档（默认 fast，
+//  5. ≤15 秒 → seedance-2.0fast；开关打开且 9:16 → 自营档（默认 fast，
 //     可配置切到标准档 sd-seedance-2.0，2026-12-05）；
 //  6. 自营档的边界（非 9:16 / 参考图 >4 张 / 带参考音视频 / 越界时长）→ 回落豆包 Fast。
 
@@ -286,7 +286,7 @@ func TestPromoShortOwnSkipsZeroImages(t *testing.T) {
 
 	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16"}`)
 
-	assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"],
+	assert.Equal(t, "seedance-2.0fast", decodeBody(t, rec.body)["model"],
 		"0 图不能走自营 fast 档（该档只接参考图转视频），应落到接受文生视频的豆包 Fast")
 	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
 }
@@ -334,7 +334,7 @@ func TestPromoShortOwnOffFallsToDoubaoFast(t *testing.T) {
 
 	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16"}`)
 
-	assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"])
+	assert.Equal(t, "seedance-2.0fast", decodeBody(t, rec.body)["model"])
 	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
 }
 
@@ -344,7 +344,7 @@ func TestPromoShortOwnNon916FallsToDoubaoFast(t *testing.T) {
 
 	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"16:9"}`)
 
-	assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"],
+	assert.Equal(t, "seedance-2.0fast", decodeBody(t, rec.body)["model"],
 		"16:9 改派到固定 9:16 的自营档 = 静默改画幅")
 }
 
@@ -362,7 +362,7 @@ func TestPromoRuleSixLiftsWan3MediaToInputReference(t *testing.T) {
 	rec := runRouteFull(t, body)
 
 	decoded := decodeBody(t, rec.body)
-	assert.Equal(t, "seedance-2-0-fast", decoded["model"], "16:9 + 15 秒应走豆包 Fast")
+	assert.Equal(t, "seedance-2.0fast", decoded["model"], "16:9 + 15 秒应走豆包 Fast")
 
 	refs, ok := decoded["input_reference"].([]interface{})
 	require.True(t, ok, "参考图必须抬到顶层 input_reference，否则 manwu 丢弃")
@@ -384,7 +384,7 @@ func TestPromoRuleSixSkipsDataURIReferenceImage(t *testing.T) {
 	rec := runRouteFull(t, body)
 
 	decoded := decodeBody(t, rec.body)
-	assert.NotEqual(t, "seedance-2-0-fast", decoded["model"],
+	assert.NotEqual(t, "seedance-2.0fast", decoded["model"],
 		"data URI 参考图不能改派豆包 Fast（会被上游 400/丢图）")
 	assert.NotNil(t, decoded["metadata"], "素材仍保留在 Wan3 形状里交给能处理它的链路")
 }
@@ -439,8 +439,9 @@ func TestPromoShortOwnLiftsMetadataInputMediaToTopLevel(t *testing.T) {
 	}
 }
 
-// TestPromoShortOwnTooManyImagesFallsToDoubaoFast 参考图 >9 张时自营档接不住。
-func TestPromoShortOwnTooManyImagesFallsToDoubaoFast(t *testing.T) {
+// TestPromoShortOwnTooManyImagesStaysOnSource 参考图 >9 张时自营档接不住，
+// 豆包 Fast（2026-12-22 起同样只收 9 张）也接不住 → 请求必须留在源链路。
+func TestPromoShortOwnTooManyImagesStaysOnSource(t *testing.T) {
 	applyPromoPolicy(t, true, nil)
 
 	images := make([]string, 0, 10)
@@ -450,8 +451,11 @@ func TestPromoShortOwnTooManyImagesFallsToDoubaoFast(t *testing.T) {
 	body := fmt.Sprintf(`{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"9:16","images":[%s]}`, strings.Join(images, ","))
 	rec := runRouteFull(t, body)
 
-	assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"],
-		"10 张参考图超过自营档上限 9 张，必须回落豆包 Fast")
+	assert.NotEqual(t, "seedance-2.0fast", decodeBody(t, rec.body)["model"],
+		"10 张参考图超出豆包 Fast 的 9 张上限，不能改派过去")
+	// 自营档与豆包 Fast 都接不住时，请求由源链路（有赞常驻档）自己跑完。
+	assert.Contains(t, []string{"seedance2.5-特惠", "wan3.0-video-px"},
+		decodeBody(t, rec.body)["model"], "超过 9 张参考图的请求留在源链路")
 }
 
 // TestPromoLongSecondsGoesDoubao25 >15 秒 → seedance-2-5（规则一 + 下界 15）。
@@ -472,7 +476,7 @@ func TestPromoExactly15SecondsGoesShort(t *testing.T) {
 
 	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"15","ratio":"16:9"}`)
 
-	assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"],
+	assert.Equal(t, "seedance-2.0fast", decodeBody(t, rec.body)["model"],
 		"15 秒必须走短档：老板口径是「大于 15 秒」才路由到 seedance-2-5")
 }
 
@@ -517,22 +521,40 @@ func TestPromoShortFullOffFallsToDoubaoFast(t *testing.T) {
 
 	rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","ratio":"16:9"}`)
 
-	assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"])
+	assert.Equal(t, "seedance-2.0fast", decodeBody(t, rec.body)["model"])
 }
 
-// TestPromoShortFullSkipsNonFixedResolution 标准版固定 720p：显式 480P/1080P
-// 改派过去会被 adaptor 本地 400，必须留给支持三档的豆包 Fast。
+// TestPromoShortFullSkipsNonFixedResolution 标准版固定 720p：显式 480P/720P
+// 改派过去会被 adaptor 本地 400，必须留给豆包 Fast；1080P 在 2026-12-22 起
+// 连豆包 Fast 也不再支持，只能留在源链路。
 func TestPromoShortFullSkipsNonFixedResolution(t *testing.T) {
-	for _, resolution := range []string{"480P", "1080P"} {
-		t.Run(resolution, func(t *testing.T) {
-			applyPromoPolicyWithTiers(t, false, true, nil)
+	// 720P 正是标准版的固定规格 → 归满血档；480P 归豆包 Fast。
+	t.Run("720P", func(t *testing.T) {
+		applyPromoPolicyWithTiers(t, false, true, nil)
 
-			rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","resolution":"`+resolution+`"}`)
+		rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","resolution":"720P"}`)
+		assert.Equal(t, seedanceroute_setting.DefaultPromoShortFullModel, decodeBody(t, rec.body)["model"],
+			"720P 命中满血档（标准版固定 720p）")
+	})
+	t.Run("480P", func(t *testing.T) {
+		applyPromoPolicyWithTiers(t, false, true, nil)
 
-			assert.Equal(t, "seedance-2-0-fast", decodeBody(t, rec.body)["model"],
-				resolution+" 不能改派固定 720p 的标准版（会本地 400）")
-		})
-	}
+		rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","resolution":"480P"}`)
+		model := decodeBody(t, rec.body)["model"]
+		assert.NotEqual(t, seedanceroute_setting.DefaultPromoShortFullModel, model,
+			"480P 不能改派固定 720p 的标准版（会本地 400）")
+		assert.Equal(t, "seedance-2.0fast", model,
+			"480P 应回落豆包 Fast（480p 在它能力内）")
+	})
+	t.Run("1080P", func(t *testing.T) {
+		applyPromoPolicyWithTiers(t, false, true, nil)
+
+		rec := runRouteFull(t, `{"model":"seedance2.5-特惠","prompt":"a cat","seconds":"10","resolution":"1080P"}`)
+		model := decodeBody(t, rec.body)["model"]
+		assert.NotEqual(t, seedanceroute_setting.DefaultPromoShortFullModel, model)
+		assert.Equal(t, "seedance2.5-特惠", model,
+			"1080P 1080 也不在豆包 Fast 的口径内（2026-12-22 只卖 480p/720p），应留在源链路")
+	})
 }
 
 // TestPromoShortFullSkipsDataURIReferenceImage 与豆包 Fast 同口径：

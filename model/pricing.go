@@ -800,9 +800,12 @@ func isAllowedPricingModel(name string) bool {
 	if constant.IsHiggsfieldFamily(name) {
 		return true
 	}
-	// 漫屋 ArcReel 豆包官网视频（公开短名，转发前由 manwu adaptor 翻译成官网真名；
-	// 2026-10-12 去掉 db- 前缀：db-seedance-2-0 → seedance-2-0-fast、db-seedance-2-5 → seedance-2-5）
-	if name == "seedance-2-5" || name == "seedance-2-0-fast" {
+	// 漫屋 ArcReel 豆包官网视频（公开名，转发前由 manwu adaptor 翻译成官网真名）：
+	//   seedance-2.0fast（2026-12-22 由 seedance-2-0-fast 改名；4–15 秒、480p/720p）；
+	//   seedance-2-5（2026-10-12 由 db-seedance-2-5 改名）。
+	// ⚠️ 旧名 seedance-2-0-fast **不再放行**：改名同时换了商品口径与价目，
+	// 放行旧名等于用新价卖旧规格（见 manwu adaptor ModelDoubao20Fast 注释）。
+	if name == "seedance-2-5" || name == "seedance-2.0fast" {
 		return true
 	}
 	// 豆包 Seedance 2.0 **标准版**（2026-11-22 上架，按秒 ¥0.25）。

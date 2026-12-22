@@ -29,7 +29,7 @@ func TestIsAllowedPricingModelSeedance25HuoDong(t *testing.T) {
 // 如果有人把白名单写成 `strings.HasPrefix(name, "seedance2.5")`，
 // 就会连带放行 seedance2.5特惠版（历史按次旧名）等不该上架的名字。
 //
-// ⚠️ 注意：seedance-2-5 / seedance-2.5 / seedance-2-0-fast 是**别的在售商品**
+// ⚠️ 注意：seedance-2-5 / seedance-2.5 / seedance-2.0fast 是**别的在售商品**
 // （豆包官网 / dola 链路），它们本来就在广场里，不在这里做断言 ——
 // 这里只断言「不该上架的名字」，防止前缀匹配把它们误当成活动版的别名。
 func TestIsAllowedPricingModelSeedance25HuoDongNoPrefixLeak(t *testing.T) {

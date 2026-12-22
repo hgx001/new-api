@@ -722,6 +722,20 @@ type Policy struct {
 	// （不满足就留在 fast，绝不静默降级或丢素材）。
 	TiktokFastRerouteTarget string `json:"tiktok_fast_reroute_target,omitempty"`
 
+	// Seedance20FastDoubaoEnabled 是「seedance-2.0fast 优先走豆包官网，关掉后直走 m1」
+	// 的开关（2026-12-22 用户口径）。
+	//
+	// 打开（**默认**）：seedance-2.0fast → 豆包官网 Fast（manwu ch20）；提交失败
+	// （确定未受理的上游 4xx）由 controller 兑底**再试一次**
+	// seedance-2.0-fast-m1（MegaAI ch33），客户账单不变（同价同档）。
+	// 关闭：中间件把执行模型直接改成 seedance-2.0-fast-m1，豆包一个请求都不发。
+	//
+	// 对客计费/展示一律按 seedance-2.0fast 口径（480p ¥0.11、720p ¥0.18 元每秒）。
+	//
+	// ⚠️ 必须是三态指针：bool 的零值 false 会让「升级当天没配过」被当成
+	// 「豆包被关掉」，全站 seedance-2.0fast 静默改走 m1。nil = 默认开。
+	Seedance20FastDoubaoEnabled *bool `json:"seedance_20_fast_doubao_enabled,omitempty"`
+
 	// UpdatedAt 最近一次修改的 Unix 时间戳，0 表示从未改过。
 	UpdatedAt int64 `json:"updated_at"`
 }

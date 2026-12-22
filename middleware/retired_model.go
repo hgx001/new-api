@@ -30,6 +30,10 @@ import (
 var retiredModelReplacements = map[string]string{
 	"seedance2.5-活动": "seedance2.5-特惠",
 	"wan3.0-720p-特惠": "seedance2.5-特惠",
+	// 2026-12-22：豆包 2.0 Fast 改名 + 换口径（4–15 秒、480p/720p）。
+	// 旧名不是同一件商品（可跑 4–30 秒 / 旧价不分档），所以不静默放行，
+	// 给一句能直接改名的提示。
+	"seedance-2-0-fast": "seedance-2.0fast",
 }
 
 // RetiredModelMessage 返回该模型的下线提示文案。

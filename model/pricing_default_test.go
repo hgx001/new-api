@@ -22,7 +22,7 @@ func TestClassifyModelVendor_在售模型契约表(t *testing.T) {
 		// 字节跳动（即梦 / 豆包 / Seedance / Seedream）
 		{"seedance-2.0", "字节跳动"},
 		{"seedance-2-5", "字节跳动"},
-		{"seedance-2-0-fast", "字节跳动"},
+		{"seedance-2.0fast", "字节跳动"},
 		{"cp-seedance-2.0", "字节跳动"},
 		{"cp-seedance-2.0fast", "字节跳动"},
 		{"cp-seedance-2.0mini", "字节跳动"},

@@ -80,7 +80,7 @@ func TestIsTaskPerCallModel_Doubao25Flash(t *testing.T) {
 		"首尾空格仍应命中")
 
 	// 两个近名仍按秒：25 Flash 的名单不得把 2.0 系列带成按次。
-	for _, other := range []string{"seedance-2-0", "seedance-2-0-fast"} {
+	for _, other := range []string{"seedance-2-0", "seedance-2.0fast"} {
 		require.False(t, IsTaskPerCallModel(other),
 			"%s 仍是按秒档，不得被 2.5 Flash 的名单带偏", other)
 	}

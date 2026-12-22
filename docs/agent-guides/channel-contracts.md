@@ -149,6 +149,40 @@
 - 按次模型只能带 size 倍率，**不能带 seconds**；按秒模型（m5 / m1）**必须同时给 seconds 与 size** —— 只给 size 会按 1 秒收钱（少收 3/4）。
 - **m1 两档的参考视频秒数要计费，m5 两档不计费**（2026-12-22 实查上游价目）：m1 上游口径原文是「带参考视频：按单价计费，计费时长 = 生成时长 + 全部参考视频的实际总时长」，所以这两档在 `megabyaiRefVideoSecondsBilledModels` 里，validate 阶段走 `probeMegabyaiReferenceVideoBillingSeconds`（探测失败 **fail-loud 400**，因为计费依赖秒数），context 键 `wan30ReferenceVideoSecondsContextKey` 由 `EstimateBilling` 并入 `seconds`。m5 上游写明参考视频不计费，继续走 `checkWan30ReferenceVideoSeconds` 那条「探测失败放行」的纯限长门控 —— 两条口径不可互换：给不计费的档做 fail-loud 探测会误拒合法请求，给计费档放行则是每单按秒白送成本。
   - 可预期的客户可见差异（刻意保留）：m1 带参考视频时，素材地址必须满足生产 FetchSetting（公网 http(s)、默认只许 80/443），且必须能解出 MP4/MOV 的 mvhd 时长；否则本地 400（不扣费、不 AutoBan）。m5 同一地址会放行。不得为了“别拒单”改成探测失败计 0 秒 —— 那就是少收。
+### seedance-2.0fast：豆包 Fast 优先、失败兜底 m1（2026-12-22 用户口径）
+
+- **改名 + 换口径**：公开名 `seedance-2-0-fast` → **`seedance-2.0fast`**，旧名**立即停用**
+  （从 spec 表、广场白名单、价表与生产库删除）。这不是「同一批规格换名字」：
+  旧名跑 4–30 秒、卖 1080p、不分档计价；新名只跑 **4–15 秒**、只卖 **480p / 720p**
+  （未指定显式下发 480p）、只收参考图（≤9 张），1080p / 16 秒起 / 参考视频音频一律本地 400。
+  所以旧名不能当兼容别名放行（等于用新价卖旧规格）。
+- **价目**：480p ¥0.11/秒、720p ¥0.18/秒（ModelPrice 只写 480p 基准 `0.11/7.3`，
+  720p 由 manwu `doubaoFast720PRatio = 0.18/0.11` 乘回；改价两处成对改）。
+  `EstimateBilling` 必须同时给 `seconds` 与 `size`（漏 size = 720p 按 480p 收，每单少收 ¥0.07/秒）。
+- **两条链路同价同档**：主链路豆包官网 Fast（manwu ch20，上游真名不变
+  `doubao-seedance-2-0-fast-260128`），兜底链路 `seedance-2.0-fast-m1`（MegaAI ch33，
+  480p ¥0.11 / 720p ¥0.18，与 m1 自身价表同值）。所以兜底不改客户账单，任务/日志/计费原点
+  仍是 `seedance-2.0fast`（`RouteOriginModel`）。
+- **兜底规则**（`controller/relay_task_fallback.go`）：执行模型是 `seedance-2.0fast` 时，
+  上游**确定未受理**的 4xx（400/422 等）→ 重选 m1 渠道、整轮重提**一次**；
+  408/425/429/499/5xx 不兜底（可能已受理，重提会重复扣费）；本地校验 400 不兜底；
+  拿不到源口径 `seconds`/`size` 不兜底（否则按 m1 价表扣）。兜底轮用源口径覆写
+  `ContextKeyRouteBillingSeconds` / `ContextKeyRouteBillingSizeRatio`。
+- **后台开关** `seedance_20_fast_doubao_enabled`（`/api/video-route/policy/seedance-20-fast-doubao`，
+  管理后台「豆包优先」卡，两个渠道抽屉都渲染）：**nil = 默认开**（豆包优先）；
+  显式 false 时 `middleware/seedance20fast_doubao_route.go`（挂在所有规则之后、`Distribute` 之前）
+  把执行模型直接改成 m1，豆包一个请求都不发。用指针而不是 bool：bool 零值会让
+  升级当天「没配过」被读成「豆包已关闭」。
+- **路由层能力闸门**：所有豆包改派最终走 `rewriteBodyForDoubaoWithDuration`，
+  目标为 `seedance-2.0fast` 时先验 4–15 秒 / 480P/720P / 参考图 ≤9，
+  超出的请求**放弃改派**（留在源链路），而不是改写到会本地 400 的链路。
+- 生产库（老机）用 `scripts/prod-rename-seedance20fast-20261222.sql`：channels 20 模型清单逐
+  token 换名、abilities 删旧插新（default 组）、models 卡片改名+新描述、ModelPrice 换 key；
+  备份表 `bak_20261222_fast_*`。
+- ⚠️ 交叉项目：ArcReel 的 CapCut 模型别名表里也有 `seedance-2-0-fast → cp-seedance-2.0fast`，
+  那是 **CapCut 平台路径**的归一（不同商品、不同上游）；本仓库的 `seedance-2.0fast` 走
+  doubao 平台，两者不能互相顶替。
+
 - **T3 只有 720p**（2026-11-30 上游口径，480p 档已取消）：传 480p/1080p 本地 400；客户不传分辨率时用能力表的 `DefaultResolution` 显式下发 720p（不能落回 wan-3.0 的 480p 兜底）。比例上游现收窄到 16:9/9:16/1:1，本站仍透传不拦截。
 - **T1 与 T3 是同一上游的两个独立商品，不是别名**：上游名都是自己的名字（T1 带 `-720` 后缀，与对外名一致，渠道无需 model_mapping），能力表各自一份、价格不同（¥4.5 vs ¥4.8）。两者都只有 720p、都按次一口价，`megabyaiUpstreamModels` 里各映射到自己 —— 不要合并成一个键，否则改价/改档会互相带偏。T1 的比例上游收 21:9/16:9/9:16/1:1/4:3/3:4、提示词 ≤15000 字符、默认出声音且**不允许关闭**，本站一律透传不拦。
 - **T1-seedance-2.6-flash（2026-12-20）**：上游原文「仅支持 720p，时长 4–30 秒，按条计费。支持文生视频、首帧、首尾帧和图音参考，最多 10 张图片、5 段音频。不支持参考视频、视频编辑和延长。支持 16:9、9:16、4:3、3:4、1:1、21:9。」按次 ¥4.00/次；能力表另设 `ForbidReferenceVideo`，带参考视频本地 400；顶层 `videos` 也纳入收集，避免被静默丢弃后绕过门控。与 T1 2.5 / T3 不是别名，不互相映射。

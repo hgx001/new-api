@@ -174,6 +174,11 @@ func SetApiRouter(router *gin.Engine) {
 			// 与规则六的四条分支不互斥（源模型不同），计费仍按 seedance-2-5 一口价。
 			videoRouteAdmin.POST("/policy/doubao-fast-short", controller.SetDoubaoFastShortAdmin)
 
+			// seedance-2.0fast 的「豆包优先 / 关掉直走 m1」开关（2026-12-22）：
+			// 打开（默认）= 豆包官网优先、提交失败兑底一次 m1；
+			// 关闭 = 直走 m1（计费/展示仍按 seedance-2.0fast，两条链路同价）。
+			videoRouteAdmin.POST("/policy/seedance-20-fast-doubao", controller.SetSeedance20FastDoubaoAdmin)
+
 			// 规则七（电商/产品推荐内容 → 有赞优先，接不住才 cp-seedance-2.5）：
 			// 总开关 + 参数条件勾选（9:16 / 时长阈值）+ 关键词表。
 			// 命中后默认留在有赞链路；只有 <10 秒或带参考音视频才改派 CapCut。
