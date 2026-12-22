@@ -541,6 +541,10 @@ func doubaoRouteAdminState() gin.H {
 	state["seedance_20_fast_doubao_enabled"] = seedanceroute_setting.IsSeedance20FastDoubaoPreferred()
 	state["seedance_20_fast_model"] = seedanceroute_setting.Seedance20FastDoubaoModel
 	state["seedance_20_fast_m1_model"] = seedanceroute_setting.Seedance20FastM1FallbackModel
+	// 2.0 标准版同一套设计（2026-12-22「同样的」）：独立开关、独立兜底目标。
+	state["seedance_20_std_doubao_enabled"] = seedanceroute_setting.IsSeedance20StdDoubaoPreferred()
+	state["seedance_20_std_model"] = seedanceroute_setting.Seedance20StdDoubaoModel
+	state["seedance_20_std_m1_model"] = seedanceroute_setting.Seedance20StdM1FallbackModel
 	// 规则六（短时长分流）的全局链路开关：与豆包链路开关同款展示口径，
 	// 运营要能读出「开/关」「改派到谁」「阈值几秒」。
 	state["short_link_enabled"] = seedanceroute_setting.IsShortLinkEnabled()

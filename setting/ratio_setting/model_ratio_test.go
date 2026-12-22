@@ -302,6 +302,12 @@ func TestDefaultModelPriceDoubaoSeedance(t *testing.T) {
 	_, retiredOK := GetModelPrice("seedance-2-0-fast", false)
 	require.False(t, retiredOK, "retired seedance-2-0-fast must not keep a price")
 
+	// 2.0 标准版（2026-12-22 用户口径）：480p 基准 ¥0.13/秒，720p 由 manwu
+	// 的 doubaoStandard720PRatio = 0.25/0.13 乘回。
+	standard, ok := GetModelPrice("seedance-2-0", false)
+	require.True(t, ok, "seedance-2-0 must have an explicit per-second price")
+	require.InDelta(t, 0.13/USD2RMB, standard, 1e-12, "seedance-2-0 must be ¥0.13/sec (480p base) in USD")
+
 	perCall, ok := GetModelPrice("seedance-2-5", false)
 	require.True(t, ok, "seedance-2-5 must have an explicit per-use price")
 	require.InDelta(t, 3.5/USD2RMB, perCall, 1e-12, "seedance-2-5 must be ¥3.50/call in USD")

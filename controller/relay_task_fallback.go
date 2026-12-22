@@ -53,6 +53,11 @@ func taskSubmitFallbackTarget(execModel, routeOrigin string) (string, bool) {
 	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance20FastDoubaoModel {
 		return seedanceroute_setting.Seedance20FastM1FallbackModel, true
 	}
+	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance20StdDoubaoModel {
+		// 2.0 标准版（2026-12-22 用户口径「同样的」）：同价同档（480p ¥0.13 /
+		// 720p ¥0.25），兜底 seedance-2.0-m1 不改账单。
+		return seedanceroute_setting.Seedance20StdM1FallbackModel, true
+	}
 	if strings.TrimSpace(execModel) != seedanceroute_setting.PromoResidentZSeedance26Model {
 		return "", false
 	}

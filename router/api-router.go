@@ -178,6 +178,10 @@ func SetApiRouter(router *gin.Engine) {
 			// 打开（默认）= 豆包官网优先、提交失败兑底一次 m1；
 			// 关闭 = 直走 m1（计费/展示仍按 seedance-2.0fast，两条链路同价）。
 			videoRouteAdmin.POST("/policy/seedance-20-fast-doubao", controller.SetSeedance20FastDoubaoAdmin)
+			// seedance-2-0（2.0 标准版）的同一套开关（2026-12-22「同样的」）：
+			// 打开（默认）= 豆包官网标准版优先、失败兜底一次 seedance-2.0-m1；
+			// 关闭 = 直走 m1（计费/展示仍按 seedance-2-0）。
+			videoRouteAdmin.POST("/policy/seedance-20-std-doubao", controller.SetSeedance20StdDoubaoAdmin)
 
 			// 规则七（电商/产品推荐内容 → 有赞优先，接不住才 cp-seedance-2.5）：
 			// 总开关 + 参数条件勾选（9:16 / 时长阈值）+ 关键词表。

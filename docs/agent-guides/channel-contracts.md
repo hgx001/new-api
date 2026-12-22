@@ -179,6 +179,21 @@
 - 生产库（老机）用 `scripts/prod-rename-seedance20fast-20261222.sql`：channels 20 模型清单逐
   token 换名、abilities 删旧插新（default 组）、models 卡片改名+新描述、ModelPrice 换 key；
   备份表 `bak_20261222_fast_*`。
+- **2.0 标准版同一套设计**（2026-12-22 用户口径「同样的」）：`seedance-2-0` 也改成
+  「豆包官网标准版优先、失败兜底 `seedance-2.0-m1`」，并且**放开 480p**：
+  480p ¥0.13/秒（ModelPrice 基准 `0.13/7.3`）、720p ¥0.25/秒（`doubaoStandard720PRatio = 0.25/0.13`），
+  4–15 秒、只收参考图（≤9）、1080p 本地 400、未指定显式下发 480p。
+  旧口径是「固定 720p、¥0.25/秒」（显式 480p 直接 400），已废弃。
+  兜底与 fast 档走同一条回路的同一套守卫（确定未受理 4xx、源口径 seconds/size 覆写、
+  `RouteOriginModel` 同步 context key），只是目标换成 `seedance-2.0-m1`。
+- **两个后台开关互相独立**：`seedance_20_fast_doubao_enabled` /
+  `seedance_20_std_doubao_enabled`（`/api/video-route/policy/seedance-20-fast-doubao`、
+  `/api/video-route/policy/seedance-20-std-doubao`），两者均 **nil = 默认开**。
+  两档上游成本不同（fast 0.07/0.14、标准 0.09/0.19），停一条不该连坐另一条；
+  中间件 `middleware/seedance20doubao_route.go` 按「模型 → 开关」表逐条判定。
+- 路由层能力闸门（`rewriteBodyForDoubaoWithDuration`）只对 `seedance-2.0fast` 收紧；
+  标准版仍是 480P/720P 全量，但改派时长同样受 4–15 秒约束（源商品口径）。
+
 - ⚠️ 交叉项目：ArcReel 的 CapCut 模型别名表里也有 `seedance-2-0-fast → cp-seedance-2.0fast`，
   那是 **CapCut 平台路径**的归一（不同商品、不同上游）；本仓库的 `seedance-2.0fast` 走
   doubao 平台，两者不能互相顶替。

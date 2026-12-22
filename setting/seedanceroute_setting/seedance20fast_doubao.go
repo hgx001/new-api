@@ -29,6 +29,15 @@ const (
 	// （4–15 秒、只卖 480p/720p）与价目，旧名不能当兼容别名放行。
 	Seedance20FastDoubaoModel = "seedance-2.0fast"
 
+	// Seedance20StdDoubaoModel 是豆包 2.0 标准版的对外公开名（同一设计）：
+	// 豆包官网标准版优先，失败兜底 seedance-2.0-m1（MegaAI ch33）。
+	// 2026-12-22 起也支持 480p（¥0.13/秒）、720p（¥0.25/秒）。
+	Seedance20StdDoubaoModel = "seedance-2-0"
+
+	// Seedance20StdM1FallbackModel 是标准版的兜底执行模型（MegaAI ch33）。
+	// 与 megabyai.Seedance20M1Model 必须同值（单测锁定）。
+	Seedance20StdM1FallbackModel = "seedance-2.0-m1"
+
 	// Seedance20FastM1FallbackModel 是豆包失败时的兜底执行模型（MegaAI ch33）。
 	//
 	// ⚠️ 与 relay/channel/task/megabyai 的 Seedance20FastM1Model 必须同值：
@@ -49,6 +58,36 @@ func IsSeedance20FastDoubaoPreferred() bool {
 		return true
 	}
 	return *current.Seedance20FastDoubaoEnabled
+}
+
+// IsSeedance20StdDoubaoPreferred 判断「seedance-2-0（2.0 标准版）是否优先走豆包官网」。
+//
+// 与 fast 档那个开关**互相独立**：两档成本不同，停一条不该连坐另一条。
+func IsSeedance20StdDoubaoPreferred() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	if current.Seedance20StdDoubaoEnabled == nil {
+		return true
+	}
+	return *current.Seedance20StdDoubaoEnabled
+}
+
+// WithSeedance20StdDoubaoEnabled 返回「把标准版豆包优先开关设成 enabled」的策略副本。
+func WithSeedance20StdDoubaoEnabled(enabled bool) Policy {
+	mu.RLock()
+	out := clonePolicy(current)
+	mu.RUnlock()
+	out.Seedance20StdDoubaoEnabled = &enabled
+	out.UpdatedAt = nowUnix()
+	return out
+}
+
+// ApplySeedance20StdDoubaoEnabled 把标准版开关设到**给定策略**上（批量改字段时用）。
+func ApplySeedance20StdDoubaoEnabled(p Policy, enabled bool) Policy {
+	out := clonePolicy(p)
+	out.Seedance20StdDoubaoEnabled = &enabled
+	out.UpdatedAt = nowUnix()
+	return out
 }
 
 // WithSeedance20FastDoubaoEnabled 返回「把豆包优先开关设成 enabled」的策略副本。

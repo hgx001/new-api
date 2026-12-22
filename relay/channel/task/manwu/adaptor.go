@@ -1170,7 +1170,14 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		}
 		// 分辨率归一成链路档位字面量（480p/720p）；空串 = 未指定，不下发键。
 		norm.Resolution = normalizeDoubaoResolution(req.Resolution)
-		if norm.Model == ModelDoubao20Fast {
+		// 2026-12-22 两档商品口径（fast / 标准）：只卖 480p / 720p（1080p 本地 400）。
+		//   · 未指定 → **显式下发 480p**：留空会让官网自己选高档，
+		//     我们却只按 480p 的价收（少收，而且客户不知道实际档位）；
+		//   · 显式 1080p → 400，不静默降档（客户会为一个没生效的档位付费）。
+		//
+		// 标准版此前是「固定 720p」（2026-11-22 口径），2026-12-22 用户口径
+		// 改为同样支持 480p（480p ¥0.13 / 720p ¥0.25）；旧实现显式 480p 直接 400。
+		if norm.Model == ModelDoubao20Fast || norm.Model == ModelDoubao20 {
 			// 2026-12-22 商品口径：只卖 480p / 720p（1080p 本地 400）。
 			//   · 未指定 → **显式下发 480p**：留空会让官网自己选高档，
 			//     我们却只按 480p 的价收（少收，而且客户不知道实际档位）；
@@ -1186,13 +1193,13 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 					"invalid_resolution", http.StatusBadRequest,
 				)
 			}
-			if err := rejectDoubaoFastAvReferences(req); err != nil {
+			if err := rejectDoubaoStandardAvReferences(req, norm.Model); err != nil {
 				return service.TaskErrorWrapperLocal(err, "invalid_input_reference", http.StatusBadRequest)
 			}
 		}
-		if norm.Model == ModelDoubao20 || norm.Model == ModelDoubao25Flash || norm.Model == ModelDoubao25 {
-			// Seedance 2.0 标准版 / 2.5 Flash（含 2026-12-17 起改投 2.5 Flash 的 seedance-2-5）
-			// **固定 720p**（用户 2026-11-22 口径）：该两档没有分辨率档位可切，官网出片就是 720p。
+		if norm.Model == ModelDoubao25Flash || norm.Model == ModelDoubao25 {
+			// 2.5 Flash（含 2026-12-17 起改投 2.5 Flash 的 seedance-2-5）
+			// **固定 720p**（用户 2026-11-22 口径）：该档没有分辨率档位可切，官网出片就是 720p。
 			//   · 未指定 → 补 720p（这是该商品的**唯一规格**，不是改编用户选择）；
 			//   · 显式传了别的（480p/1080p/…）→ 400，绝不静默改成 720p 交付。
 			rawResolution := strings.ToUpper(strings.TrimSpace(req.Resolution))
@@ -1681,11 +1688,11 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, _ *relaycommon.RelayInfo) 
 	// 给 seconds 会变成 ¥4.0 × N（30 秒的片子收 ¥120）。
 	if req.Kind == kindDoubaoVideo && (req.Model == ModelDoubao20Fast || req.Model == ModelDoubao20 || req.Model == ModelDoubao20Mini) && req.Duration > 0 {
 		ratios := map[string]float64{"seconds": float64(req.Duration)}
-		if req.Model == ModelDoubao20Fast {
-			// 2026-12-22：对外 480p ¥0.11 / 720p ¥0.18 元每秒（分档）。
-			// ModelPrice 只写 480p 基准秒价，720p 溢价由这里乘回；
-			// 改价必须两处成对改（与 megabyai 的 m1 档倍率同值）。
-			ratios["size"] = doubaoFast720PRatio(req.Resolution)
+		if req.Model == ModelDoubao20Fast || req.Model == ModelDoubao20 {
+			// 2026-12-22：两档都按分辨率分档（fast 480p ¥0.11 / 720p ¥0.18；
+			// 标准 480p ¥0.13 / 720p ¥0.25）。ModelPrice 只写 480p 基准秒价，
+			// 720p 溢价由这里乘回；改价必须两处成对改。
+			ratios["size"] = doubaoStandard720PRatio(req.Model, req.Resolution)
 		}
 		return ratios
 	}
@@ -3223,18 +3230,29 @@ func normalizePicsartRatio(raw string) string {
 // ⚠️ 与 megabyai 的 seedance-2.0-fast-m1 同价同档：兜底后客户账单不变，
 // 两处价表必须长期一致（megaSide 改价时这里也要改）。
 const (
-	doubaoFastBaseYuanPerSecond = 0.11
-	doubaoFast720pYuanPerSecond = 0.18
+	doubaoFastBaseYuanPerSecond     = 0.11
+	doubaoFast720pYuanPerSecond     = 0.18
+	doubaoStandardBaseYuanPerSecond = 0.13
+	doubaoStandard720pYuanPerSecond = 0.25
 )
 
-// doubaoFast720PRatio 返回 seedance-2.0fast 的分辨率倍率（480p = 1）。
+// doubaoStandard720PRatio 返回两档豆包 2.0 的分辨率倍率（480p = 1）。
+//
+// fast（seedance-2.0fast）：0.18/0.11 ≈ 1.6364
+// 标准（seedance-2-0）：   0.25/0.13 ≈ 1.9231
+//
 // 未归一/空分辨率也回 1.0：归一阶段已把空值显式落成 480p，
 // 真到这里还是空只能是上下文缺失，按最低档收比凭空溢价安全。
-func doubaoFast720PRatio(resolution string) float64 {
+func doubaoStandard720PRatio(model, resolution string) float64 {
 	if strings.ToLower(strings.TrimSpace(resolution)) != "720p" {
 		return 1
 	}
-	return doubaoFast720pYuanPerSecond / doubaoFastBaseYuanPerSecond
+	switch model {
+	case ModelDoubao20:
+		return doubaoStandard720pYuanPerSecond / doubaoStandardBaseYuanPerSecond
+	default:
+		return doubaoFast720pYuanPerSecond / doubaoFastBaseYuanPerSecond
+	}
 }
 
 // rejectDoubaoFastAvReferences 拒掉参考视频/音频。
@@ -3245,7 +3263,7 @@ func doubaoFast720PRatio(resolution string) float64 {
 //
 // 同时覆盖四种写法：顶层 video/videos、顶层 audio/audios、media 数组、
 // metadata.media / metadata.input.media（与 CapCut 素材审计同一批解析器）。
-func rejectDoubaoFastAvReferences(req clientRequest) error {
+func rejectDoubaoStandardAvReferences(req clientRequest, modelName string) error {
 	hasAV := hasValue(req.Video) || hasValue(req.Videos) || hasValue(req.Audio) || hasValue(req.Audios)
 	mediaEntries, _ := parseCapcutMediaEntries(req.Media)
 	for _, entry := range mediaEntries {
@@ -3259,7 +3277,7 @@ func rejectDoubaoFastAvReferences(req clientRequest) error {
 		}
 	}
 	if hasAV {
-		return fmt.Errorf("%s accepts reference images only (no reference video/audio)", ModelDoubao20Fast)
+		return fmt.Errorf("%s accepts reference images only (no reference video/audio)", modelName)
 	}
 	return nil
 }

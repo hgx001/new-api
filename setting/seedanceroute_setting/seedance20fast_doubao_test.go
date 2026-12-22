@@ -58,3 +58,24 @@ func TestSeedance20FastDoubaoIndependentOfMasterSwitch(t *testing.T) {
 		t.Fatalf("规则总开关关闭时本开关仍按默认开")
 	}
 }
+
+// 标准版同一套默认值：没配 = 优先豆包；两档开关互不影响。
+func TestSeedance20StdDoubaoDefaultsOnWhenUnset(t *testing.T) {
+	applyPolicy(t, map[string]interface{}{"enabled": true})
+	if !IsSeedance20StdDoubaoPreferred() {
+		t.Fatalf("没配 seedance_20_std_doubao_enabled 时必须默认优先豆包")
+	}
+}
+
+func TestSeedance20DoubaoSwitchesDoNotInteract(t *testing.T) {
+	applyPolicy(t, map[string]interface{}{
+		"enabled":                         true,
+		"seedance_20_fast_doubao_enabled": false,
+	})
+	if IsSeedance20FastDoubaoPreferred() {
+		t.Fatalf("fast 档显式 false 必须读到已关闭")
+	}
+	if !IsSeedance20StdDoubaoPreferred() {
+		t.Fatalf("fast 关掉不能连坐标准版（标准版仍是默认开）")
+	}
+}

@@ -93,3 +93,43 @@ func TestSeedance20FastKeepsNineImageLimit(t *testing.T) {
 	c, info, a = postVideoCtx(t, body)
 	require.NotNil(t, a.ValidateRequestAndSetAction(c, info), "第 10 张必须被拒（上限 9）")
 }
+
+// 标准版（seedance-2-0）：2026-12-22 起也是 480p/720p 两档、¥0.13 / ¥0.25。
+func TestSeedance20StdSellsTwoTiersAndBillsByResolution(t *testing.T) {
+	for _, tc := range []struct {
+		body     string
+		seconds  float64
+		size     float64
+		resolves string
+	}{
+		{`{"model":"seedance-2-0","prompt":"x","duration":5}`, 5, 1, "480p"},
+		{`{"model":"seedance-2-0","prompt":"x","duration":5,"resolution":"480p"}`, 5, 1, "480p"},
+		{`{"model":"seedance-2-0","prompt":"x","duration":5,"resolution":"720p"}`, 5, 0.25 / 0.13, "720p"},
+	} {
+		c, info, a := postVideoCtx(t, tc.body)
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info), tc.body)
+		req, err := getNormalizedRequest(c)
+		require.NoError(t, err)
+		assert.Equal(t, tc.resolves, req.Resolution, tc.body)
+		billing := a.EstimateBilling(c, info)
+		require.NotNil(t, billing, tc.body)
+		assert.InDelta(t, tc.seconds, billing["seconds"], 1e-9, tc.body)
+		assert.InDelta(t, tc.size, billing["size"], 1e-9, tc.body)
+	}
+
+	// 1080p 本地 400（不静默降档）。
+	c, info, a := postVideoCtx(t, `{"model":"seedance-2-0","prompt":"x","duration":5,"resolution":"1080p"}`)
+	taskErr := a.ValidateRequestAndSetAction(c, info)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "invalid_resolution", taskErr.Code)
+}
+
+// 标准版同样只收参考图（兜底目标 seedance-2.0-m1 收视频，但计费口径不同，
+// 统一按图片卖）。
+func TestSeedance20StdRejectsReferenceVideo(t *testing.T) {
+	c, info, a := postVideoCtx(t,
+		`{"model":"seedance-2-0","prompt":"x","duration":5,"videos":["https://cdn.example.com/v.mp4"]}`)
+	taskErr := a.ValidateRequestAndSetAction(c, info)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, "invalid_input_reference", taskErr.Code)
+}

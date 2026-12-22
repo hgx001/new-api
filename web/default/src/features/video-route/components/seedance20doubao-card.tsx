@@ -27,39 +27,65 @@ import { cn } from '@/lib/utils'
 import {
   getVideoRoutePolicy,
   setSeedance20FastDoubaoEnabled,
+  setSeedance20StdDoubaoEnabled,
   type VideoRoutePolicy,
 } from '../api'
 
-type Seedance20FastDoubaoCardProps = {
+/**
+ * 商品档位：Seedance 2.0 的两档都是「一个对客商品、两条执行链路」
+ * （豆包官网 / MegaAI m1，同价同档）：fast 与标准版各一个独立开关。
+ */
+export type Seedance20Tier = 'fast' | 'std'
+
+type Seedance20DoubaoCardProps = {
+  tier: Seedance20Tier
   /**
    * 当前渠道绑定的模型（逗号分隔）。
    *
    * 一个商品两条链路（豆包官网 ch20 / MegaAI m1），所以两个渠道的抽屉里
-   * 都要显示这张卡：在豆包渠道里说「关掉豆包」，在 m1 渠道里说
-   * 「豆包还开着、只是兜底」—— 开关本身是全局的，只控制哪条链路先跑。
+   * 都要显示对应的卡：开关是全局的，只控制哪条链路先跑。
    */
   channelModels: string
 }
 
+const TIER_DEFAULTS = {
+  fast: {
+    enabledField: 'seedance_20_fast_doubao_enabled',
+    modelField: 'seedance_20_fast_model',
+    m1Field: 'seedance_20_fast_m1_model',
+    model: 'seedance-2.0fast',
+    m1: 'seedance-2.0-fast-m1',
+    price: '¥0.11 / ¥0.18',
+  },
+  std: {
+    enabledField: 'seedance_20_std_doubao_enabled',
+    modelField: 'seedance_20_std_model',
+    m1Field: 'seedance_20_std_m1_model',
+    model: 'seedance-2-0',
+    m1: 'seedance-2.0-m1',
+    price: '¥0.13 / ¥0.25',
+  },
+} as const
+
 /**
- * 「豆包优先（seedance-2.0fast）」开关 —— 一个开关 = 这个商品先走哪条链路。
+ * 「豆包优先」开关 —— 一个开关 = 这个档位先走哪条链路。
  *
- * 商品：seedance-2.0fast（2026-12-22 由 seedance-2-0-fast 改名）。
- * 两条链路规格与价格完全一致（4–15 秒、480p ¥0.11 / 720p ¥0.18 元每秒）：
- *
- *   打开（默认）：豆包官网 Fast 优先；提交失败（确定未被受理）自动再试一次 m1。
- *   关闭：直走 seedance-2.0-fast-m1，豆包一个请求都不发（成本/稳定性应急）。
+ * 打开（默认）：豆包官网优先；提交失败（确定未被受理）自动再试一次 m1。
+ * 关闭：直走 m1，豆包一个请求都不发（成本/稳定性应急）。
  *
  * 与「豆包链路开关」不同：那个开关管促销族（seedance2.5）的成本调度，
- * 这个只管 seedance-2.0fast 这一个商品的供货方，不碰别的规则。
+ * 这两张卡只管 Seedance 2.0 的对应档位，不碰别的规则；两档之间也互不连坐。
  */
-export function Seedance20FastDoubaoCard({
+export function Seedance20DoubaoCard({
+  tier,
   channelModels,
-}: Seedance20FastDoubaoCardProps) {
+}: Seedance20DoubaoCardProps) {
   const { t } = useTranslation()
   const [policy, setPolicy] = useState<VideoRoutePolicy | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+
+  const defaults = TIER_DEFAULTS[tier]
 
   const load = useCallback(async () => {
     try {
@@ -76,8 +102,8 @@ export function Seedance20FastDoubaoCard({
     void load()
   }, [load])
 
-  const doubaoModel = policy?.seedance_20_fast_model ?? 'seedance-2.0fast'
-  const m1Model = policy?.seedance_20_fast_m1_model ?? 'seedance-2.0-fast-m1'
+  const doubaoModel = policy?.[defaults.modelField] ?? defaults.model
+  const m1Model = policy?.[defaults.m1Field] ?? defaults.m1
   const isRelevant = useMemo(() => {
     return channelModels
       .split(',')
@@ -90,7 +116,11 @@ export function Seedance20FastDoubaoCard({
     async (nextOn: boolean) => {
       setBusy(true)
       try {
-        setPolicy(await setSeedance20FastDoubaoEnabled(nextOn))
+        const setter =
+          tier === 'fast'
+            ? setSeedance20FastDoubaoEnabled
+            : setSeedance20StdDoubaoEnabled
+        setPolicy(await setter(nextOn))
         toast.success(
           t(nextOn ? 'Doubao-first switch is on' : 'Doubao-first switch is off')
         )
@@ -103,14 +133,14 @@ export function Seedance20FastDoubaoCard({
         setBusy(false)
       }
     },
-    [t]
+    [t, tier]
   )
 
   if (loading || !policy || !isRelevant) {
     return null
   }
 
-  const on = policy.seedance_20_fast_doubao_enabled !== false
+  const on = policy[defaults.enabledField] !== false
   const toneClasses = on
     ? 'border-emerald-500/40 bg-emerald-500/[0.05]'
     : 'border-amber-500/50 bg-amber-500/[0.07]'
@@ -142,6 +172,7 @@ export function Seedance20FastDoubaoCard({
               {t(
                 'Both links sell the same spec (4–15s, 480p / 720p) at the same price, so switching never changes the bill'
               )}
+              {` · 480p / 720p = ${defaults.price}`}
             </p>
           </div>
         </div>

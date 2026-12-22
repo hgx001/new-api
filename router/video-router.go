@@ -105,13 +105,13 @@ func SetVideoRouter(router *gin.Engine) {
 		// 目标 seedance-2-5 恰是规则一的目标模型，所以前置规则改派过的请求
 		// 会被 RouteOriginModel 挡住，不会被二次改写。
 		middleware.Seedance25ManualRoute(),
-		// seedance-2.0fast 的「豆包优先 / 关掉直走 m1」开关（2026-12-22）。
+		// Seedance 2.0 两档（seedance-2.0fast / seedance-2-0）的「豆包优先 / 关掉直走 m1」开关（2026-12-22）。
 		//
 		// 必须排在这里（所有规则之后、Distribute 之前）：
 		//   · 前面的规则会 改派进 seedance-2.0fast（促销族短时长 → 豆包 Fast），
 		//     排最后才看得到「最终执行的是不是这个商品」，关豆包时那些单才会一起改走 m1；
 		//   · Distribute 按 body.model 选渠道，必须早于它。
-		middleware.Seedance20FastDoubaoRoute(),
+		middleware.Seedance20DoubaoRoute(),
 		middleware.Distribute(),
 	)
 	{

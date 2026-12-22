@@ -736,6 +736,20 @@ type Policy struct {
 	// 「豆包被关掉」，全站 seedance-2.0fast 静默改走 m1。nil = 默认开。
 	Seedance20FastDoubaoEnabled *bool `json:"seedance_20_fast_doubao_enabled,omitempty"`
 
+	// Seedance20StdDoubaoEnabled 是「seedance-2-0（豆包 2.0 标准版）优先走豆包官网，
+	// 关掉后直走 m1」的开关（2026-12-22 用户口径「同样的」）。
+	//
+	// 打开（**默认**）：seedance-2-0 → 豆包官网标准版（manwu ch20）；提交失败
+	// （确定未受理的 4xx）由 controller 兜底**再试一次** seedance-2.0-m1（MegaAI ch33）。
+	// 关闭：中间件把执行模型直接改成 seedance-2.0-m1，豆包一个请求都不发。
+	//
+	// 对客计费/展示一律按 seedance-2-0 口径（480p ¥0.13、720p ¥0.25 元每秒）。
+	//
+	// ⚠️ 与 fast 档那个开关**互相独立**：两档的上下游成本不同（fast 0.07/0.14、
+	// 标准 0.09/0.19），停一条不该连坐另一条。
+	// ⚠️ 三态指针，nil = 默认开（理由同 Seedance20FastDoubaoEnabled）。
+	Seedance20StdDoubaoEnabled *bool `json:"seedance_20_std_doubao_enabled,omitempty"`
+
 	// UpdatedAt 最近一次修改的 Unix 时间戳，0 表示从未改过。
 	UpdatedAt int64 `json:"updated_at"`
 }

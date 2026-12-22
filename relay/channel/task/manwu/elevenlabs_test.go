@@ -337,27 +337,34 @@ func TestDoubaoSeedance20StandardDurationAndResolution(t *testing.T) {
 	_, err = checkDoubaoDuration("duration", 30, ModelDoubao20Fast)
 	assert.Error(t, err, "Fast 只卖 4–15 秒，30 秒必须拒")
 
-	// 分辨率：未指定 → 720p；显式 720p 通过；其它档显式 400
-	for _, body := range []string{
-		`{"model":"seedance-2-0","prompt":"hi","duration":5}`,
-		`{"model":"seedance-2-0","prompt":"hi","duration":5,"resolution":"720p"}`,
+	// 分辨率：2026-12-22 起标准版也卖两档（480p ¥0.13 / 720p ¥0.25）。
+	//   · 未指定 → **显式 480p**（基准价档，留空会让官网自选高档）；
+	//   · 显式 480p / 720p 原样受理；
+	//   · 1080p 显式 400（不静默降档）。
+	for _, tc := range []struct {
+		body string
+		want string
+	}{
+		{`{"model":"seedance-2-0","prompt":"hi","duration":5}`, "480p"},
+		{`{"model":"seedance-2-0","prompt":"hi","duration":5,"resolution":"480p"}`, "480p"},
+		{`{"model":"seedance-2-0","prompt":"hi","duration":5,"resolution":"720p"}`, "720p"},
 	} {
-		c, info, a := postVideoCtx(t, body)
-		require.Nil(t, a.ValidateRequestAndSetAction(c, info), body)
+		c, info, a := postVideoCtx(t, tc.body)
+		require.Nil(t, a.ValidateRequestAndSetAction(c, info), tc.body)
 		reader, err := a.BuildRequestBody(c, info)
-		require.NoError(t, err, body)
+		require.NoError(t, err, tc.body)
 		data, err := io.ReadAll(reader)
 		require.NoError(t, err)
 		var payload map[string]any
 		require.NoError(t, json.Unmarshal(data, &payload))
 		vp, _ := payload["videoParams"].(map[string]any)
-		require.NotNil(t, vp, body)
-		assert.Equal(t, "720p", vp["resolution"], "标准版固定 720p：%s", body)
+		require.NotNil(t, vp, tc.body)
+		assert.Equal(t, tc.want, vp["resolution"], "标准版分辨率：%s", tc.body)
 	}
 
-	for _, bad := range []string{"480p", "1080p"} {
+	for _, bad := range []string{"1080p", "4k"} {
 		c, info, a := postVideoCtx(t, `{"model":"seedance-2-0","prompt":"hi","duration":5,"resolution":"`+bad+`"}`)
 		err := a.ValidateRequestAndSetAction(c, info)
-		assert.NotNil(t, err, "显式 %s 必须拒绝，不能静默改成 720p", bad)
+		assert.NotNil(t, err, "显式 %s 必须拒绝，不能静默降档", bad)
 	}
 }
