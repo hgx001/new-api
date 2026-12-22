@@ -494,6 +494,17 @@ func isAllowedPricingModel(name string) bool {
 	if name == "seedance-2.0-fast-m5" || name == "seedance-2.0-m5" {
 		return true
 	}
+	// seedance-2.0-fast-m1 / seedance-2.0-m1（MegaAI，type=64，2026-12-22 接入）：
+	// 与 m5 同族（按秒 + 480p/720p 两档、4–15 秒、9/3/3 素材），上游价更低：
+	//   0.07 / 0.14、0.09 / 0.19 元每秒 → 对外各档 +¥0.04/秒
+	//   （480p ¥0.11 / ¥0.13，720p ¥0.18 / ¥0.23；用户 2026-12-22 口径「同 m5」）。
+	// 差别：上游把**参考视频总秒数**按同价并入计费时长（adaptor 在 validate 阶段探测）。
+	//
+	// ⚠️ 只登记这两个精确名：上游同目录还有 seedance-2.0-fast-m3 / -mini-m1 /
+	// -mini-m3 等未定价变体，前缀匹配会把它们带进广场变成 0 元商品。
+	if name == "seedance-2.0-fast-m1" || name == "seedance-2.0-m1" {
+		return true
+	}
 	// T3-seedance-2.5（MegaAI，2026-11-30 重新上架）：
 	// 上游现口径「30图10视频10音频，720p，4-30秒，不卡脸，16:9 / 9:16 / 1:1」，
 	// 按次 ¥3.8/次 → 对外 ¥4.8/次（用户口径「上游 +¥1」）。只有 720p 一档。

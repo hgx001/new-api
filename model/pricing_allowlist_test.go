@@ -310,6 +310,24 @@ func TestIsAllowedPricingModelSeedance25T5(t *testing.T) {
 	}
 }
 
+// seedance-2.0-fast-m1 / seedance-2.0-m1（MegaAI，2026-12-22 上架，按秒 + 480p/720p 两档）
+// 必须能进模型广场；精确匹配 —— 上游同目录还有 seedance-2.0-fast-m3 /
+// -mini-m1 / -mini-m3 等未定价变体，前缀放行会把它们带进广场变成 0 元商品。
+func TestIsAllowedPricingModelSeedance20M1(t *testing.T) {
+	for _, name := range []string{"seedance-2.0-fast-m1", "seedance-2.0-m1"} {
+		require.True(t, isAllowedPricingModel(name), "%s 必须出现在模型广场", name)
+	}
+	for _, near := range []string{
+		"seedance-2.0-fast-m3",
+		"seedance-2.0-mini-m1",
+		"seedance-2.0-mini-m3",
+		"seedance-2.0-m1-1080",
+	} {
+		assert.False(t, isAllowedPricingModel(near),
+			"相近名 %q 不得被 m1 的放行规则命中", near)
+	}
+}
+
 // ak-seedance2.5（米粒 API，type=72，2026-12-03 接入）：
 // 上游 720p 一口价 ¥3/条，对外 ¥5/条。必须在模型广场可见，且只能精确命中。
 func TestIsAllowedPricingModelMiliSeedance25(t *testing.T) {

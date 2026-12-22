@@ -131,6 +131,18 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	if _, videos, _, err := buildMegabyaiMedia(req, caps); err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_input_reference", http.StatusBadRequest)
+	} else if megabyaiRefVideoSecondsBilledModels[info.OriginModelName] {
+		// 这类档位上游把「参考视频总秒数」按同价计入计费时长（m1 两档）。
+		// 一次探测同时产两件事：计费秒数与单条限长；探测失败必须 fail-loud ——
+		// EstimateBilling 没有错误返回值，拿不到秒数就只能白送成本。
+		refSeconds, probeErr := probeMegabyaiReferenceVideoBillingSeconds(videos)
+		if probeErr != nil {
+			return service.TaskErrorWrapperLocal(probeErr, "invalid_input_reference", http.StatusBadRequest)
+		}
+		c.Set(wan30ReferenceVideoSecondsContextKey, refSeconds)
+		// 参考视频会改变 Seedance 2.6 的单价；把「有没有」记进 context，
+		// EstimateBilling 用同一份判定乘倍率（不重新解析，避免两处漂移）。
+		c.Set(wan30HasReferenceVideoContextKey, len(videos) > 0)
 	} else if guardErr := checkWan30ReferenceVideoSeconds(videos); guardErr != nil {
 		return service.TaskErrorWrapperLocal(guardErr, "invalid_input_reference", http.StatusBadRequest)
 	} else {
@@ -150,6 +162,8 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 //   - wan-3.0：上游按次计价（时长不参与），只有分辨率档参与 → **只给 size**。
 //   - T3-seedance-2.5：唯一档位 720p、一口价 → nil（带 size 会乘多重倍率）。
 //   - seedance-2.0-fast-m5 / seedance-2.0-m5：上游**按秒** + 分辨率档 → size + seconds。
+//   - seedance-2.0-fast-m1 / seedance-2.0-m1：同样是按秒 + 分辨率档，**且**参考视频
+//     总秒数与生成时长同价并入计费 → size + seconds（seconds 已含参考视频秒数）。
 //   - seedance-2.6-m3：上游**按秒** + 分辨率档，且带参考视频时单价更高 → size（含
 //     参考视频加成倍率）+ seconds。
 //   - seedance2.5-特惠：固定 ¥3.0/条 → nil（不按分辨率分档，也不乘时长）。
@@ -195,12 +209,27 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 	if perSecond {
 		// seconds 只能从 ValidateRequestAndSetAction 写下的 context 取：
 		// 那里已经做过「必填 + 4–15 区间」校验，重算一遍反而可能与下发值漂移。
+		seconds := 0
 		if c != nil {
 			if value, ok := c.Get(wan30DurationContextKey); ok {
-				if seconds, okInt := value.(int); okInt && seconds > 0 {
-					ratios["seconds"] = float64(seconds)
+				if got, okInt := value.(int); okInt && got > 0 {
+					seconds = got
 				}
 			}
+		}
+		// m1 两档：参考视频秒数按**同价**并入计费秒数（上游口径
+		// 「计费时长 = 生成时长 + 全部参考视频的实际总时长」）。
+		// 其它按秒档不读这个键（m5 参考视频不计费、m3 只改单价）。
+		if megabyaiRefVideoSecondsBilledModels[info.OriginModelName] && c != nil {
+			if value, ok := c.Get(wan30ReferenceVideoSecondsContextKey); ok {
+				if refSeconds, okInt := value.(int); okInt && refSeconds > 0 {
+					seconds += refSeconds
+				}
+			}
+		}
+		if seconds > 0 {
+			// 拿不到秒数就宁可不给（由调用方按缺省处理），绝不凭空编一个。
+			ratios["seconds"] = float64(seconds)
 		}
 	}
 	if len(ratios) == 0 {

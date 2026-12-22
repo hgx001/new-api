@@ -384,6 +384,29 @@ func checkWan30ReferenceVideoSeconds(videos []string) error {
 	return err
 }
 
+// probeMegabyaiReferenceVideoBillingSeconds 探测参考视频总秒数，供**计费**使用。
+//
+// 与 checkWan30ReferenceVideoSeconds 的区别：那个是「限长门控」，探测不到就放行
+// （客户素材地址可能只对上游可达，我们抓不到不代表超限）；本函数是**计费依赖**，
+// 探测失败必须 fail-loud —— 拿不到时长却按 0 秒放行 = 每单按秒白送成本，
+// 而 EstimateBilling 没有错误返回值、无法在计费阶段再拒单。
+//
+// 所以凡进 megabyaiRefVideoSecondsBilledModels 的模型（当前是 m1 两档）一律走这里，
+// 在 validate 阶段（预扣费之前）把 error 转成 400 本地错，既不扣费也不 AutoBan。
+//
+// 返回值是逐条四舍五入到整秒后的合计（与 wan3 / 有赞同口径）：上游按整秒收。
+func probeMegabyaiReferenceVideoBillingSeconds(videos []string) (int, error) {
+	if len(videos) == 0 {
+		return 0, nil
+	}
+	client, err := service.GetHttpClientWithProxy("")
+	if err != nil {
+		return 0, fmt.Errorf("new http client failed: %s", err.Error())
+	}
+	return taskcommon.ProbeAndEnforceReferenceVideos(
+		context.Background(), videos, taskcommon.MaxReferenceVideoSeconds, client)
+}
+
 // validateWan30MaterialURL 参考素材必须是上游能自己抓取的公网 http(s) URL。
 //
 // 上游文档写的是「参考图 URL / 参考视频 URL / 参考音频 URL」——上游要自己去拉这些地址，

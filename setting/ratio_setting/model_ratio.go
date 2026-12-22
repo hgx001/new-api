@@ -441,6 +441,20 @@ var defaultModelPrice = map[string]float64{
 	// seconds 与 size —— 只给 size 会按「1 秒」收费（少收）。
 	"seedance-2.0-fast-m5": 0.20 / USD2RMB,
 	"seedance-2.0-m5":      0.25 / USD2RMB,
+	// seedance-2.0-fast-m1 / seedance-2.0-m1（MegaAI，type=64）2026-12-22 接入：
+	// 与 m5 同族（480p/720p 两档、4–15 秒、9/3/3 素材），但**上游更便宜**：
+	//
+	//	seedance-2.0-fast-m1：上游 480p ¥0.07/秒 / 720p ¥0.14/秒 → 对外 ¥0.11 / ¥0.18
+	//	seedance-2.0-m1     ：上游 480p ¥0.09/秒 / 720p ¥0.19/秒 → 对外 ¥0.13 / ¥0.23
+	//
+	// 定价口径 = 上游各档 **+¥0.04/秒**（用户 2026-12-22 口径「上游 +4 分，同 m5」）。
+	// 这里只能写 **480p 秒单价**：720p 由 megabyai adaptor 的 m1*ResolutionSizeRatio
+	// （1.6364 / 1.7692）乘上去，两处必须一起改；广场徽标直接显示这个数。
+	//
+	// ⚠️ 与 m5 的关键差别：上游把**参考视频总秒数**按同价并入计费时长，
+	// adaptor 在 validate 阶段探测并写进 seconds。按秒模型必须同时给 seconds 与 size。
+	"seedance-2.0-fast-m1": 0.11 / USD2RMB,
+	"seedance-2.0-m1":      0.13 / USD2RMB,
 	// seedance-2.6-m3（MegaAI，type=64）2026-12-19 接入：
 	// 对外名去掉上游档位里的 flash（上游真实商品名 seedance-2.6-flash-m3）。
 	// 上游**按输出秒数**计费，且参考视频会改变单价（元/秒）：
