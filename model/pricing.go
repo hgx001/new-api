@@ -580,6 +580,17 @@ func isAllowedPricingModel(name string) bool {
 	if name == "seedance-2.6-flash-m1" {
 		return true
 	}
+	// seedance-2.6-flash（MegaAI，type=64，2026-12-23 新增**聚合商品**）：
+	// 一个对客名字、两条执行链路 —— 优先便宜的 seedance-2.6-flash-m1
+	// （480p/720p/1080p），确定未受理的失败兜底贵的 seedance-2.6-m3。
+	// 对客定价按**贵的 m3**：720p ¥0.21（带参考 ¥0.37）、1080p ¥0.45（带参考 ¥0.83），
+	// 480p 只有 m1 能跑、沿用 ¥0.14。
+	//
+	// ⚠️ 精确匹配：上游自己也有一个同名但更贵的 `seedance-2.6-flash`（0.1852/秒），
+	// 前缀匹配会把一堆未定价变体带进广场。
+	if name == "seedance-2.6-flash" {
+		return true
+	}
 	// z-seedance-2.6（有赞 Wan3，type=63，2026-12-19 接入）：
 	// 对外名去掉上游档位里的 flash（上游真实商品 ID o-seedance-2.6-flash）。
 	// 与 seedance-2.6-m3 同价（用户口径「定价一样」）：720P ¥0.20/秒、1080P ¥0.50/秒，

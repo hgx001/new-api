@@ -186,6 +186,31 @@ const Seedance26M3UpstreamModel = "seedance-2.6-flash-m3"
 // ⚠️ 本站只接常规生成：上游另外支持的「视频编辑 / 延长」不在本次接入范围。
 const Seedance26FlashM1Model = "seedance-2.6-flash-m1"
 
+// Seedance26FlashModel 是 2026-12-23 新增的**聚合商品** `seedance-2.6-flash`：
+// 一个对客名字、两条执行链路（都是同一上游 MegaAI 的 2.6 flash 档）。
+//
+//	优先（成本低） seedance-2.6-flash-m1：上游 480p 0.09 / 720p 0.15 / 1080p 0.40
+//	兜底（成本高） seedance-2.6-flash-m3：上游 720p 0.16 / 0.32、1080p 0.40 / 0.78
+//
+// 为什么优先 m1：**每一档 m1 都比 m3 便宜**（720p 0.15 < 0.16、1080p 同价但不随参考视频涨价），
+// 而且 m1 多支持 480p。所以「优先价格低的」在这两条链路上恒等于「先发 m1」。
+//
+// **对客定价按贵的那个（m3）**（用户 2026-12-23 口径）：720p ¥0.21（带参考 ¥0.37）、
+// 1080p ¥0.45（带参考 ¥0.83）；480p 只有 m1 能跑，沿用 m1 的 ¥0.14。
+// 所以走 m1 时毛利更高，走 m3 兜底时也不亏。
+//
+// ⚠️ 计费秒数与 m1 同口径（参考视频总时长并入计费），**不能再按 m3 的口径**只算输出秒：
+// m1 的实际成本 = (生成 + 参考视频) × 0.15，只收生成秒会在长参考视频的单上倒挂。
+// 所以本模型进 megabyaiRefVideoSecondsBilledModels。
+//
+// ⚠️ 兜底只对「确定未受理」的 4xx/5xx 生效（见 controller/relay_task_fallback.go），
+// 且 **480p 请求不兜底**（m3 没有 480p 档，硬转会被目标 adaptor 本地 400）。
+//
+// ⚠️ 与上游同名的 `seedance-2.6-flash`（0.1852/秒）**不是同一个商品**：
+// 适配器里必须显式把它映射到 m1（见 megabyaiUpstreamModels），
+// 漏配时会按恒等映射把请求发给上游那个贵档，等于白烧差价。
+const Seedance26FlashModel = "seedance-2.6-flash"
+
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
 //
 // 上游是两个独立商品（同族但不同价，不能互为别名）：
@@ -250,6 +275,8 @@ var ModelList = []string{
 	Seedance26M3Model,
 	// 2026-12-23 新接入的 2.6 flash-m1（对外名 = 上游名）。
 	Seedance26FlashM1Model,
+	// 2026-12-23 聚合商品：优先 m1、失败兜底 m3（适配器内映射到 m1）。
+	Seedance26FlashModel,
 }
 
 // wan30Model 是走「统一参数 + 分辨率档按次计费」契约的模型名。
@@ -298,6 +325,8 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	Seedance20M1Model:      true,
 	Seedance26M3Model:      true,
 	Seedance26FlashM1Model: true,
+	// 聚合商品：能力/参数与 m1 同构，走同一套统一参数契约。
+	Seedance26FlashModel: true,
 }
 
 // megabyaiResolutionTierModels 是**按分辨率档计价**的模型（其余统一契约模型是固定按次价）。
@@ -327,6 +356,8 @@ var megabyaiPerSecondModels = map[string]bool{
 	Seedance26M3Model:     true,
 	// 2026-12-23 新接入的 2.6 flash-m1：按秒 + 分辨率档，参考视频秒数并入计费。
 	Seedance26FlashM1Model: true,
+	// 聚合商品沿用 m1 的执行口径（见常量注释：只收输出秒会在长参考视频上倒挂）。
+	Seedance26FlashModel: true,
 }
 
 // megabyaiRefVideoSecondsBilledModels 是「参考视频秒数按同价并入计费时长」的模型集合。
@@ -346,6 +377,9 @@ var megabyaiRefVideoSecondsBilledModels = map[string]bool{
 	// seedance-2.6-flash-m1（2026-12-23）：上游原文「计费时长 = 生成时长 +
 	// 全部参考视频的实际总时长」，单价不变 —— 属于「并入秒数」这一类。
 	Seedance26FlashM1Model: true,
+	// 聚合商品走 m1 时同样是「并入秒数」；走 m3 兜底时上游只算输出秒，
+	// 我们仍按并入收 —— 只会多收不会倒挂（成本相差一档，毛利足够覆盖）。
+	Seedance26FlashModel: true,
 }
 
 // megabyaiUpstreamModels 是「对外模型名 → 上游模型名」的兜底表。
@@ -379,6 +413,9 @@ var megabyaiUpstreamModels = map[string]string{
 	Seedance26M3Model: Seedance26M3UpstreamModel,
 	// 对外名保留 flash = 上游名（2026-12-23），恒等映射（渠道无需 model_mapping）。
 	Seedance26FlashM1Model: Seedance26FlashM1Model,
+	// 聚合商品必须显式映射到 m1：上游自己也有一个同名但更贵的 `seedance-2.6-flash`
+	//（0.1852/秒），按恒等映射发出去就等于白烧差价（2026-12-23）。
+	Seedance26FlashModel: Seedance26FlashM1Model,
 }
 
 // wan30LockedTier 是「固定分辨率 + 固定时长」的档位。
@@ -619,6 +656,40 @@ var seedance26FlashM1SizeRatios = map[string]float64{
 	"1080p": 0.45 / 0.14,
 }
 
+// seedance26Flash 聚合商品的对外倍率（基准 = 480p ¥0.14/秒）。
+//
+// 720p / 1080p 采用**贵的那档（m3）**的对外价（用户 2026-12-23 口径），
+// 480p 只有 m1 能跑，沿用 m1 的 0.14：
+//
+//	480p  0.14 → 1.0000
+//	720p  0.21 → 1.5000
+//	1080p 0.45 → 3.2143
+var seedance26FlashSizeRatios = map[string]float64{
+	"480p":  1.0,
+	"720p":  0.21 / 0.14,
+	"1080p": 0.45 / 0.14,
+}
+
+// 带参考视频的对外秒价 ÷ 同上基准：
+//
+//	480p  0.14 → 1.0000（m1 带参考视频不改单价）
+//	720p  0.37 → 2.6429（m3 带参考价）
+//	1080p 0.83 → 5.9286
+var seedance26FlashRefVideoSizeRatios = map[string]float64{
+	"480p":  1.0,
+	"720p":  0.37 / 0.14,
+	"1080p": 0.83 / 0.14,
+}
+
+// seedance26Flash 素材/时长口径与两个执行档一致（都是 4–30 秒、10 图 / 5 视频 / 5 音频）。
+const (
+	seedance26FlashMaxReferenceImages = 10
+	seedance26FlashMaxReferenceVideos = 5
+	seedance26FlashMaxReferenceAudios = 5
+	seedance26FlashMinSeconds         = 4
+	seedance26FlashMaxSeconds         = 30
+)
+
 // seedance26FlashM1 素材/时长口径：上游原文「4–30 秒，最多 10 张图片、5 段视频和 5 段音频」。
 const (
 	seedance26FlashM1MaxReferenceImages = 10
@@ -779,6 +850,18 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MaxAudios:         seedance26FlashM1MaxReferenceAudios,
 		MinSeconds:        seedance26FlashM1MinSeconds,
 		MaxSeconds:        seedance26FlashM1MaxSeconds,
+	},
+	// 聚合商品：档位与执行档相同，但倍率按**贵的 m3** 的对外价（480p 沿用 m1）。
+	Seedance26FlashModel: {
+		Resolutions:        seedance26FlashM1Resolutions,
+		DefaultResolution:  seedance26FlashM1DefaultResolution,
+		SizeRatios:         seedance26FlashSizeRatios,
+		RefVideoSizeRatios: seedance26FlashRefVideoSizeRatios,
+		MaxImages:          seedance26FlashMaxReferenceImages,
+		MaxVideos:          seedance26FlashMaxReferenceVideos,
+		MaxAudios:          seedance26FlashMaxReferenceAudios,
+		MinSeconds:         seedance26FlashMinSeconds,
+		MaxSeconds:         seedance26FlashMaxSeconds,
 	},
 }
 

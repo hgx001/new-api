@@ -488,6 +488,19 @@ var defaultModelPrice = map[string]float64{
 	// ⚠️ 这里只写 **480p 基准秒价**；720p / 1080p 由 megabyai 的
 	// seedance26FlashM1SizeRatios 乘上去，两处必须成对改。
 	"seedance-2.6-flash-m1": 0.14 / USD2RMB,
+	// seedance-2.6-flash（MegaAI，type=64）2026-12-23 新增**聚合商品**：
+	// 优先便宜的 seedance-2.6-flash-m1，确定未受理的失败兜底贵的 seedance-2.6-m3。
+	//
+	// 对客定价按**贵的 m3**（用户 2026-12-23 口径）：
+	//
+	//	480p  0.14（只有 m1 能跑，沿用 m1 的价）
+	//	720p  0.21（带参考 0.37）
+	//	1080p 0.45（带参考 0.83）
+	//
+	// ⚠️ 这里只写 **480p 基准秒价**；其余档与带参考视频由 megabyai 的
+	// seedance26FlashSizeRatios / seedance26FlashRefVideoSizeRatios 乘上去，
+	// 两处必须成对改。
+	"seedance-2.6-flash": 0.14 / USD2RMB,
 	// z-seedance-2.6（有赞 Wan3，type=63）2026-12-19 接入：
 	// 对外名去掉上游档位里的 flash（上游真实商品 ID z-seedance-2.6-flash）。
 	// 与 seedance-2.6-m3 同价（用户 2026-12-19 口径「定价一样」）——

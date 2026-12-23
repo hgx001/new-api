@@ -54,6 +54,12 @@ func taskSubmitFallbackTarget(execModel, routeOrigin string) (string, bool) {
 	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance20FastDoubaoModel {
 		return seedanceroute_setting.Seedance20FastM1FallbackModel, true
 	}
+	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance26FlashModel {
+		// 聚合商品 seedance-2.6-flash（2026-12-23）：在售链路恒为「先发便宜的 m1」，
+		// 所以执行模型 == 这个商品名时失败，兜底到贵的 m3（计费仍按商品口径）。
+		// 480p 请求不兜底（m3 没有 480p 档），见 applyTaskSubmitFallback 的档位闸。
+		return seedanceroute_setting.Seedance26FlashM3FallbackModel, true
+	}
 	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance20StdDoubaoModel {
 		// 2.0 标准版（2026-12-22 用户口径「同样的」）：同价同档（480p ¥0.13 /
 		// 720p ¥0.25），兜底 seedance-2.0-m1 不改账单。
@@ -158,6 +164,20 @@ func normalizeFallbackResolution(raw string) string {
 // applyTaskSubmitFallback 把请求、执行模型与源模型计费口径切换到兜底目标。
 //
 // 返回 false 表示缺必要信息、不切换（调用方继续返回原错误）。
+// fallbackTaskResolution 从待重提的请求体里读客户的分辨率（已归一为小写档位名）。
+//
+// 只用于「兜底目标是否支持这个档位」的闸门判定，不参与计费：
+// 计费口径已经在第一轮由源模型定死（ContextKeyRouteBillingSizeRatio）。
+func fallbackTaskResolution(raw []byte) string {
+	var probe struct {
+		Resolution string `json:"resolution"`
+	}
+	if err := common.Unmarshal(raw, &probe); err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(probe.Resolution))
+}
+
 func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam, taskErr *dto.TaskError) bool {
 	if c == nil || c.Request == nil || info == nil || retryParam == nil {
 		return false
@@ -195,6 +215,13 @@ func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryP
 	}
 	raw, err := storage.Bytes()
 	if err != nil {
+		return false
+	}
+	// 档位闸（2026-12-23）：聚合商品 480p 只有 m1 能跑，m3 目录里没有 480p，
+	// 硬转会被目标 adaptor 本地 400（客户看到的是一条自造的「分辨率不支持」，
+	// 而不是真实的首轮失败原因）。这种情况直接不兜底，把原错误还给客户。
+	if target == seedanceroute_setting.Seedance26FlashM3FallbackModel &&
+		strings.EqualFold(fallbackTaskResolution(raw), "480p") {
 		return false
 	}
 	newRaw, err := buildFallbackTaskBody(raw, target)

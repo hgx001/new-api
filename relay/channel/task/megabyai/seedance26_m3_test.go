@@ -293,3 +293,83 @@ func TestSeedance26FlashM1Listed(t *testing.T) {
 	}
 	require.True(t, listed[Seedance26FlashM1Model], "新模型必须在渠道模型清单里")
 }
+
+// ════════════════════════════════════════════════════════════════════════════
+// 聚合商品 seedance-2.6-flash（2026-12-23）
+//
+//	优先 m1（成本低、支持 480p）→ 失败兜底 m3（贵档）
+//	对客定价按**贵的 m3**：720p 0.21/0.37、1080p 0.45/0.83；480p 沿用 m1 的 0.14
+//
+// ════════════════════════════════════════════════════════════════════════════
+func TestSeedance26FlashAggregateCapsAndPricing(t *testing.T) {
+	caps := capabilityFor(Seedance26FlashModel)
+
+	assert.Equal(t, []string{"480p", "720p", "1080p"}, caps.Resolutions)
+	assert.Equal(t, "480p", caps.defaultResolution(), "缺省下发最低价档")
+	require.Equal(t, 10, caps.MaxImages)
+	require.Equal(t, 5, caps.MaxVideos)
+	require.Equal(t, 5, caps.MaxAudios)
+	require.Equal(t, 4, caps.MinSeconds)
+	require.Equal(t, 30, caps.MaxSeconds)
+
+	// 基准 = 480p 0.14；720p / 1080p 用**贵档 m3** 的对外价（0.21 / 0.45）。
+	assert.InDelta(t, 1.0, caps.SizeRatios["480p"], 1e-12)
+	assert.InDelta(t, 0.21/0.14, caps.SizeRatios["720p"], 1e-12)
+	assert.InDelta(t, 0.45/0.14, caps.SizeRatios["1080p"], 1e-12)
+	// 带参考视频：480p 与 m1 同价（不变），720p/1080p 取 m3 的带参考价。
+	assert.InDelta(t, 1.0, caps.RefVideoSizeRatios["480p"], 1e-12)
+	assert.InDelta(t, 0.37/0.14, caps.RefVideoSizeRatios["720p"], 1e-12)
+	assert.InDelta(t, 0.83/0.14, caps.RefVideoSizeRatios["1080p"], 1e-12)
+}
+
+func TestSeedance26FlashAggregateMapsToCheapTier(t *testing.T) {
+	require.True(t, megabyaiPerSecondModels[Seedance26FlashModel], "按秒 + 分辨率档")
+	require.True(t, megabyaiRefVideoSecondsBilledModels[Seedance26FlashModel],
+		"计费秒数跟 m1 走（含参考视频），否则长参考视频单会倒挂")
+	require.True(t, megabyaiUnifiedContractModels[Seedance26FlashModel], "走统一参数契约")
+	require.Equal(t, Seedance26FlashM1Model, megabyaiUpstreamModels[Seedance26FlashModel],
+		"必须映射到便宜的 m1；上游那个同名的 seedance-2.6-flash 更贵，恒等映射会白烧差价")
+}
+
+func TestSeedance26FlashAggregateBillingTiers(t *testing.T) {
+	cases := []struct {
+		name     string
+		raw      string
+		wantSize float64
+	}{
+		{name: "480p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"480p","duration":5}`, wantSize: 1.0},
+		{name: "720p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"720p","duration":5}`, wantSize: 0.21 / 0.14},
+		{name: "1080p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"1080p","duration":5}`, wantSize: 0.45 / 0.14},
+		// 「带参考视频」的 0.37 倍率要有真实 MP4 才走得到（validate 会 fail-loud 探测
+		// 参考视频秒数），这里不造外网素材；该路径由
+		// TestM1ReferenceVideoSecondsProbedIntoBilling 用本地 httptest 覆盖，
+		// 倍率值本身由 TestSeedance26FlashAggregateCapsAndPricing 锁定。
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runChainWithModel(t, tc.raw, Seedance26FlashModel, "")
+			require.Nil(t, result.taskErr, "应通过入口校验: %+v", result.taskErr)
+			assert.InDelta(t, tc.wantSize, result.ratios["size"], 1e-9)
+			assert.InDelta(t, float64(5), result.ratios["seconds"], 1e-9)
+			assert.Equal(t, Seedance26FlashM1Model, result.body["model"],
+				"实际下发给上游的是便宜的 m1")
+		})
+	}
+}
+
+func TestSeedance26FlashAggregateGateFailsLoud(t *testing.T) {
+	for _, tc := range []struct{ name, raw, code string }{
+		{name: "4k 不支持", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"4k","duration":5}`, code: "invalid_resolution"},
+		{name: "3 秒越界", raw: `{"model":"seedance-2.6-flash","prompt":"p","duration":3}`, code: "invalid_duration"},
+		{name: "6 段参考视频超限", raw: `{"model":"seedance-2.6-flash","prompt":"p","duration":5,"metadata":{"input":{"media":[` +
+			`{"type":"reference_video","url":"https://e.com/1.mp4"},{"type":"reference_video","url":"https://e.com/2.mp4"},` +
+			`{"type":"reference_video","url":"https://e.com/3.mp4"},{"type":"reference_video","url":"https://e.com/4.mp4"},` +
+			`{"type":"reference_video","url":"https://e.com/5.mp4"},{"type":"reference_video","url":"https://e.com/6.mp4"}]}}}`, code: "invalid_input_reference"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runChainWithModel(t, tc.raw, Seedance26FlashModel, "")
+			require.NotNil(t, result.taskErr, "必须本地拒绝")
+			assert.Equal(t, tc.code, result.taskErr.Code)
+		})
+	}
+}

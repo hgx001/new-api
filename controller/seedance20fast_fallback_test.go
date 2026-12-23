@@ -13,6 +13,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/relay/channel/task/megabyai"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,4 +96,31 @@ func TestApplyTaskSubmitFallbackKeepsSeedance20FastAsOrigin(t *testing.T) {
 	require.NoError(t, common.Unmarshal(raw, &got))
 	assert.Equal(t, "seedance-2.0-fast-m1", got["model"])
 	assert.Equal(t, "720p", got["resolution"], "resolution 归一成小写档位")
+}
+
+// 聚合商品 seedance-2.6-flash（2026-12-23）：执行档恒为便宜的 m1，
+// 失败兜底到贵的 m3；480p 请求不兜底（m3 没有 480p 档）。
+func TestSeedance26FlashAggregateFallbackTargetAnd480pGate(t *testing.T) {
+	target, ok := taskSubmitFallbackTarget(seedanceroute_setting.Seedance26FlashModel,
+		seedanceroute_setting.Seedance26FlashModel)
+	require.True(t, ok, "聚合商品必须有兜底目标")
+	assert.Equal(t, seedanceroute_setting.Seedance26FlashM3FallbackModel, target,
+		"兜底到贵的 m3（用对外公开名，不是上游真名）")
+
+	// 480p 档位闸：命中 m3 目标但请求是 480p → 不兜底。
+	raw := []byte(`{"model":"seedance-2.6-flash","prompt":"p","resolution":"480p","duration":5}`)
+	assert.Equal(t, "480p", fallbackTaskResolution(raw))
+	assert.Equal(t, "", fallbackTaskResolution([]byte(`{"model":"m","prompt":"p"}`)))
+
+	// 720p 请求照旧兜底：档位闸只拦 480p。
+	for _, res := range []string{"720p", "1080p", "720P"} {
+		assert.NotEmpty(t, fallbackTaskResolution([]byte(`{"resolution":"`+res+`"}`)))
+	}
+}
+
+// 常量一致性：接缝处重复写的名字必须与 megabyai 常量同值。
+func TestSeedance26FlashConstsStayInSync(t *testing.T) {
+	assert.Equal(t, megabyai.Seedance26FlashM1Model, seedanceroute_setting.Seedance26FlashM1Model)
+	assert.Equal(t, megabyai.Seedance26M3Model, seedanceroute_setting.Seedance26FlashM3FallbackModel,
+		"兜底目标必须是公开名 seedance-2.6-m3（上游真名在我们的渠道里不存在）")
 }
