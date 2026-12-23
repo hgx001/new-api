@@ -17,7 +17,8 @@ package youzanwan3
 // 对外定价与 seedance-2.6-m3 相同（用户 2026-12-19「定价一样」）：
 // 720P ¥0.20/秒、1080P ¥0.50/秒；参考视频秒数并入计费（与上游 present 同构）。
 //
-// 对外名 z-seedance-2.6，上游真名 z-seedance-2.6-flash。
+// 对外名 z-seedance-2.6，上游真名 o-seedance-2.6-flash（2026-12-23 替换旧
+// z-seedance-2.6-flash：旧 ID 已从有赞目录下架）。
 // 映射由本 adaptor 的 upstreamModelFor 负责，渠道不应再配 model_mapping ——
 // 重复映射会让 BuildRequestBody 把 req.Model 换成上游名后再映射一次（2026-12-21 故障）。
 
@@ -49,7 +50,7 @@ func TestZSeedance26Registered(t *testing.T) {
 		"按秒 + 分辨率分档，不能进 TaskPerCallModels")
 
 	// 渠道 model_mapping 若把对外名映射成上游名，BuildRequestBody 会拿上游名再映射一次；
-	// 这里必须幂等放行，否则报 unsupported Youzan Wan3 model "z-seedance-2.6-flash"。
+	// 这里必须幂等放行，否则报 unsupported Youzan Wan3 model "o-seedance-2.6-flash"。
 	idempotent, err := upstreamModelFor(zSeedance26UpstreamModel)
 	require.NoError(t, err, "上游真名再映射一次不能报错")
 	assert.Equal(t, zSeedance26UpstreamModel, idempotent)

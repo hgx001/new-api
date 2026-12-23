@@ -913,7 +913,7 @@ func TestGetModelListExposesYouzanModels(t *testing.T) {
 	// 2026-12-18 上游在售 happywan-orbi / z-happywan-prime（系列:happywan
 	// 新商品，公开名 == 上游 ID，按输出秒数 × 分辨率档计费）。
 	// 2026-12-19 上游在售 z-seedance-2.6（SD2.6 Flash，对外名去 flash，
-	// 上游真实 ID z-seedance-2.6-flash，720P/1080P 按秒、参考视频秒数并入计费）。
+	// 上游真实 ID o-seedance-2.6-flash，720P/1080P 按秒、参考视频秒数并入计费）。
 	require.Equal(t, []string{
 		"wan3.0-video", "wan3.0-video-prime", "wan-3.0-pro",
 		"wan-3.0", "SJ-wan3-prime", "hk-wan3", "wan3.0-video-px",
