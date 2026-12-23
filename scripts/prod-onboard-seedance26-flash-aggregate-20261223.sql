@@ -33,13 +33,13 @@ CREATE TABLE bak_20261223_flash_agg_modelprice AS
   SELECT key, value FROM options WHERE key = 'ModelPrice';
 
 -- ── 1. 渠道 33 模型清单（幂等追加）──
+-- ⚠️ 判据必须按「逗号分隔的完整 token」比对：模糊写 LIKE '%seedance-2.6-flash%'
+-- 会被已经存在的 `seedance-2.6-flash-m1` 命中，导致这条语句静默什么也不做
+-- （2026-12-23 首次执行就踩到，渠道清单里没加上聚合名）。
 UPDATE channels
-SET models = CASE
-    WHEN models LIKE '%seedance-2.6-flash%' THEN models
-    WHEN models LIKE '%seedance-2.6-m3%' THEN models || ',seedance-2.6-flash'
-    ELSE models || ',seedance-2.6-m3,seedance-2.6-flash'
-  END
-WHERE id = 33;
+SET models = models || ',seedance-2.6-flash'
+WHERE id = 33
+  AND (',' || models || ',') NOT LIKE '%,seedance-2.6-flash,%';
 
 -- ── 2. abilities：default 组 + ch33 ──
 INSERT INTO abilities ("group", model, channel_id, enabled, priority, weight, tag)
