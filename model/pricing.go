@@ -399,6 +399,12 @@ func isAllowedPricingModel(name string) bool {
 	if name == "kimi-k3.1-pro" {
 		return true
 	}
+	// 自部署破甲模型（2026-12-21 上架，渠道「自部署 破甲 Qwen3.5-9B（Mac）」，type 1）：
+	//   Mac 上 llama.cpp 跑 9B Q4，经 SSH 反向隧道暴露给 new-api（default 分组）。
+	//   定价参照 DeepSeek 高峰档：输入 ¥2/1M、输出 ¥8/1M，缓存命中为正价 1/5（¥0.4/1M）。
+	if name == "qwen3.5-9b-heretic" {
+		return true
+	}
 	// Youkou 直连文本模型
 	if name == "deepseek-v4-flash" {
 		return true

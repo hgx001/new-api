@@ -19,6 +19,16 @@ func TestIsAllowedPricingModelSelfHostedASR(t *testing.T) {
 	}
 }
 
+// 自部署破甲 9B（2026-12-21，渠道「自部署 破甲 Qwen3.5-9B（Mac）」，default 分组）：
+// Mac 上 llama.cpp + SSH 反向隧道；定价参照 DeepSeek 高峰档（¥2/¥8 每百万，缓存命为正价 1/5）。
+func TestIsAllowedPricingModelSelfHostedHeretic(t *testing.T) {
+	require.True(t, isAllowedPricingModel("qwen3.5-9b-heretic"),
+		"self-hosted heretic model must show in pricing square")
+	// 上游权重名带 -UNCENSORED-heretic 的原始文件名不能被误放行（客户侧只看别名）
+	assert.False(t, isAllowedPricingModel("DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic"),
+		"raw gguf name must not be exposed")
+}
+
 func TestIsAllowedPricingModelWanVideo(t *testing.T) {
 	allowed := []string{
 		"wan3.0-video",
