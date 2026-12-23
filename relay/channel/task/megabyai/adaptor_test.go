@@ -29,8 +29,10 @@ func TestModelListContainsSD25AndWan30(t *testing.T) {
 	// 不支持参考视频）。
 	// 2026-12-22：新增按秒的 seedance-2.0-fast-m1 / seedance-2.0-m1
 	// （480p/720p 两档，参考视频秒数并入计费）。
+	// 2026-12-23：新增 seedance-2.6-flash-m1（对外名**保留 flash**，480p/720p/1080p
+	// 三档按秒，参考视频只并入秒数不改单价）。
 	require.Equal(t,
-		[]string{"sd-2.5", "wan-3.0-megabyai-retired", "seedance2.5-特惠", "T3-seedance-2.5", "T3-seedance-2.5-flash", "T3-seedance-2.5-特惠", "T1-seedance-2.5-720", "T1-seedance-2.6-flash", "T5-seedance-2.5", "seedance-2.0-fast-m5", "seedance-2.0-m5", "seedance-2.0-fast-m1", "seedance-2.0-m1", "seedance-2.6-m3"},
+		[]string{"sd-2.5", "wan-3.0-megabyai-retired", "seedance2.5-特惠", "T3-seedance-2.5", "T3-seedance-2.5-flash", "T3-seedance-2.5-特惠", "T1-seedance-2.5-720", "T1-seedance-2.6-flash", "T5-seedance-2.5", "seedance-2.0-fast-m5", "seedance-2.0-m5", "seedance-2.0-fast-m1", "seedance-2.0-m1", "seedance-2.6-m3", "seedance-2.6-flash-m1"},
 		(&TaskAdaptor{}).GetModelList())
 	require.Equal(t, "MegaAI", (&TaskAdaptor{}).GetChannelName())
 }

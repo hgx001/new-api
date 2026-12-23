@@ -136,17 +136,21 @@ const T5Seedance25Model = "T5-seedance-2.5"
 // 本站只接**常规生成**（文生/首帧/首尾帧/多素材参考）：编辑与延长的入参语义、
 // 「延长只计新增秒数」的计费口径都没有实现，不在本次接入范围内。
 //
-// 上游**参考视频会改变单价**（元/秒）：
+// 上游**参考视频会改变单价**（元/秒）。2026-12-23 上游改价后：
 //
-//	720p  无参考 ¥0.10、带参考 ¥0.19
-//	1080p 无参考 ¥0.40、带参考 ¥0.78
+//	720p  无参考 ¥0.16、带参考 ¥0.32   ← 旧价 0.10 / 0.19
+//	1080p 无参考 ¥0.40、带参考 ¥0.78   ← 未变
 //
-// 对外售价各档 **+¥0.10/秒**（用户 2026-12-19 口径「加 0.1 元/秒 各个档位」）：
+// 对外售价各档 **+¥0.05/秒**（用户 2026-12-23 口径「和 m1 一样，各档加 0.05」；
+// 2026-12-19 那版是各档 +¥0.10，已作废）：
 //
-//	720p  0.20 / 0.29
-//	1080p 0.50 / 0.88
+//	720p  0.21 / 0.37
+//	1080p 0.45 / 0.83
 //
-// 基准价（720p 无参考 ¥0.20/秒）落在 defaultModelPrice，其余三档由
+// ⚠️ 旧对外价 720p 0.20 / 0.29 在上游涨到 0.16 / 0.32 之后，
+// 「带参考视频」那档已经是**卖一张亏一张**（0.29 < 0.32），必须随上游同步改。
+//
+// 基准价（720p 无参考 ¥0.21/秒）落在 defaultModelPrice，其余三档由
 // seedance26M3SizeRatios / seedance26M3RefVideoSizeRatios 乘上去，改价必须成对改。
 const Seedance26M3Model = "seedance-2.6-m3"
 
@@ -155,6 +159,32 @@ const Seedance26M3Model = "seedance-2.6-m3"
 // 渠道 model_mapping 与 megabyaiUpstreamModels 都必须把它配到位：漏配时
 // resolveMegabyaiUpstreamModel 会把对外名原样发给上游 → 上游 404。
 const Seedance26M3UpstreamModel = "seedance-2.6-flash-m3"
+
+// Seedance26FlashM1Model 是 2026-12-23 新接入的 Seedance 2.6 m1 档（同一上游 MegaAI）。
+//
+// **对外名保留 flash**（用户 2026-12-23 拍板）：上游还有一个同族但更贵的商品
+// 叫 `seedance-2.6-m1`（720p ¥0.58/秒、支持 4K），去掉 flash 会与它撞名，
+// 将来接入那个高档商品就无处安放。所以对外名 = 上游名 = `seedance-2.6-flash-m1`。
+//
+// 上游目录（/api/pricing）原文：「支持文生视频、首帧、首尾帧和多素材参考。
+// 可生成 4–30 秒视频，支持 480p、720p 和 1080p，默认 720p。最多参考 10 张图片、
+// 5 段视频和 5 段音频。支持 16:9、9:16、4:3、3:4、1:1、21:9，提供参考视频或首尾帧时
+// 可选自适应比例。带参考视频：按单价计费，计费时长 = 生成时长 + 全部参考视频的实际总时长。」
+//
+// 上游秒价（2026-12-23，参考视频**不改单价**，只把参考视频秒数并入计费时长）：
+//
+//	480p  ¥0.09   720p ¥0.15   1080p ¥0.40
+//
+// 对外各档 **+¥0.05/秒**（用户 2026-12-23 口径「每个档位加价 0.05」）：
+//
+//	480p  0.14   720p 0.20   1080p 0.45
+//
+// 基准价 = 480p ¥0.14（最低档 = 广场徽标），720p/1080p 由
+// seedance26FlashM1SizeRatios 乘上去；参考视频只并入秒数（见
+// megabyaiRefVideoSecondsBilledModels），所以**不配** RefVideoSizeRatios。
+//
+// ⚠️ 本站只接常规生成：上游另外支持的「视频编辑 / 延长」不在本次接入范围。
+const Seedance26FlashM1Model = "seedance-2.6-flash-m1"
 
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
 //
@@ -218,6 +248,8 @@ var ModelList = []string{
 	Seedance20FastM1Model,
 	Seedance20M1Model,
 	Seedance26M3Model,
+	// 2026-12-23 新接入的 2.6 flash-m1（对外名 = 上游名）。
+	Seedance26FlashM1Model,
 }
 
 // wan30Model 是走「统一参数 + 分辨率档按次计费」契约的模型名。
@@ -265,6 +297,7 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	Seedance20FastM1Model:  true,
 	Seedance20M1Model:      true,
 	Seedance26M3Model:      true,
+	Seedance26FlashM1Model: true,
 }
 
 // megabyaiResolutionTierModels 是**按分辨率档计价**的模型（其余统一契约模型是固定按次价）。
@@ -292,6 +325,8 @@ var megabyaiPerSecondModels = map[string]bool{
 	Seedance20FastM1Model: true,
 	Seedance20M1Model:     true,
 	Seedance26M3Model:     true,
+	// 2026-12-23 新接入的 2.6 flash-m1：按秒 + 分辨率档，参考视频秒数并入计费。
+	Seedance26FlashM1Model: true,
 }
 
 // megabyaiRefVideoSecondsBilledModels 是「参考视频秒数按同价并入计费时长」的模型集合。
@@ -308,6 +343,9 @@ var megabyaiPerSecondModels = map[string]bool{
 var megabyaiRefVideoSecondsBilledModels = map[string]bool{
 	Seedance20FastM1Model: true,
 	Seedance20M1Model:     true,
+	// seedance-2.6-flash-m1（2026-12-23）：上游原文「计费时长 = 生成时长 +
+	// 全部参考视频的实际总时长」，单价不变 —— 属于「并入秒数」这一类。
+	Seedance26FlashM1Model: true,
 }
 
 // megabyaiUpstreamModels 是「对外模型名 → 上游模型名」的兜底表。
@@ -339,6 +377,8 @@ var megabyaiUpstreamModels = map[string]string{
 	Seedance20M1Model:     Seedance20M1Model,
 	// 对外名去掉了 flash，必须显式映射到上游真实商品名。
 	Seedance26M3Model: Seedance26M3UpstreamModel,
+	// 对外名保留 flash = 上游名（2026-12-23），恒等映射（渠道无需 model_mapping）。
+	Seedance26FlashM1Model: Seedance26FlashM1Model,
 }
 
 // wan30LockedTier 是「固定分辨率 + 固定时长」的档位。
@@ -539,27 +579,54 @@ var seedance26M3Resolutions = []string{"720p", "1080p"}
 
 const seedance26M3DefaultResolution = "720p"
 
-// 对外秒价 ÷ 基准价（720p 无参考 ¥0.20/秒）：
+// 对外秒价 ÷ 基准价（720p 无参考 ¥0.21/秒，2026-12-23）：
 //
-//	720p  无参考 0.20 → 1.00
-//	1080p 无参考 0.50 → 2.50
+//	720p  无参考 0.21 → 1.000
+//	1080p 无参考 0.45 → 2.1429
 var seedance26M3SizeRatios = map[string]float64{
 	"720p":  1.0,
-	"1080p": 0.50 / 0.20,
+	"1080p": 0.45 / 0.21,
 }
 
-// 带参考视频的对外秒价 ÷ 基准价（同上基准）：
+// 带参考视频的对外秒价 ÷ 基准价（同上基准 0.21）：
 //
-//	720p  带参考 0.29 → 1.45
-//	1080p 带参考 0.88 → 4.40
+//	720p  带参考 0.37 → 1.7619
+//	1080p 带参考 0.83 → 3.9524
 //
-// ⚠️ 与上游成本比例不是常数（上游 720p 0.19/0.10=1.9、1080p 0.78/0.40=1.95），
-// 因为对外是「各档 +¥0.10/秒」。所以必须按分辨率各配一份倍率，
+// ⚠️ 与上游成本比例不是常数（上游 720p 0.32/0.16=2.0、1080p 0.78/0.40=1.95），
+// 因为对外是「各档 +¥0.05/秒」。所以必须按分辨率各配一份倍率，
 // 不能用单一「参考视频倍率」×「分辨率倍率」拼 —— 那样 1080p 带参考会少收。
 var seedance26M3RefVideoSizeRatios = map[string]float64{
-	"720p":  0.29 / 0.20,
-	"1080p": 0.88 / 0.20,
+	"720p":  0.37 / 0.21,
+	"1080p": 0.83 / 0.21,
 }
+
+// seedance26FlashM1 的分辨率档（上游价目 480p / 720p / 1080p 三档）。
+var seedance26FlashM1Resolutions = []string{"480p", "720p", "1080p"}
+
+// 缺省档取 **480p**（最低价档）：我们按客户请求的分辨率收钱，
+// 留空让上游按它自己的默认 720p 出片 = 按 480p 收钱、按 720p 交付（少收）。
+const seedance26FlashM1DefaultResolution = "480p"
+
+// 对外秒价 ÷ 基准价（480p ¥0.14/秒，各档 +¥0.05）：
+//
+//	480p  0.14 → 1.0000
+//	720p  0.20 → 1.4286
+//	1080p 0.45 → 3.2143
+var seedance26FlashM1SizeRatios = map[string]float64{
+	"480p":  1.0,
+	"720p":  0.20 / 0.14,
+	"1080p": 0.45 / 0.14,
+}
+
+// seedance26FlashM1 素材/时长口径：上游原文「4–30 秒，最多 10 张图片、5 段视频和 5 段音频」。
+const (
+	seedance26FlashM1MaxReferenceImages = 10
+	seedance26FlashM1MaxReferenceVideos = 5
+	seedance26FlashM1MaxReferenceAudios = 5
+	seedance26FlashM1MinSeconds         = 4
+	seedance26FlashM1MaxSeconds         = 30
+)
 
 // seedance26M3 素材/时长口径：上游原文「4–30 秒，最多 10 张图片、5 段视频和 5 段音频」。
 const (
@@ -700,6 +767,18 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MaxAudios:          seedance26M3MaxReferenceAudios,
 		MinSeconds:         seedance26M3MinSeconds,
 		MaxSeconds:         seedance26M3MaxSeconds,
+	},
+	// 2026-12-23 新接入：按秒 + 三档分辨率；参考视频并入秒数、不改单价，
+	// 所以只配 SizeRatios，不配 RefVideoSizeRatios。
+	Seedance26FlashM1Model: {
+		Resolutions:       seedance26FlashM1Resolutions,
+		DefaultResolution: seedance26FlashM1DefaultResolution,
+		SizeRatios:        seedance26FlashM1SizeRatios,
+		MaxImages:         seedance26FlashM1MaxReferenceImages,
+		MaxVideos:         seedance26FlashM1MaxReferenceVideos,
+		MaxAudios:         seedance26FlashM1MaxReferenceAudios,
+		MinSeconds:        seedance26FlashM1MinSeconds,
+		MaxSeconds:        seedance26FlashM1MaxSeconds,
 	},
 }
 

@@ -562,12 +562,22 @@ func isAllowedPricingModel(name string) bool {
 	// seedance-2.6-m3（MegaAI，type=64，2026-12-19 接入）：
 	// Seedance 2.6 档，对外名去掉上游档位的 flash（上游真实商品名
 	// seedance-2.6-flash-m3）。**按输出秒数 + 分辨率档（720p/1080p）**，
-	// 带参考视频单价更高；对外 720p ¥0.20/0.29、1080p ¥0.50/0.88 元每秒
-	// （用户 2026-12-19 口径「各档 +¥0.1/秒」）。
+	// 带参考视频单价更高；对外 720p ¥0.21/0.37、1080p ¥0.45/0.83 元每秒
+	// （用户 2026-12-23 口径「各档 +¥0.05/秒」，随上游改价）。
 	//
 	// ⚠️ 精确匹配：上游还有 seedance-2.6 / seedance-2.6-flash / seedance-2.6-m1
 	// 等未定价变体，前缀匹配会把它们带进广场变成 0 元商品。
 	if name == "seedance-2.6-m3" {
+		return true
+	}
+	// seedance-2.6-flash-m1（MegaAI，type=64，2026-12-23 接入）：
+	// 2.6 m1 档（480p/720p/1080p，4–30 秒，10/5/5 素材），对外各档 +¥0.05/秒。
+	// **对外名保留 flash**：上游另有更贵的 seedance-2.6-m1（0.58/秒、支持 4K），
+	// 去 flash 会撞名。
+	//
+	// ⚠️ 精确匹配：上游还有 seedance-2.6 / seedance-2.6-flash / seedance-2.6-m1 /
+	// seedance-2.6-m3 等变体，前缀匹配会把未定价的变体带进广场变 0 元商品。
+	if name == "seedance-2.6-flash-m1" {
 		return true
 	}
 	// z-seedance-2.6（有赞 Wan3，type=63，2026-12-19 接入）：

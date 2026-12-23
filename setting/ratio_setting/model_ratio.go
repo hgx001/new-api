@@ -462,15 +462,32 @@ var defaultModelPrice = map[string]float64{
 	//	720p  无参考 0.10 / 带参考 0.19
 	//	1080p 无参考 0.40 / 带参考 0.78
 	//
-	// 对外各档 +¥0.10/秒（用户 2026-12-19 口径「加 0.1 元/秒 各个档位」）：
+	// 对外各档 +¥0.05/秒（用户 2026-12-23 口径「和 m1 一样，各档加 0.05」；
+	// 2026-12-19 的「+0.10」已作废）。上游 2026-12-23 把 720p 两档涨到 0.16 / 0.32，
+	// 旧对外价 0.20 / 0.29 的带参考档已经低于成本：
 	//
-	//	720p  0.20 / 0.29
-	//	1080p 0.50 / 0.88
+	//	720p  0.21 / 0.37
+	//	1080p 0.45 / 0.83
 	//
 	// ⚠️ 这里只能写 **720p 无参考** 的基准秒价（最低档 = 广场徽标），
 	// 1080p 与带参考视频三档由 megabyai 的 seedance26M3SizeRatios /
 	// seedance26M3RefVideoSizeRatios 乘上去，两处必须成对改。
-	"seedance-2.6-m3": 0.20 / USD2RMB,
+	"seedance-2.6-m3": 0.21 / USD2RMB,
+	// seedance-2.6-flash-m1（MegaAI，type=64）2026-12-23 接入：
+	// **对外名保留 flash**（用户拍板）：上游另有更贵的同族商品 seedance-2.6-m1
+	//（720p ¥0.58/秒、支持 4K），去 flash 会撞名。所以对外名 = 上游名，
+	// 渠道无需 model_mapping。
+	// 上游按秒 + 分辨率档（参考视频只并入计费秒数、不改单价）：
+	//
+	//	480p  0.09   720p 0.15   1080p 0.40
+	//
+	// 对外各档 +¥0.05/秒：
+	//
+	//	480p  0.14   720p 0.20   1080p 0.45
+	//
+	// ⚠️ 这里只写 **480p 基准秒价**；720p / 1080p 由 megabyai 的
+	// seedance26FlashM1SizeRatios 乘上去，两处必须成对改。
+	"seedance-2.6-flash-m1": 0.14 / USD2RMB,
 	// z-seedance-2.6（有赞 Wan3，type=63）2026-12-19 接入：
 	// 对外名去掉上游档位里的 flash（上游真实商品 ID z-seedance-2.6-flash）。
 	// 与 seedance-2.6-m3 同价（用户 2026-12-19 口径「定价一样」）——
@@ -642,7 +659,7 @@ var defaultModelPrice = map[string]float64{
 	"seedance-2-5":       3.5 / USD2RMB,  // 漫屋 ArcReel 豆包官网 Seedance 2.5（公开短名，上游真名 doubao-seedance-2-5-260628），按次 ¥3.5/次（任意秒数同价，EstimateBilling 返回 nil）；2026-10-12 由 db-seedance-2-5 改名并由 ¥2.0 上调；2026-11-01 由 ¥3.0 上调至 ¥5.0；2026-11-04 由 ¥5.0 下调至 ¥3.5
 	"seedance-2-0":       0.13 / USD2RMB, // 漫屋 ArcReel 豆包官网 Seedance 2.0 **标准版**（上游真名 doubao-seedance-2-0-260128）：**按秒 + 分辨率分档** 480p ¥0.13/秒（基准）、720p ¥0.25/秒（720p 倍率 0.25/0.13 在 manwu adaptor 的 doubaoStandard720PRatio）；时长 4–15 秒、只收参考图（≤9）。2026-11-22 上架（原 ¥0.25/秒固定 720p），2026-12-22 用户口径改价并放开 480p；提交失败由 controller 兑底一次 seedance-2.0-m1（同价）
 	"seedance-2-5-flash": 4.0 / USD2RMB,  // 漫屋 ArcReel 豆包官网 Seedance 2.5 Flash（上游真名 doubao-seedance-2-5-flash-260628）：**按条一口价 ¥4.0/条**（2026-11-23 用户口径，原按秒 ¥0.25/秒，4–30 秒、固定 720p）；EstimateBilling 必须返回 nil（不乘秒数/分辨率倍率），按次认定见 constant.TaskPerCallModels
-	"seedance-2.0fast": 0.11 / USD2RMB, // 漫屋 ArcReel 豆包官网 Seedance 2.0 Fast（公开名，2026-12-22 由 seedance-2-0-fast 改名；上游真名 doubao-seedance-2-0-fast-260128），**按秒 + 分辨率分档**：480p ¥0.11/秒、720p ¥0.18/秒（720p 倍率 0.18/0.11 在 manwu adaptor 的 doubaoFast720PRatio）；时长 4–15 秒、只收参考图（≤9）。提交失败由 controller 兑底一次 seedance-2.0-fast-m1（同价）
+	"seedance-2.0fast":   0.11 / USD2RMB, // 漫屋 ArcReel 豆包官网 Seedance 2.0 Fast（公开名，2026-12-22 由 seedance-2-0-fast 改名；上游真名 doubao-seedance-2-0-fast-260128），**按秒 + 分辨率分档**：480p ¥0.11/秒、720p ¥0.18/秒（720p 倍率 0.18/0.11 在 manwu adaptor 的 doubaoFast720PRatio）；时长 4–15 秒、只收参考图（≤9）。提交失败由 controller 兑底一次 seedance-2.0-fast-m1（同价）
 	// 2026-12-19 豆包 2.0 Mini（上游真名 doubao-seedance-2-0-mini-260615）：按秒 ¥0.06/秒、
 	// 4–15 秒、分辨率 480p/720p 可选。上游 token 单价 23（fast 37 / 标准 46）→ 约为 fast 的 62%，
 	// 所以对外价在 fast 的 ¥0.10/秒 基础上按同比例落到 ¥0.06/秒。

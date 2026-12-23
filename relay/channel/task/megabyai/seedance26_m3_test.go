@@ -7,16 +7,17 @@ package megabyai
 // 上游目录原文（/api/pricing）：720p / 1080p、4–30 秒、最多 10 图 / 5 视频 / 5 音频，
 // **按输出秒数计费**；且**参考视频会改变单价**：
 //
-//	720p  无参考视频 ¥0.10/秒、带参考视频 ¥0.19/秒
-//	1080p 无参考视频 ¥0.40/秒、带参考视频 ¥0.78/秒
+//	720p  无参考视频 ¥0.16/秒、带参考视频 ¥0.32/秒（2026-12-23 上游改价；旧 0.10/0.19）
+//	1080p 无参考视频 ¥0.40/秒、带参考视频 ¥0.78/秒（未变）
 //
-// 用户 2026-12-19 口径：对外名去掉 flash（`seedance-2.6-m3`），售价各档 **+¥0.10/秒**：
+// 用户 2026-12-23 口径：对外各档 **+¥0.05/秒**（旧口径 +¥0.10 作废）；
+// 对外名仍去 flash（`seedance-2.6-m3`）：
 //
-//	720p  0.20 / 0.29
-//	1080p 0.50 / 0.88（元/秒）
+//	720p  0.21 / 0.37
+//	1080p 0.45 / 0.83（元/秒）
 //
-// 基准价（720p 无参考）落在 defaultModelPrice；其余三档由这里的倍率乘上去
-// （目标价 ÷ 0.20 = 1.0 / 1.45 / 2.5 / 4.4）。
+// 基准价（720p 无参考 0.21）落在 defaultModelPrice；其余三档由这里的倍率乘上去
+// （目标价 ÷ 0.21 = 1.0 / 1.7619 / 2.1429 / 3.9524）。
 
 import (
 	"testing"
@@ -81,20 +82,20 @@ func TestSeedance26M3BillingFourTiers(t *testing.T) {
 			name: "720p 带参考视频",
 			raw: `{"model":"seedance-2.6-m3","prompt":"p","resolution":"720p","duration":10,` +
 				`"media":[{"type":"reference_video","url":"https://e.com/v.mp4"}]}`,
-			wantSize:   1.45,
+			wantSize:   0.37 / 0.21,
 			wantSecond: 10,
 		},
 		{
 			name:       "1080p 无参考视频",
 			raw:        `{"model":"seedance-2.6-m3","prompt":"p","resolution":"1080p","duration":30}`,
-			wantSize:   2.5,
+			wantSize:   0.45 / 0.21,
 			wantSecond: 30,
 		},
 		{
 			name: "1080p 带参考视频",
 			raw: `{"model":"seedance-2.6-m3","prompt":"p","resolution":"1080p","duration":30,` +
 				`"media":[{"type":"reference_video","url":"https://e.com/v.mp4"}]}`,
-			wantSize:   4.4,
+			wantSize:   0.83 / 0.21,
 			wantSecond: 30,
 		},
 	}
@@ -199,4 +200,96 @@ func TestSeedance26M3AcceptsZSeedanceFallbackShape(t *testing.T) {
 	for _, forbidden := range []string{"seconds", "size", "media", "metadata"} {
 		assert.NotContains(t, result.body, forbidden, "统一合同不能透传旧字段 %s", forbidden)
 	}
+}
+
+// seedance-2.6-flash-m1（2026-12-23 接入，对外名 = 上游名，保留 flash）
+//
+// 上游秒价 480p 0.09 / 720p 0.15 / 1080p 0.40（参考视频**不改单价**），
+// 对外各档 +¥0.05/秒 → 0.14 / 0.20 / 0.45，基准 480p。
+func TestSeedance26FlashM1Capabilities(t *testing.T) {
+	caps := capabilityFor(Seedance26FlashM1Model)
+
+	assert.Equal(t, []string{"480p", "720p", "1080p"}, caps.Resolutions)
+	assert.Equal(t, "480p", caps.defaultResolution(),
+		"未指定时下发最低价档 480p：留空会让上游按 720p 出片，我们却只收 480p 的钱")
+	require.Equal(t, 10, caps.MaxImages)
+	require.Equal(t, 5, caps.MaxVideos)
+	require.Equal(t, 5, caps.MaxAudios)
+	require.Equal(t, 4, caps.MinSeconds)
+	require.Equal(t, 30, caps.MaxSeconds)
+	require.Empty(t, caps.RefVideoSizeRatios,
+		"上游参考视频不改单价，只并入秒数：不配 RefVideoSizeRatios")
+}
+
+func TestSeedance26FlashM1BillingCategory(t *testing.T) {
+	require.True(t, megabyaiPerSecondModels[Seedance26FlashM1Model], "按秒 + 分辨率档")
+	require.True(t, megabyaiRefVideoSecondsBilledModels[Seedance26FlashM1Model],
+		"上游「计费时长 = 生成时长 + 参考视频总时长」")
+	require.False(t, megabyaiResolutionTierModels[Seedance26FlashM1Model],
+		"不是按次 + 分辨率档")
+	require.Equal(t, Seedance26FlashM1Model, megabyaiUpstreamModels[Seedance26FlashM1Model],
+		"对外名保留 flash = 上游名，恒等映射")
+}
+
+func TestSeedance26FlashM1BillingThreeTiers(t *testing.T) {
+	cases := []struct {
+		name       string
+		raw        string
+		wantSize   float64
+		wantSecond float64
+	}{
+		{name: "480p", raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","resolution":"480p","duration":10}`, wantSize: 1.0, wantSecond: 10},
+		{name: "720p", raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","resolution":"720p","duration":10}`, wantSize: 0.20 / 0.14, wantSecond: 10},
+		{name: "1080p", raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","resolution":"1080p","duration":30}`, wantSize: 0.45 / 0.14, wantSecond: 30},
+		{
+			name: "720p 带参考视频（单价不变，秒数并入靠探测）",
+			raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","resolution":"720p","duration":10,` +
+				`"referenceVideos":["https://e.com/v.mp4"]}`,
+			wantSize:   0.20 / 0.14,
+			wantSecond: 10,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runChainWithModel(t, tc.raw, Seedance26FlashM1Model, "")
+			require.Nil(t, result.taskErr, "应通过入口校验: %+v", result.taskErr)
+			require.Len(t, result.ratios, 2, "按秒档必须同时给 size 与 seconds")
+			assert.InDelta(t, tc.wantSize, result.ratios["size"], 1e-9)
+			assert.InDelta(t, tc.wantSecond, result.ratios["seconds"], 1e-9)
+			assert.Equal(t, Seedance26FlashM1Model, result.body["model"])
+		})
+	}
+}
+
+func TestSeedance26FlashM1GateFailsLoud(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		code string
+	}{
+		{name: "4k 不支持", raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","resolution":"4k","duration":10}`, code: "invalid_resolution"},
+		{name: "3 秒越界", raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","duration":3}`, code: "invalid_duration"},
+		{name: "31 秒越界", raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","duration":31}`, code: "invalid_duration"},
+		{name: "11 张图超限", raw: `{"model":"seedance-2.6-flash-m1","prompt":"p","duration":10,"metadata":{"input":{"media":[` +
+			`{"type":"reference_image","url":"https://e.com/1.png"},{"type":"reference_image","url":"https://e.com/2.png"},` +
+			`{"type":"reference_image","url":"https://e.com/3.png"},{"type":"reference_image","url":"https://e.com/4.png"},` +
+			`{"type":"reference_image","url":"https://e.com/5.png"},{"type":"reference_image","url":"https://e.com/6.png"},` +
+			`{"type":"reference_image","url":"https://e.com/7.png"},{"type":"reference_image","url":"https://e.com/8.png"},` +
+			`{"type":"reference_image","url":"https://e.com/9.png"},{"type":"reference_image","url":"https://e.com/10.png"},` +
+			`{"type":"reference_image","url":"https://e.com/11.png"}]}}}`, code: "invalid_input_reference"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := runChainWithModel(t, tc.raw, Seedance26FlashM1Model, "")
+			require.NotNil(t, result.taskErr, "必须本地拒绝，不能静默改档")
+			assert.Equal(t, tc.code, result.taskErr.Code)
+		})
+	}
+}
+
+func TestSeedance26FlashM1Listed(t *testing.T) {
+	listed := map[string]bool{}
+	for _, model := range (&TaskAdaptor{}).GetModelList() {
+		listed[model] = true
+	}
+	require.True(t, listed[Seedance26FlashM1Model], "新模型必须在渠道模型清单里")
 }
