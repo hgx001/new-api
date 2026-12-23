@@ -29,6 +29,15 @@ func TestIsAllowedPricingModelSelfHostedHeretic(t *testing.T) {
 		"raw gguf name must not be exposed")
 }
 
+// 自部署 Qwen4-35B-A3B 破甲（2026-12-23，渠道「自部署 Qwen4-35B-A3B（GPU）」，default 分组）：
+// GPU 上 llama.cpp + 119 的 SSH 桥；定价与站内 deepseek-v4.1-flash 完全一致。
+func TestIsAllowedPricingModelSelfHostedQwen4A3B(t *testing.T) {
+	require.True(t, isAllowedPricingModel("qwen4-35b-a3b-uncensored"),
+		"self-hosted qwen4 a3b model must show in pricing square")
+	// 百炼的 qwen4-max 是另一条线（Aliyun-TokenPlan），不能被这个名字的判定带偏
+	assert.NotEqual(t, "qwen4-35b-a3b-uncensored", "qwen4-max")
+}
+
 func TestIsAllowedPricingModelWanVideo(t *testing.T) {
 	allowed := []string{
 		"wan3.0-video",

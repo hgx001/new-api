@@ -405,6 +405,15 @@ func isAllowedPricingModel(name string) bool {
 	if name == "qwen3.5-9b-heretic" {
 		return true
 	}
+	// 自部署 Qwen4-35B-A3B 破甲（2026-12-23 上架，渠道「自部署 Qwen4-35B-A3B（GPU）」，type 1）：
+	//   GPU 机器上 llama.cpp 跑 AD-Q4_K_M（imatrix）+ PLE 表 + mmproj，经 119 的 SSH 桥
+	//   （172.18.0.1:18090 → GPU 127.0.0.1:8090 的 qwen4-proxy）暴露给 new-api；default 分组。
+	//   用户口径：定价与 DeepSeek 完全一致 —— 取站内 deepseek-v4.1-flash 的同一组倍率
+	//   （输入 ¥1.6/1M、输出 ¥6.4/1M、缓存命中 ¥0.032/1M）。
+	//   proxy 侧有"视频任务优先"队列：GPU 在渲染视频时文本请求排队，超时才 503。
+	if name == "qwen4-35b-a3b-uncensored" {
+		return true
+	}
 	// Youkou 直连文本模型
 	if name == "deepseek-v4-flash" {
 		return true
