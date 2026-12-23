@@ -31,7 +31,8 @@ import (
 // （否则轮询会打到错误上游）。
 //
 // 安全边界（与项目硬约束一致）：
-//   - 只对「确定未受理」的上游 4xx 拒绝兜底；408/425/429/499 与 5xx 不兜底，
+//   - 上游报错即未受理（2026-12-23 用户拍板）：4xx 拒绝与 5xx 错误都兜底；
+//     只有 408/425/429/499/504/524 这类「提交结果未知/限流/客户端断开」不重提，
 //     防止上游已受理后被重提造成重复扣费；
 //   - 只对条件路由改派到 z-seedance-2.6 的请求生效，直连请求不兜底（m3 是另一套单价）；
 //   - 兜底后计费仍按源模型 seedance2.5-特惠 口径：秒数（含参考视频秒数）与
@@ -68,6 +69,10 @@ func taskSubmitFallbackTarget(execModel, routeOrigin string) (string, bool) {
 }
 
 // shouldFallbackTaskError 判断这次失败是否既允许兜底、又确定没被上游受理。
+//
+// 2026-12-23 用户口径：上游只要报错就说明没有受理，4xx / 5xx 都应触发兜底
+// （此前只认 4xx，导致 503「No available channel」这类明确拒单不兜底）。
+// 仅排除「提交结果未知/限流/客户端断开」的状态码，避免重复扣费与绕过限流。
 func shouldFallbackTaskError(taskErr *dto.TaskError, execModel, routeOrigin string) (string, bool) {
 	target, ok := taskSubmitFallbackTarget(execModel, routeOrigin)
 	if !ok || taskErr == nil || taskErr.LocalError {
@@ -78,11 +83,13 @@ func shouldFallbackTaskError(taskErr *dto.TaskError, execModel, routeOrigin stri
 	case http.StatusRequestTimeout, // 408：提交结果未知，可能已受理
 		http.StatusTooEarly,        // 425
 		http.StatusTooManyRequests, // 429：保留限流语义，不绕过
-		service.ClientClosedRequestStatusCode:
+		service.ClientClosedRequestStatusCode,
+		http.StatusGatewayTimeout, // 504：提交结果未知，可能已受理
+		524:                        // Cloudflare 超时：提交结果未知，可能已受理
 		return "", false
 	}
-	// 只有确定「上游拒单未受理」的 4xx（youzanwan3 把上游拒绝统一包成 400）才重提。
-	if status >= http.StatusBadRequest && status < http.StatusInternalServerError {
+	// 上游明确返回错误（4xx 拒单 / 5xx 报错）都说明未受理，可以重提。
+	if status >= http.StatusBadRequest && status < 600 {
 		return target, true
 	}
 	return "", false
