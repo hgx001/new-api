@@ -278,7 +278,8 @@ func getStaticChannelModelIDs(channelType int) ([]string, bool) {
 		constant.ChannelTypeDashScope,
 		constant.ChannelTypeManwu,
 		constant.ChannelTypeMegaAI,
-		constant.ChannelTypeMiliAPI:
+		constant.ChannelTypeMiliAPI,
+		constant.ChannelTypeApoul:
 		taskAdaptor := relay.GetTaskAdaptor(constant.TaskPlatform(strconv.Itoa(channelType)))
 		if taskAdaptor == nil {
 			return nil, false

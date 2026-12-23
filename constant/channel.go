@@ -91,7 +91,12 @@ const (
 	// 轮询 GET /v1/videos/{id}，取片 GET /v1/videos/{id}/content。
 	// 2026-12-03 接入的第一个模型：ak-seedance2.5（720p 一口价）。
 	ChannelTypeMiliAPI = 72
-	ChannelTypeDummy   = 73 // this one is only for count, do not add any channel after this
+	// ChannelTypeApoul 天灯科技（apoul.com）视频任务渠道：w3.0-spicy
+	// 走 /v1/w3.0-spicy/*-to-video 与 /v1/tasks/{id} 异步接口。
+	// DeepSeek 对话模型使用普通 OpenAI 渠道类型（1），因为同一渠道类型
+	// 不能同时声明聊天端点与 OpenAI Video 端点。
+	ChannelTypeApoul = 73
+	ChannelTypeDummy = 74 // this one is only for count, do not add any channel after this
 
 )
 
@@ -167,8 +172,9 @@ var ChannelBaseURLs = []string{
 	"https://www.xinbiapi.com",                  //68 (心笔 Model Router)
 	"",                                          //69 (视频生成车站)
 	"https://u1133789-a936-c07acd4f.westd.seetacloud.com:8443", //70 (SeetaCloud)
-	"https://ai.kemeitv.cn", //71 (客美 Kemeitv)
+	"https://ai.kemeitv.cn",   //71 (客美 Kemeitv)
 	"https://api.miliapi.com", //72 (米粒 API MiliAPI)
+	"https://apoul.com",       //73 (天灯科技 Apoul)
 }
 
 // GetChannelBaseURL returns the built-in base URL for a channel type.
@@ -249,6 +255,7 @@ var ChannelTypeNames = map[int]string{
 	ChannelTypeSeeta:          "SeetaCloud",
 	ChannelTypeKemeitv:        "客美 Kemeitv",
 	ChannelTypeMiliAPI:        "米粒 API",
+	ChannelTypeApoul:          "天灯科技 Apoul",
 	// 2026-11-23 重新接入（T3-seedance-2.5）。退役期间这张表里没有 64，
 	// GetChannelTypeName(64) 会返回 "Unknown" —— 渠道测试日志与模型归属名都会显示成
 	// unknown。重新上架就把它放回来。

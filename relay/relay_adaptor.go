@@ -32,6 +32,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/siliconflow"
 	"github.com/QuantumNous/new-api/relay/channel/submodel"
 	taskali "github.com/QuantumNous/new-api/relay/channel/task/ali"
+	"github.com/QuantumNous/new-api/relay/channel/task/apoul"
 	taskautodl "github.com/QuantumNous/new-api/relay/channel/task/autodl"
 	taskdashscope "github.com/QuantumNous/new-api/relay/channel/task/dashscope"
 	taskdoubao "github.com/QuantumNous/new-api/relay/channel/task/doubao"
@@ -214,6 +215,8 @@ func GetTaskAdaptor(platform constant.TaskPlatform) channel.TaskAdaptor {
 		// 轮询 GET /v1/videos/{id}，取片 GET /v1/videos/{id}/content。
 		case constant.ChannelTypeMiliAPI:
 			return &miliapi.TaskAdaptor{}
+		case constant.ChannelTypeApoul:
+			return &apoul.TaskAdaptor{}
 		// 2026-11-23 重新接入：MegaAI（newapi.megabyai.cc）2026-11-10 曾因
 		// 「广场零卡片」退役，现重新上架 T3-seedance-2.5，注册分支同步恢复。
 		// 协议：POST {base}/v1/videos 提交、GET /v1/videos/{id} 轮询。

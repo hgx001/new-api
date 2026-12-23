@@ -198,6 +198,10 @@ func resolveTicketArtifactURL(ctx context.Context, task *model.Task, channel *mo
 	case constant.ChannelTypeKemeitv:
 		// 上游 data[0].url 本身就是带签名的临时直链，下游可直取。
 		return resolveKemeitvResultURL(baseURL, channel.Key, proxy, task)
+	case constant.ChannelTypeApoul:
+		// Apoul 结果 URL 需要通过带渠道密钥的任务查询实时获取，且会过期；
+		// 不把渠道凭证交给内部下游，统一回退到本站视频代理。
+		return "", errArtifactNotTicketable
 
 	default:
 		return resolveStoredOrCOSURL(ctx, task.GetResultURL())

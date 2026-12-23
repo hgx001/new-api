@@ -629,6 +629,16 @@ func VideoProxy(c *gin.Context) {
 			c.Writer.WriteHeader(http.StatusFound)
 			return
 		}
+	case constant.ChannelTypeApoul:
+		// Apoul 任务查询返回 output.assets[].url；结果 URL 可能过期，
+		// 每次取片都回查任务获取最新地址。
+		resolved, rerr := resolveApoulResultURL(baseURL, channel.Key, channel.GetSetting().Proxy, task)
+		if rerr != nil {
+			logger.LogError(c.Request.Context(), fmt.Sprintf("Failed to resolve Apoul video URL for task %s: %s", taskID, rerr.Error()))
+			videoProxyError(c, http.StatusBadGateway, "server_error", "Failed to fetch video content")
+			return
+		}
+		videoURL = resolved
 	case constant.ChannelTypeKemeitv:
 		// 客美 Kemeitv：**没有** /content 端点 —— 成片地址在
 		// GET /v1/video/generations/{id} 的 data[0].url 里，且是**带签名的临时直链**。
@@ -851,6 +861,52 @@ func resolveManwuResultURL(baseURL, key, proxy string, task *model.Task) (string
 // 回查要带渠道密钥（上游是 Bearer 鉴权），所以返回的 needsAuth=true ——
 // 但注意：取到的是**上游存储的公网直链**，带 Authorization 回源本身没问题
 // （同 host），只是不能把它透传给客户端。
+func resolveApoulResultURL(baseURL, key, proxy string, task *model.Task) (string, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	queryURL := fmt.Sprintf("%s/v1/tasks/%s", baseURL, url.PathEscape(task.GetUpstreamTaskID()))
+	req, err := http.NewRequest(http.MethodGet, queryURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key)
+	client, err := service.GetHttpClientWithProxy(proxy)
+	if err != nil {
+		return "", err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("apoul task query returned status %d: %s", resp.StatusCode, truncateForError(body))
+	}
+	var detail struct {
+		Status string `json:"status"`
+		Output *struct {
+			Assets []struct {
+				URL string `json:"url"`
+			} `json:"assets"`
+		} `json:"output"`
+	}
+	if err := common.Unmarshal(body, &detail); err != nil {
+		return "", err
+	}
+	if detail.Output != nil {
+		for _, asset := range detail.Output.Assets {
+			if value := strings.TrimSpace(asset.URL); value != "" {
+				return value, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("apoul task has no result url yet (status=%s)", detail.Status)
+}
+
 func resolveKemeitvResultURL(baseURL, key, proxy string, task *model.Task) (string, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
