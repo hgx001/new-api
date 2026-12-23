@@ -39,7 +39,10 @@ func TestShouldFallbackTaskErrorSeedance20Fast(t *testing.T) {
 		{http.StatusUnprocessableEntity, true, "422 = 参数被拒，可以重提"},
 		{http.StatusRequestTimeout, false, "408 = 提交结果未知，重提会重复扣费"},
 		{http.StatusTooManyRequests, false, "429 = 限流，不能绕过"},
-		{http.StatusBadGateway, false, "5xx 可能已受理"},
+		{http.StatusBadGateway, true, "502 上游报错 = 未受理，可以重提"},
+		{http.StatusServiceUnavailable, true, "503 上游报错 = 未受理，可以重提"},
+		{http.StatusGatewayTimeout, false, "504 提交结果未知，重提会重复扣费"},
+		{524, false, "524 提交结果未知，重提会重复扣费"},
 	}
 	for _, tc := range cases {
 		taskErr := &dto.TaskError{StatusCode: tc.status}

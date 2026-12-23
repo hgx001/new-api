@@ -23,7 +23,7 @@ import (
 //
 // 这一组测试盯住 4 个不能错的口径：
 //  1. 只兜底「条件路由改派到 z-seedance-2.6」的请求（直连不兜底，避免计费口径漂移）；
-//  2. 只对「确定未受理」的上游 4xx 拒绝兜底（408/425/429/499/5xx 不重提，防重复扣费）；
+//  2. 上游报错即未受理，4xx / 5xx 都兜底；只有 408/425/429/499/504/524 不重提（防重复扣费/不绕限流）；
 //  3. 兜底请求体按 m3 的入参口径归一（resolution 小写、model 换成 seedance-2.6-m3，其余素材/比例/时长原样带过去）；
 //  4. 兜底后计费仍按源模型 2.5 特惠口径（秒数含参考视频秒数、size 1.0），不按 m3 单价算。
 
@@ -82,8 +82,11 @@ func TestShouldFallbackTaskError(t *testing.T) {
 		{"425 过早", &dto.TaskError{StatusCode: http.StatusTooEarly}, false},
 		{"429 限流", &dto.TaskError{StatusCode: http.StatusTooManyRequests}, false},
 		{"499 客户端断开", &dto.TaskError{StatusCode: service.ClientClosedRequestStatusCode}, false},
-		{"500 可能已受理", &dto.TaskError{StatusCode: http.StatusInternalServerError}, false},
-		{"503 可能已受理", &dto.TaskError{StatusCode: http.StatusServiceUnavailable}, false},
+		{"500 上游报错（未受理）", &dto.TaskError{StatusCode: http.StatusInternalServerError}, true},
+		{"502 上游报错（未受理）", &dto.TaskError{StatusCode: http.StatusBadGateway}, true},
+		{"503 上游无可用渠道（未受理）", &dto.TaskError{StatusCode: http.StatusServiceUnavailable}, true},
+		{"504 提交结果未知", &dto.TaskError{StatusCode: http.StatusGatewayTimeout}, false},
+		{"524 Cloudflare 超时（结果未知）", &dto.TaskError{StatusCode: 524}, false},
 		{"nil", nil, false},
 	}
 	for _, tc := range cases {
