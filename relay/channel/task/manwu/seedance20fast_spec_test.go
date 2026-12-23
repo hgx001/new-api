@@ -133,3 +133,20 @@ func TestSeedance20StdRejectsReferenceVideo(t *testing.T) {
 	require.NotNil(t, taskErr)
 	assert.Equal(t, "invalid_input_reference", taskErr.Code)
 }
+
+// 标准版（seedance-2-0）同样只许 9 张参考图：官网 Video 档上限 9（第 10 张会被静默
+// 丢弃），且兜底目标 seedance-2.0-m1 也只收 9 张。
+func TestSeedance20StdKeepsNineImageLimit(t *testing.T) {
+	images := make([]string, 0, 9)
+	for i := 0; i < 9; i++ {
+		images = append(images, fmt.Sprintf(`"https://cdn.example.com/%d.png"`, i))
+	}
+	body := fmt.Sprintf(`{"model":"seedance-2-0","prompt":"x","duration":5,"images":[%s]}`, strings.Join(images, ","))
+	c, info, a := postVideoCtx(t, body)
+	require.Nil(t, a.ValidateRequestAndSetAction(c, info), "9 张参考图必须受理")
+
+	images = append(images, `"https://cdn.example.com/9.png"`)
+	body = fmt.Sprintf(`{"model":"seedance-2-0","prompt":"x","duration":5,"images":[%s]}`, strings.Join(images, ","))
+	c, info, a = postVideoCtx(t, body)
+	require.NotNil(t, a.ValidateRequestAndSetAction(c, info), "第 10 张必须被拒（上限 9）")
+}

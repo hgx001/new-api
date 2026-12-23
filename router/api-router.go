@@ -170,7 +170,8 @@ func SetApiRouter(router *gin.Engine) {
 			videoRouteAdmin.POST("/policy/tiktok-fast-reroute", controller.SetTiktokFastRerouteAdmin)
 
 			// 规则十「seedance-2-5 短时长 → 豆包 Fast」开关（2026-11-18）：
-			// 打开后 seedance-2-5 的 ≤15 秒请求改派 seedance-2-0-fast。
+			// 打开后 seedance-2-5 的 ≤15 秒请求改派 seedance-2.0fast
+			//（2026-12-22 改名，旧名 seedance-2-0-fast 已停用）。
 			// 与规则六的四条分支不互斥（源模型不同），计费仍按 seedance-2-5 一口价。
 			videoRouteAdmin.POST("/policy/doubao-fast-short", controller.SetDoubaoFastShortAdmin)
 

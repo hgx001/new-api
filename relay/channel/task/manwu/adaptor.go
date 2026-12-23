@@ -1099,11 +1099,15 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		// 漏这一段 = 2.5 档的 11~30 张被全局 10 张误拒（2026-11-26 事故）。
 		referenceImageLimit = elevenlabsReferenceImageLimit(req.Model)
 	}
-	if spec.Kind == kindDoubaoVideo && (req.Model == ModelDoubao20Mini || req.Model == ModelDoubao20Fast) {
-		// 2.0 Mini / 2.0 Fast 上游参考图上限 9 张（官网 Video 档同口径）；
+	if spec.Kind == kindDoubaoVideo && (req.Model == ModelDoubao20Mini || req.Model == ModelDoubao20Fast || req.Model == ModelDoubao20) {
+		// 2.0 Mini / 2.0 Fast / **2.0 标准版** 上游参考图上限 9 张（官网 Video 档同口径）；
 		// 默认 10 张会让第 10 张在 Worker/官网侧被静默丢弃。
-		// Fast 还有一层理由：兜底目标 seedance-2.0-fast-m1 只收 9 张，放宽到这里
-		// 等于让「豆包失败、改发 m1」的单在兜底轮必输。
+		//
+		// 两档还有第二层理由：兜底目标（seedance-2.0-fast-m1 / seedance-2.0-m1）都只收 9 张，
+		// 放宽到这里等于让「豆包失败、改发 m1」的单在兜底轮必输。
+		//
+		// ⚠️ 2026-12-23 补上标准版：标准版自从有了 m1 兜底（581b97bda）就一直在
+		// 这一档之外，10 张的单在豆包侧被静默丢图、在兜底轮又被 m1 本地 400。
 		referenceImageLimit = tiktokMaxReferenceImages
 	}
 	if spec.Kind == kindTikTokVideo {
@@ -1681,7 +1685,8 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, _ *relaycommon.RelayInfo) 
 	if (req.Kind == kindImage || req.Kind == kindSeedreamImage) && req.Count > 1 {
 		return map[string]float64{"n": float64(req.Count)}
 	}
-	// 豆包三档按秒（2026-11-22）：2.0 Fast ¥0.10/秒、2.0 标准版 ¥0.25/秒。
+	// 豆包三档按秒：2.0 Fast 480p ¥0.11 / 720p ¥0.18、2.0 标准版 480p ¥0.13 /
+	// 720p ¥0.25（2026-12-22 起两档都分档，旧值 ¥0.10 / ¥0.25 已作废）。
 	// 漏给 seconds 就会按「1 秒」收费（30 秒的片子只收 1 秒的钱）。
 	//
 	// ⚠️ 2.5 Flash **不在这里**：2026-11-23 起改为按条一口价 ¥4.0，

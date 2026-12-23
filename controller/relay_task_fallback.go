@@ -91,7 +91,7 @@ func shouldFallbackTaskError(taskErr *dto.TaskError, execModel, routeOrigin stri
 		http.StatusTooManyRequests, // 429：保留限流语义，不绕过
 		service.ClientClosedRequestStatusCode,
 		http.StatusGatewayTimeout, // 504：提交结果未知，可能已受理
-		524:                        // Cloudflare 超时：提交结果未知，可能已受理
+		524:                       // Cloudflare 超时：提交结果未知，可能已受理
 		return "", false
 	}
 	// 上游明确返回错误（4xx 拒单 / 5xx 报错）都说明未受理，可以重提。
@@ -175,7 +175,17 @@ func fallbackTaskResolution(raw []byte) string {
 	if err := common.Unmarshal(raw, &probe); err != nil {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(probe.Resolution))
+	// "480" 与 "480P" 都是同一个档位的常见写法，统一归一成 "480p"：
+	// 下游的档位闸只认这个字面量，写漏一种就会把 480p 请求放进兜底目标。
+	res := strings.ToLower(strings.TrimSpace(probe.Resolution))
+	if strings.HasSuffix(res, "p") {
+		return res
+	}
+	switch res {
+	case "480", "720", "1080":
+		return res + "p"
+	}
+	return res
 }
 
 func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam, taskErr *dto.TaskError) bool {
@@ -220,9 +230,16 @@ func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryP
 	// 档位闸（2026-12-23）：聚合商品 480p 只有 m1 能跑，m3 目录里没有 480p，
 	// 硬转会被目标 adaptor 本地 400（客户看到的是一条自造的「分辨率不支持」，
 	// 而不是真实的首轮失败原因）。这种情况直接不兜底，把原错误还给客户。
-	if target == seedanceroute_setting.Seedance26FlashM3FallbackModel &&
-		strings.EqualFold(fallbackTaskResolution(raw), "480p") {
-		return false
+	//
+	// ⚠️ 空分辨率也必须按 480p 处理：聚合商品的缺省档就是 480p，
+	// 第一轮 adaptor 已经**显式**按 480p 下发了。若把"客户没写"当成"不是 480p"
+	// 放行兜底，第二轮 m3 会用它自己的缺省 720p 执行、计费却按 480p 的倍率收
+	// —— 每单按 0.14 收钱、按 0.16 付成本，是实打实的亏损。
+	if target == seedanceroute_setting.Seedance26FlashM3FallbackModel {
+		res := fallbackTaskResolution(raw)
+		if res == "" || res == "480p" {
+			return false
+		}
 	}
 	newRaw, err := buildFallbackTaskBody(raw, target)
 	if err != nil {

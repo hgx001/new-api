@@ -124,3 +124,22 @@ func TestSeedance26FlashConstsStayInSync(t *testing.T) {
 	assert.Equal(t, megabyai.Seedance26M3Model, seedanceroute_setting.Seedance26FlashM3FallbackModel,
 		"兜底目标必须是公开名 seedance-2.6-m3（上游真名在我们的渠道里不存在）")
 }
+
+// 480p 档位闸的写法归一：客户可能写 "480"、"480P"，也可能干脆不写
+// （聚合商品缺省就是 480p，第一轮已按 480p 显式下发）。
+// 三种都必须被认成 480p，否则第二轮 m3 会用它的缺省 720p 执行、
+// 计费仍按 480p 倍率收 —— 收 0.14 付 0.16，实亏。
+func TestFallbackTaskResolutionNormalization(t *testing.T) {
+	for _, raw := range []string{
+		`{"resolution":"480p"}`,
+		`{"resolution":"480P"}`,
+		`{"resolution":"480"}`,
+	} {
+		assert.Equal(t, "480p", fallbackTaskResolution([]byte(raw)), raw)
+	}
+	for _, raw := range []string{`{"resolution":"720"}`} {
+		assert.Equal(t, "720p", fallbackTaskResolution([]byte(raw)))
+	}
+	assert.Equal(t, "", fallbackTaskResolution([]byte(`{"prompt":"p"}`)),
+		"没写分辨率时这里返回空串，由档位闸按缺省 480p 处理（见下一行断言）")
+}

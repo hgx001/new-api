@@ -181,6 +181,9 @@
 - 生产库（老机）用 `scripts/prod-rename-seedance20fast-20261222.sql`：channels 20 模型清单逐
   token 换名、abilities 删旧插新（default 组）、models 卡片改名+新描述、ModelPrice 换 key；
   备份表 `bak_20261222_fast_*`。
+- **标准版参考图上限 9 张**（2026-12-23 补齐）：官网 Video 档上限 9，第 10 张会被静默丢弃；
+  而且兜底目标 `seedance-2.0-m1` 也只收 9 张 —— 之前标准版落在「全局 10 张」之外，
+  10 张的单在豆包侧丢图、在兜底轮还会被 m1 本地 400。现在两档都按 9 张显式拒绝。
 - **2.0 标准版同一套设计**（2026-12-22 用户口径「同样的」）：`seedance-2-0` 也改成
   「豆包官网标准版优先、失败兜底 `seedance-2.0-m1`」，并且**放开 480p**：
   480p ¥0.13/秒（ModelPrice 基准 `0.13/7.3`）、720p ¥0.25/秒（`doubaoStandard720PRatio = 0.25/0.13`），
@@ -213,10 +216,11 @@
 - **对外名** `seedance-2.6-m3`，**上游真实商品名** `seedance-2.6-flash-m3`
   （用户 2026-12-19 口径「命名把 flash 去掉」）。渠道 33 的 `model_mapping` 与代码兜底表
   `megabyaiUpstreamModels` 都必须配；漏配时对外名会原样发给上游 → 404。
-- 上游目录（`/api/pricing`）：720p / 1080p、4–30 秒、10 图 / 5 视频 / 5 音频、按输出秒计费，
-  **参考视频只影响单价**（720p 0.10 / 0.19、1080p 0.40 / 0.78 元/秒）。
-- **计费四档**（用户 2026-12-19 口径「加 0.1 元/秒 各个档位」）：对外 720p 0.20 / 0.29、
-  1080p 0.50 / 0.88 元/秒。基准价（720p 无参考）在 `defaultModelPrice`，其余三档由
+- 上游目录（`/api/pricing`，2026-12-23 实查）：720p / 1080p、4–30 秒、10 图 / 5 视频 / 5 音频、
+  按输出秒计费，**参考视频只影响单价**（720p 0.16 / 0.32、1080p 0.40 / 0.78 元/秒；
+  2026-12-19 时是 0.10 / 0.19，720p 两档涨过）。
+- **计费四档**（用户 2026-12-23 口径「各档加 0.05」）：对外 720p 0.21 / 0.37、
+  1080p 0.45 / 0.83 元/秒。基准价（720p 无参考 0.21）在 `defaultModelPrice`，其余三档由
   `seedance26M3SizeRatios` / `seedance26M3RefVideoSizeRatios` 乘上去（`EstimateBilling`
   返回 `size = 目标价 ÷ 基准价` 与 `seconds`）。
   ⚠️ 上游「带参考视频溢价」在两个分辨率下比例不同（1.9 vs 1.95），所以倍率必须按分辨率各配一份，
@@ -772,7 +776,7 @@ api2（`api2.heibaidao.cn`，hh 版，库 `newapi_hh`）**不经老机中转**�
 | `happywan-prime` | ch175 | 同名 | 0.258 / 0.466 / 0.869 |
 | `happywan-orbi` | ch175 | 同名 | 0.166 / 0.235 / 0.327 |
 | `z-happywan-prime` | ch175 | 同名 | 0.206 / 0.284 / 0.401 |
-| `seedance-2.6-m3` | ch184 MegaAI 直连（新建，type=61） | `seedance-2.6-flash-m3` | 720P 0.20 / 1080P 0.50；**带参考视频** 0.29 / 0.88 |
+| `seedance-2.6-m3` | ch184 MegaAI 直连（新建，type=61） | `seedance-2.6-flash-m3` | 720P 0.20 / 1080P 0.50；**带参考视频** 0.29 / 0.88（⚠️ api2 未随老机 2026-12-23 改价，见下条） |
 | `T1-seedance-2.6-flash` | ch184 | 同名 | 按次 ¥4.00（`tier("per_call", 4)`） |
 
 - **落地件**：插件 `hbdvideo` **v1.2.1**（源 `C:/work/new-api-src/.pi/hbdvideo_plugin_v120.js`，生成器 `.pi/gen_hbdvideo_v120.cjs`、本地断言 `.pi/check_hbdvideo_v120.cjs`）；
@@ -782,6 +786,15 @@ api2（`api2.heibaidao.cn`，hh 版，库 `newapi_hh`）**不经老机中转**�
   配成 channel mapping 会让 `ctx.upstreamModel` 变成带 flash 的上游名而插件认不出。
 - **计费口径**：api2 的任务计费用 `billing_setting.billing_mode=tiered_expr` + `billing_expr`（表达式数字 = **元/单位**，结算时 ×`QuotaPerUnit`）；
   `ref_video` 是插件上报的 enum 事实（`none`/`present`），只给 `seedance-2.6-m3` 的「带参考视频加价」当开关，不参与秒数。
+- **聚合商品与单卖档的价格重叠（刻意保留，但要知道）**：`seedance-2.6-flash` 定价按贵的 m3，
+  所以 720p ¥0.21 比单卖的 `seedance-2.6-flash-m1`（¥0.20）**贵 1 分**、1080p 两边都是 ¥0.45；
+  480p 两边都是 ¥0.14。也就是说懂行的客户会直接买 m1 省钱，聚合商品的价值在
+  「一个名字 + 自动兜底」而不在价格。若要让它成为唯一入口，得把 m1 / m3 两个单卖档下架或提价。
+- **2026-12-23 上游改价只在老机生效**：老机 `seedance-2.6-m3` 已改为 720P ¥0.21 / ¥0.37、
+  1080P ¥0.45 / ¥0.83（各档 +¥0.05，见上文），api2 这条直连仍是 720P ¥0.20 / ¥0.29、
+  1080P ¥0.50 / ¥0.88 —— **api2 是独立产品线，改它要在 api2 侧改插件 billing_expr 与卡片**，
+  本仓库不动。⚠️ 上游 720p 已涨到 0.16 / 0.32，api2 的「带参考视频 0.29」现在**低于成本**
+  （0.29 < 0.32），要卖就得改，不卖就下线这条档位。
 - **参考视频秒数并入的差异（已知）**：`z-seedance-2.6` / `happywan` / `happywan-prime` 在老机是按「输出秒 + 参考视频秒」计费，
   而插件宿主**不能探测外部素材时长**（`utils.fetch` 只允许渠道域名），因此 api2 走 `extractUsageOnComplete` 尽力而为：
   上游回执带 `input_video_seconds` 才并入，不带就按输出秒结算。卡片文案暂与老机一致（同价、同口径），此处是**唯一未对齐项**。

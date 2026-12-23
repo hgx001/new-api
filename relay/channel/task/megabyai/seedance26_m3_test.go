@@ -336,10 +336,12 @@ func TestSeedance26FlashAggregateBillingTiers(t *testing.T) {
 		name     string
 		raw      string
 		wantSize float64
+		wantRes  string
 	}{
-		{name: "480p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"480p","duration":5}`, wantSize: 1.0},
-		{name: "720p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"720p","duration":5}`, wantSize: 0.21 / 0.14},
-		{name: "1080p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"1080p","duration":5}`, wantSize: 0.45 / 0.14},
+		{name: "480p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"480p","duration":5}`, wantSize: 1.0, wantRes: "480p"},
+		{name: "720p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"720p","duration":5}`, wantSize: 0.21 / 0.14, wantRes: "720p"},
+		{name: "1080p", raw: `{"model":"seedance-2.6-flash","prompt":"p","resolution":"1080p","duration":5}`, wantSize: 0.45 / 0.14, wantRes: "1080p"},
+		{name: "未指定 → 显式 480p", raw: `{"model":"seedance-2.6-flash","prompt":"p","duration":5}`, wantSize: 1.0, wantRes: "480p"},
 		// 「带参考视频」的 0.37 倍率要有真实 MP4 才走得到（validate 会 fail-loud 探测
 		// 参考视频秒数），这里不造外网素材；该路径由
 		// TestM1ReferenceVideoSecondsProbedIntoBilling 用本地 httptest 覆盖，
@@ -353,6 +355,8 @@ func TestSeedance26FlashAggregateBillingTiers(t *testing.T) {
 			assert.InDelta(t, float64(5), result.ratios["seconds"], 1e-9)
 			assert.Equal(t, Seedance26FlashM1Model, result.body["model"],
 				"实际下发给上游的是便宜的 m1")
+			assert.Equal(t, tc.wantRes, result.body["resolution"],
+				"下发档位必须与计费档位同源（显式写死，不留空给上游自选）")
 		})
 	}
 }

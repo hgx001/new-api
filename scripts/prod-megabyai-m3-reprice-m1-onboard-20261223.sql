@@ -57,8 +57,8 @@ INSERT INTO models (model_name, description, icon, tags, vendor_id, endpoints, s
 SELECT 'seedance-2.6-flash-m1',
        'Seedance 2.6 m1 视频生成。时长 4–30 秒（整数秒），分辨率 480p / 720p / 1080p（不指定按 480p 计费），画面比例支持 16:9 / 9:16 / 1:1 / 4:3 / 3:4 / 21:9，最多 10 张参考图、5 段参考视频、5 段参考音频；按秒计费 ¥0.14/秒（480p）、¥0.20/秒（720p）、¥0.45/秒（1080p），带参考视频时按「生成时长 + 参考视频总时长」计费。',
        '', 'video', 6,
-       '["openai-video"]', 1, false,
-       floor(extract(epoch from now())), floor(extract(epoch from now())), '', 4
+       '["openai-video"]', 1, 0,   -- prod 库 sync_official / name_rule 都是 bigint（0 = false / 默认）
+       floor(extract(epoch from now())), floor(extract(epoch from now())), 0, 4
 WHERE NOT EXISTS (SELECT 1 FROM models WHERE model_name = 'seedance-2.6-flash-m1');
 
 -- 3.2 m3 卡片描述随新价目更新
