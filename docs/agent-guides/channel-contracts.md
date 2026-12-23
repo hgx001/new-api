@@ -164,8 +164,8 @@
   480p ¥0.11 / 720p ¥0.18，与 m1 自身价表同值）。所以兜底不改客户账单，任务/日志/计费原点
   仍是 `seedance-2.0fast`（`RouteOriginModel`）。
 - **兜底规则**（`controller/relay_task_fallback.go`）：执行模型是 `seedance-2.0fast` 时，
-  上游**确定未受理**的 4xx（400/422 等）→ 重选 m1 渠道、整轮重提**一次**；
-  408/425/429/499/5xx 不兜底（可能已受理，重提会重复扣费）；本地校验 400 不兜底；
+  上游报错（4xx 拒绝 / 5xx 错误，均视为未受理，2026-12-23 用户拍板）→ 重选 m1 渠道、整轮重提**一次**；
+  仅 408/425/429/499/504/524（提交结果未知/限流/客户端断开）不兜底；本地校验 400 不兜底；
   拿不到源口径 `seconds`/`size` 不兜底（否则按 m1 价表扣）。兜底轮用源口径覆写
   `ContextKeyRouteBillingSeconds` / `ContextKeyRouteBillingSizeRatio`。
 - **后台开关** `seedance_20_fast_doubao_enabled`（`/api/video-route/policy/seedance-20-fast-doubao`，
@@ -184,7 +184,7 @@
   480p ¥0.13/秒（ModelPrice 基准 `0.13/7.3`）、720p ¥0.25/秒（`doubaoStandard720PRatio = 0.25/0.13`），
   4–15 秒、只收参考图（≤9）、1080p 本地 400、未指定显式下发 480p。
   旧口径是「固定 720p、¥0.25/秒」（显式 480p 直接 400），已废弃。
-  兜底与 fast 档走同一条回路的同一套守卫（确定未受理 4xx、源口径 seconds/size 覆写、
+  兜底与 fast 档走同一条回路的同一套守卫（上游报错 4xx/5xx、源口径 seconds/size 覆写、
   `RouteOriginModel` 同步 context key），只是目标换成 `seedance-2.0-m1`。
 - **两个后台开关互相独立**：`seedance_20_fast_doubao_enabled` /
   `seedance_20_std_doubao_enabled`（`/api/video-route/policy/seedance-20-fast-doubao`、
@@ -523,8 +523,9 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 - 触发边界：
   - 执行模型 = `z-seedance-2.6` **且** `RouteOriginModel = seedance2.5-特惠`；
     直连 `z-seedance-2.6` 不兜底（m3 是另一套单价，会把对客价打歪）。
-  - 只对确定未受理的上游 4xx 兜底（youzanwan3 把上游拒绝统一包成 400）；
-    `408`（结果未知）/`425`/`429`/`499`/`5xx` 一律不兜底，防重复扣费。
+  - 上游报错（4xx 拒单 / 5xx 错误）都兜底（2026-12-23 用户拍板：报错即未受理）；
+    仅 `408`（结果未知）/`425`/`429`/`499`/`504`/`524` 不兜底，防重复扣费与绕过限流。
+    此前只认 4xx，导致 503「No available channel」这类上游明确拒单没有触发兜底。
   - 兜底只发一次：整轮重选渠道（ch33 MegaAI）+ 换 adaptor（type 64）重跑
     `RelayTaskSubmit`；失败会恢复首轮 body / model / context，保留原错误继续原有
     重试判定，不叠加重试。
