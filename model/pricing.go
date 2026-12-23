@@ -571,11 +571,11 @@ func isAllowedPricingModel(name string) bool {
 		return true
 	}
 	// z-seedance-2.6（有赞 Wan3，type=63，2026-12-19 接入）：
-	// 对外名去掉上游档位里的 flash（上游真实商品 ID z-seedance-2.6-flash）。
+	// 对外名去掉上游档位里的 flash（上游真实商品 ID o-seedance-2.6-flash）。
 	// 与 seedance-2.6-m3 同价（用户口径「定价一样」）：720P ¥0.20/秒、1080P ¥0.50/秒，
 	// 参考视频秒数并入计费。
 	//
-	// ⚠️ 精确匹配：站内还有 seedance-2.6 / z-seedance-2.6-flash（上游 ID，不对外）等变体。
+	// ⚠️ 精确匹配：站内还有 seedance-2.6 / o-seedance-2.6-flash（上游 ID，不对外）等变体。
 	if name == "z-seedance-2.6" {
 		return true
 	}

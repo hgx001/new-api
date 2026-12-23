@@ -255,7 +255,7 @@ var ModelList = []string{
 	// 2026-12-12：sd2.5-yg（Seedance 2.5 内卷专供，480P/720P 同价、按条 ¥4.5）。
 	sd25YgModel,
 	// 2026-12-19：z-seedance-2.6（SD2.6 Flash，720P/1080P 按秒，
-	// 参考视频秒数并入计费）。对外名去掉 flash；上游真实 ID z-seedance-2.6-flash。
+	// 参考视频秒数并入计费）。对外名去掉 flash；上游真实 ID o-seedance-2.6-flash。
 	zSeedance26Model,
 }
 
@@ -1220,13 +1220,14 @@ const (
 // 售价只认 defaultModelPrice + 本文件的倍率表。
 //
 // 公开名去掉上游档位里的 flash（2026-12-20 用户口径「把 flash 去掉」）：
-// 对外名 z-seedance-2.6，上游真实商品 ID z-seedance-2.6-flash。
+// 对外名 z-seedance-2.6，上游真实商品 ID o-seedance-2.6-flash（2026-12-23 替换：
+// 旧上游 ID z-seedance-2.6-flash 已从有赞目录下架，提交报 503 no available channel）。
 // ⚠️ 渠道 17 的 model_mapping 与 adaptor 的 upstreamModelFor 都必须把映射配到位，
 // 漏配时对外名会原样发给上游 → 404。
 const zSeedance26Model = "z-seedance-2.6"
 
 // zSeedance26UpstreamModel 是上游真实商品名（对客不可见）。
-const zSeedance26UpstreamModel = "z-seedance-2.6-flash"
+const zSeedance26UpstreamModel = "o-seedance-2.6-flash"
 
 // zSeedance26Resolutions 是上游在售的两档（480P/4K 均不在目录内）。
 var zSeedance26Resolutions = []string{"720P", "1080P"}
