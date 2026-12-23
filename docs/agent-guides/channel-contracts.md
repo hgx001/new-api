@@ -467,7 +467,7 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
 
 ## 有赞 z-seedance-2.6：SD2.6 按秒 + 参考秒并入（2026-12-19，2026-12-20 对外名去 flash）
 
-- **对外名 `z-seedance-2.6`，上游真实商品 ID `z-seedance-2.6-flash`**（用户 2026-12-20 口径「把 flash 去掉」）。
+- **对外名 `z-seedance-2.6`，上游真实商品 ID `o-seedance-2.6-flash`**（用户 2026-12-20 口径「把 flash 去掉」；2026-12-23 替换：旧上游 ID `z-seedance-2.6-flash` 已从有赞目录下架，提交报 503 no available channel）。
   渠道 17 的 `model_mapping` 与 `relay/channel/task/youzanwan3/constants.go` 的兜底映射
   （`upstreamModelFor(zSeedance26Model) → zSeedance26UpstreamModel`）都必须配到位；
   漏配时对外名会原样发给上游 → 404。报错/日志里的 flash 由 `RedactUpstreamText` /
@@ -488,7 +488,7 @@ wan3.0-video **不是同一套**，adaptor 里按模型名分支处理（`isWan3
   `billing_expr` 里），所以动态调价同步会把它当「缺价」跳过；售价只认
   `defaultModelPrice["z-seedance-2.6"]` + `zSeedance26ResolutionSizeRatio`（2.5），
   改价两处必须成对改。
-- 渠道 `model_mapping`：`{"z-seedance-2.6":"z-seedance-2.6-flash"}`（上游真名不对外）。
+- 渠道 `model_mapping` 保持 `{}`（映射由 adaptor 的 `upstreamModelFor` 负责，**不要**再配重复映射）。
 - **请求体（2026-12-19 审查修正）**：与 `seedance-2.5-kivo` 同形（同 `kivo_seedance26_flash`
   profile）—— `duration`（整数）+ **小写** `resolution`（上游 enum 只有 `720p`/`1080p`）
   + `ratio`（SD 六档、缺省 16:9，不落 `adaptive`）+ `media` 数组；顶层 `videos`/`audios`
