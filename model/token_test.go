@@ -51,3 +51,50 @@ func TestGetTokenRemainQuotaReturnsNegativeForUnlimitedToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, -64201877, remain)
 }
+
+func TestTokenGetIpLimits(t *testing.T) {
+	tests := []struct {
+		name     string
+		allowIps *string
+		want     []string
+	}{
+		{name: "nil means no restriction", allowIps: nil, want: []string{}},
+		{name: "empty string means no restriction", allowIps: common.GetPointer(""), want: []string{}},
+		{name: "blank characters mean no restriction", allowIps: common.GetPointer("  \n , \n "), want: []string{}},
+		{name: "single ip", allowIps: common.GetPointer("8.220.223.209"), want: []string{"8.220.223.209"}},
+		{
+			name:     "newline comma and surrounding spaces",
+			allowIps: common.GetPointer(" 8.220.223.209 \n10.0.0.0/8, 192.168.1.1\n"),
+			want:     []string{"8.220.223.209", "10.0.0.0/8", "192.168.1.1"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			token := Token{AllowIps: tt.allowIps}
+			assert.Equal(t, tt.want, token.GetIpLimits())
+		})
+	}
+}
+
+func TestTokenUpdatePersistsAllowIps(t *testing.T) {
+	truncateTables(t)
+
+	token := Token{
+		UserId:         1,
+		Key:            "sk-allow-ips-update",
+		Name:           "allow-ips-update",
+		Status:         common.TokenStatusEnabled,
+		ExpiredTime:    -1,
+		UnlimitedQuota: true,
+		AllowIps:       common.GetPointer("8.220.223.209"),
+	}
+	require.NoError(t, DB.Create(&token).Error)
+
+	token.AllowIps = common.GetPointer("8.220.223.209\n10.0.0.0/8")
+	require.NoError(t, token.Update())
+
+	var stored Token
+	require.NoError(t, DB.First(&stored, "id = ?", token.Id).Error)
+	require.NotNil(t, stored.AllowIps)
+	assert.Equal(t, "8.220.223.209\n10.0.0.0/8", *stored.AllowIps)
+}

@@ -36,6 +36,7 @@ export function buildCanvasKeyPayload(
     unlimited_quota: true,
     model_limits_enabled: false,
     model_limits: '',
+    allow_ips: '',
     group,
     cross_group_retry: false,
   }
