@@ -375,6 +375,28 @@ func TestDefaultModelPriceAutoDLPerSecond(t *testing.T) {
 	}
 }
 
+// PRISM（2026-12-24 上架）：视频按秒计价，480P 基准 ¥0.10/秒，
+// 768p（720P 档）走适配器倍率 1.5 → ¥0.15/秒。
+func TestDefaultModelPricePrismPerSecond(t *testing.T) {
+	InitRatioSettings()
+
+	price, ok := GetModelPrice("minimax_h3_prism", false)
+	require.True(t, ok, "minimax_h3_prism must have an explicit per-second price")
+	require.InDelta(t, 0.10/USD2RMB, price, 1e-12, "minimax_h3_prism base must be ¥0.10/sec")
+}
+
+// qwen-image-2.1-omni（2026-12-24 上架）：同步出图，按张 ¥0.20/张。
+func TestDefaultModelPriceQwenImageOmniPerImage(t *testing.T) {
+	InitRatioSettings()
+
+	price, ok := GetModelPrice("qwen-image-2.1-omni", false)
+	require.True(t, ok, "qwen-image-2.1-omni must have an explicit per-image price")
+	require.InDelta(t, 0.20/USD2RMB, price, 1e-12, "qwen-image-2.1-omni must be ¥0.20/image")
+
+	_, exists := defaultModelPrice["qwen_image_21_omni"]
+	require.False(t, exists, "上游兼容 id 不得作为公开计价模型")
+}
+
 // gpt-6 家族官网 output/input 全部是 5 倍，不能沿用 gpt-5.6 的 8 倍。
 func TestGpt6CompletionRatio(t *testing.T) {
 	for _, model := range []string{

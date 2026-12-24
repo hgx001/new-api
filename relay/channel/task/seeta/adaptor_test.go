@@ -435,6 +435,62 @@ func TestEstimateBillingOmniTiers(t *testing.T) {
 	}
 }
 
+// TestEstimateBillingPrismTiers PRISM（2026-12-24 上架）两档口径：
+// 480P ¥0.10/秒（基准，倍率 1.0）、768p（720P 档）¥0.15/秒（倍率 1.5），
+// 不开 1080p（提交阶段就报错）。
+func TestEstimateBillingPrismTiers(t *testing.T) {
+	adaptor := seetaAdaptor(t, "minimax_h3_prism")
+
+	cells := []struct {
+		resolution string
+		ratio      float64
+		cnyPerSec  float64
+	}{
+		{"480p横", 1.0, 0.10},
+		{"480p竖", 1.0, 0.10},
+		{"480p(1:1)", 1.0, 0.10},
+		{"768p横", 1.5, 0.15},
+		{"768p竖", 1.5, 0.15},
+		{"768p(1:1)", 1.5, 0.15},
+	}
+	for _, cell := range cells {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("task_request", relaycommon.TaskSubmitReq{
+			Model: "minimax_h3_prism", Prompt: "p", Duration: 5, Resolution: cell.resolution,
+		})
+		billing := adaptor.EstimateBilling(c, seetaRelayInfo("minimax_h3_prism"))
+		require.Equal(t, 5.0, billing["seconds"])
+		require.InDelta(t, cell.ratio, billing["size"], 0.001, "档位 %s 的倍率", cell.resolution)
+		require.InDelta(t, cell.cnyPerSec, 0.10*cell.ratio, 0.0001,
+			"档位 %s 的每秒单价应为 ¥%.2f", cell.resolution, cell.cnyPerSec)
+	}
+
+	// 不开 1080p：裸 1080p 与带方向的都不在白名单里。
+	for _, resolution := range []string{"1080p", "1080p横", "1080p竖"} {
+		_, err := adaptor.BuildRequestBody(seetaTaskContext(relaycommon.TaskSubmitReq{
+			Model:      "minimax_h3_prism",
+			Prompt:     "p",
+			Resolution: resolution,
+		}), seetaRelayInfo("minimax_h3_prism"))
+		require.Error(t, err, "prism 的 %q 应该被拒绝", resolution)
+	}
+
+	// 裸 720p 是 720P 档别名，落到 768p（与 Omni 同口径）。
+	payload := seetaPayload(t, adaptor, relaycommon.TaskSubmitReq{
+		Model:      "minimax_h3_prism",
+		Prompt:     "p",
+		Resolution: "720p",
+		Ratio:      "16:9",
+	})
+	require.Equal(t, "768p横", payload["resolution"])
+
+	// 路由到上游 workflow minimax_h3_prism。
+	adaptor.baseURL = "https://example.test:8443"
+	url, err := adaptor.BuildRequestURL(seetaRelayInfo("minimax_h3_prism"))
+	require.NoError(t, err)
+	require.Equal(t, "https://example.test:8443/api/v1/comfyui/comfyui_workflow/minimax_h3_prism", url)
+}
+
 // TestEstimateBillingV2Tiers V2 三档口径不受 Omni 调价影响：480P ¥0.03、768p ¥0.05。
 func TestEstimateBillingV2Tiers(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3_v2")
@@ -745,10 +801,11 @@ func TestBuildRequestHeaderUsesRelayInfoRequestHeaders(t *testing.T) {
 }
 
 // TestGetModelList 2026-11-08：V2 退役，对外只留 Omni；旧中文名与 V2 都不再暴露。
+// 2026-12-24：新增 PRISM（minimax_h3_prism），同 Omni 契约、只开 480P/768p。
 func TestGetModelList(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3_omni")
 	list := adaptor.GetModelList()
-	require.Equal(t, []string{"minimax_h3_omni"}, list)
+	require.Equal(t, []string{"minimax_h3_omni", "minimax_h3_prism"}, list)
 	require.NotContains(t, list, "minimax_h3_v2")
 	require.NotContains(t, list, "minimax_h3-文生")
 	require.NotContains(t, list, "minimax_h3-图生")

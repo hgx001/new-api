@@ -33,6 +33,8 @@ var defaultModelTagRules = []modelTagRule{
 	{pattern: "nano banana", tag: "image"},
 	{pattern: "seedream", tag: "image"},
 	{pattern: "h3-image", tag: "image"},
+	// qwen-image-* 必须在 "qwen"（文本，tag 空）之前：它是出图模型。
+	{pattern: "qwen-image", tag: "image"},
 
 	// ── 视频 ──
 	// "seedance" 一条盖住 seedance-* / cp-seedance-* / el-seedance-* /

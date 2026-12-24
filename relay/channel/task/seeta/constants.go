@@ -13,6 +13,10 @@ const ChannelName = "SeetaCloud"
 // ARCREEL_ENABLE_V2_MODEL 开关），不必重建工作流配置。
 var ModelList = []string{
 	"minimax_h3_omni",
+	// 2026-12-24：PRISM（Singularity × 10Eros-Max 合并 ref2va 全量 int8），
+	// 8 步 Euler / Beta57 / 12-3，能力同 Omni（9 图 + 3 视频 + 3 音频），
+	// 只开 480P（¥0.10/秒）与 768p（720P 档，¥0.15/秒），不开 1080p。
+	"minimax_h3_prism",
 }
 
 // 上游工作流名（对外不可见）。
@@ -22,6 +26,9 @@ const (
 	// workflowOmni FastH3-Omni ref2va 工作流：多模态参考（设定参考 9 图 +
 	// 3 视频 + 3 音频，可与首帧/尾帧锚定同请求共存）。
 	workflowOmni = "minimax_h3_omni"
+	// workflowPrism MiniMax-H3 PRISM ref2va 工作流（2026-12-24）：同 Omni 契约，
+	// 上游网关内部换成 PRISM int8 权重 + 8 步 Euler/Beta57。
+	workflowPrism = "minimax_h3_prism"
 )
 
 // ReferenceMode 参考图的语义（同名 images 字段在不同工作流里含义不同）：
@@ -118,6 +125,24 @@ var omniResolutionRatios = map[string]float64{
 	"1080p(1:1)": 4.0,
 }
 
+// prismResolutionRatios 是 MiniMax-H3 PRISM 链的分辨率计费倍率
+// （相对 480P 基准价 ¥0.10/秒，2026-12-24 用户定价）：
+//
+//	480P  → ¥0.10/秒（基准，ratio 1.0）
+//	768p  → ¥0.15/秒（720P 档，ratio 1.5）
+//
+// 不开 1080p（Resolutions 里没有 1080p，传了在提交阶段 400）。
+// 基准价在 ratio_setting.defaultModelPrice 与生产 ModelPrice 里
+// （0.10/7.3），倍率只在这里；两边必须成对改。
+var prismResolutionRatios = map[string]float64{
+	"480p横":     1.0,
+	"480p竖":     1.0,
+	"480p(1:1)": 1.0,
+	"768p横":     1.5,
+	"768p竖":     1.5,
+	"768p(1:1)": 1.5,
+}
+
 var (
 	// v2Resolutions V2 链允许的分辨率档（无 1080p）。
 	v2Resolutions = []string{
@@ -162,6 +187,21 @@ var workflowByModel = map[string]workflowConfig{
 		MaxAudios:        3,
 		SupportsSeed:     true,
 		ResolutionRatios: omniResolutionRatios,
+	},
+	// MiniMax-H3 PRISM（2026-12-24）：能力契约与 Omni 完全一致（文生/图生/首尾帧 +
+	// 9 图 + 3 视频 + 3 音频设定参考），只开 480p / 768p 两档（无 1080p）。
+	"minimax_h3_prism": {
+		WorkflowID:       workflowPrism,
+		Resolution:       "480p横",
+		Resolutions:      v2Resolutions,
+		MaxDuration:      15,
+		MaxPromptLength:  200000,
+		ReferenceMode:    referenceModeSetRef,
+		MaxImages:        9,
+		MaxVideos:        3,
+		MaxAudios:        3,
+		SupportsSeed:     true,
+		ResolutionRatios: prismResolutionRatios,
 	},
 	// —— 旧对外名（不再出现在 ModelList，仅作路由别名）——
 	"minimax_h3-文生": {

@@ -24,6 +24,9 @@ var (
 		// 不加这一项，GetEndpointTypesByChannelType 只给出 OpenAI 聊天端点，
 		// 模型广场会把图片模型显示成聊天模型。
 		"h3-image",
+		// qwen-image-2.1-omni（2026-12-24）：GPU Qwen-Image-2.1 Omni，
+		// 同步 /v1/images/generations。
+		"qwen-image-2.1-omni",
 	}
 	OpenAITextModels = []string{
 		"gpt-",

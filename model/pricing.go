@@ -449,6 +449,12 @@ func isAllowedPricingModel(name string) bool {
 	if name == "h3-image" {
 		return true
 	}
+	// qwen-image-2.1-omni（2026-12-24 上架）：GPU 服务器 Qwen-Image-2.1 Omni，
+	// 同步 POST /v1/images/generations，按张 ¥0.20/张。上游 id
+	// qwen_image_21_omni 只存在于渠道 model_mapping，不上广场。
+	if name == "qwen-image-2.1-omni" {
+		return true
+	}
 	if name == "doubao-seedream-5-0-260128" {
 		return true
 	}
@@ -787,6 +793,11 @@ func isAllowedPricingModel(name string) bool {
 	// 3 音频 + 1080p）。V2 与两个旧中文名都不再上广场；适配器里的映射仍保留，
 	// 让在途请求跑完。
 	if name == "minimax_h3_omni" {
+		return true
+	}
+	// MiniMax-H3 PRISM（2026-12-24 上架）：同 Omni 契约的 ref2va 链，
+	// 只开 480P（¥0.10/秒）与 768p（¥0.15/秒）两档。
+	if name == "minimax_h3_prism" {
 		return true
 	}
 	// Youkou Seedance（volcengine-ark-video 协议，最小成本逐个接入）

@@ -24,6 +24,12 @@ const (
 	// 1080p 倍率 3.0 → ¥0.06/秒（2026-11-08 调价：480P/768P 下调、1080P 不变）。
 	// 倍率与基准价必须成对改，否则单价 = 旧基准 × 新倍率。
 	seetaOmniBasePrice = 0.02 / USD2RMB
+	// SeetaCloud MiniMax-H3 PRISM 视频基准价（480P 档）：¥0.10/秒。
+	// 768p（720P 档）走倍率 1.5 → ¥0.15/秒，见 seeta 适配器的
+	// prismResolutionRatios；只开 480P/768p 两档（无 1080p）。
+	seetaPrismBasePrice = 0.10 / USD2RMB
+	// GPU 服务器 Qwen-Image-2.1 Omni 图片价：¥0.20/张。
+	seetaQwenOmniImagePrice = 0.20 / USD2RMB
 )
 
 // modelRatio
@@ -717,7 +723,11 @@ var defaultModelPrice = map[string]float64{
 	// 张数由 OtherRatios{"n":N} 乘上去，两个倍率相乘：n=2 + 4K 扣 ¥0.20。
 	// ⚠️ 不能不配价 —— 不配价时 ModelPriceHelperPerCall 的「查不到价」
 	// 分支会静默免单（¥0），比报错更难发现。
-	"h3-image":              0.05 / USD2RMB,  // GPU H3-Image，基础 ¥0.05/张，显式 4K ¥0.10/张
+	"h3-image": 0.05 / USD2RMB, // GPU H3-Image，基础 ¥0.05/张，显式 4K ¥0.10/张
+	// qwen-image-2.1-omni（2026-12-24 上架）：GPU 服务器 Qwen-Image-2.1 Omni，
+	// 同步 POST /v1/images/generations，按张 ¥0.20/张（n 张乘 n）。
+	// 上游兼容 id qwen_image_21_omni 只存在于渠道 model_mapping。
+	"qwen-image-2.1-omni":   seetaQwenOmniImagePrice,
 	"jimeng-video-reverse":  1.0 / USD2RMB,   // 漫屋 ArcReel 即梦视频反解，按次 ¥1.0/次（占位价，待商务核定）
 	"MiniMax-H3":            0.5 / USD2RMB,   // MiniMax 官方 v2 视频，**按秒**（基础档 768P ¥0.5/秒；2K 走 size 倍率 1.625）
 	"MiniMax-H3-Max":        0.365 / USD2RMB, // MiniMax 官方 v2 高速档，**按秒**（基础档 480P ¥0.365/秒；768P 倍率 1.6）
@@ -746,6 +756,10 @@ var defaultModelPrice = map[string]float64{
 	// ⚠️ omni 带参考视频时 seconds 还要并入参考视频总秒数（adaptor 探测后相加），
 	// 所以这里的基准价是「每秒」单价，不是整单价；参考图/音频不额外计费。
 	"minimax_h3_omni": seetaOmniBasePrice,
+	// minimax_h3_prism（2026-12-24 上架）：PRISM ref2va 全量 int8，能力同 Omni，
+	// 按秒计费，480P ¥0.10/秒（基准）、768p（720P 档）¥0.15/秒（倍率 1.5），
+	// 不开 1080p。基准价与倍率必须成对改（倍率见 seeta/constants.go）。
+	"minimax_h3_prism": seetaPrismBasePrice,
 	// 旧名（退役别名，仍可路由）沿用 V2 口径：在途任务与历史账单仍需可解析，
 	// 它们不在 ModelList 里，也不会上广场。
 	"minimax_h3-文生":                 seetaVideoBasePrice,
