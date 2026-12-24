@@ -370,24 +370,36 @@ retryLoop:
 	return strings.TrimRight(strings.TrimSpace(baseURL), "/") + "/v1/videos/" + url.PathEscape(upstreamTaskID) + "/content", true, lastErr
 }
 
-// youzanProxyVideoTarget 解析有赞取片目标，并把「产物还在 transferring」映射成可重试的 409。
+// 公开取片路径遇到「上游产物还在 transferring」时**原地等待**，不换失败语义。
 //
-// 2026-12-24 生产实障：z-seedance-2.6 任务已 SUCCESS、上游 delivery=transferring，
-// 解析签名失败后回落 /content 被上游拒绝，代理回 502，客户端误判服务故障持续重试。
-// 产物未就绪是可等待状态，回 409 artifact_transferring + retry_after，与票据接口同口径；
-// 非未就绪错误仍按原逻辑回落 /content，由上游状态码决定成败。
-func youzanProxyVideoTarget(c *gin.Context, baseURL, channelKey, proxy string, task *model.Task) (string, bool, bool) {
-	resolved, needsAuth, rerr := resolveYouzanVideoURL(c.Request.Context(), baseURL, channelKey, proxy, task)
-	if errors.Is(rerr, errYouzanArtifactNotReady) {
-		c.Header("Retry-After", "15")
-		c.JSON(http.StatusConflict, gin.H{
-			"code":        "artifact_transferring",
-			"retry_after": 15,
-			"message":     "artifact is still transferring upstream",
-		})
-		return "", false, false
+// 为什么不能回 409：下游设计红线（ArcReel docs/proposals/video-artifact-delivery.md）
+// 明确「不要把 409 加到公开 /content」—— 旧客户端把非 2xx 一律当失败并释放预扣，
+// 我们却已按上游计费，「钱收了、片没交」的缺口就是这么放大的。409 只属于内部票据端点。
+//
+// 也不能直接回落 /content：上游此时还没给出签名，回落必然 401/502，客户端只能重试，
+// 而重试次数多了同样会被判失败。所以在总超时（videoProxyFetchTimeout）内原地轮询，
+// 一旦签名就绪就 200/206 直出；超预算才回落 /content，保持改造前语义。
+var (
+	youzanProxyArtifactWaitBudget = 90 * time.Second
+	youzanProxyArtifactWaitPoll   = 5 * time.Second
+)
+
+func youzanProxyVideoTarget(ctx context.Context, baseURL, channelKey, proxy string, task *model.Task) (string, bool) {
+	deadline := time.Now().Add(youzanProxyArtifactWaitBudget)
+	for {
+		videoURL, needsAuth, err := resolveYouzanVideoURL(ctx, baseURL, channelKey, proxy, task)
+		if err == nil || !errors.Is(err, errYouzanArtifactNotReady) {
+			return videoURL, needsAuth
+		}
+		if time.Now().Add(youzanProxyArtifactWaitPoll).After(deadline) {
+			return videoURL, needsAuth
+		}
+		select {
+		case <-ctx.Done():
+			return videoURL, needsAuth
+		case <-time.After(youzanProxyArtifactWaitPoll):
+		}
 	}
-	return resolved, needsAuth, true
 }
 
 // needsChannelAuth 判断回源地址是否仍需渠道密钥：与渠道 baseURL 同 host 且没有
@@ -500,14 +512,10 @@ func VideoProxy(c *gin.Context) {
 		// 回查返回同 host 且无 archive_sig 的地址时仍需渠道密钥（needsAuth）。
 		// 字节走本机转发，**不能** 302 给客户端 —— 会把 api.youzan666.vip 暴露出去。
 		if channel.Type == constant.ChannelTypeYouzanWan3 {
-			var (
-				needsAuth bool
-				ok        bool
-			)
-			videoURL, needsAuth, ok = youzanProxyVideoTarget(c, baseURL, channel.Key, proxy, task)
-			if !ok {
-				return
-			}
+			var needsAuth bool
+			// 产物未就绪时在总超时内原地等待签名（见 youzanProxyVideoTarget），
+			// 不做非 2xx 响应，避免下游把它判成交付失败。
+			videoURL, needsAuth = youzanProxyVideoTarget(c.Request.Context(), baseURL, channel.Key, proxy, task)
 			if needsAuth {
 				req.Header.Set("Authorization", "Bearer "+channel.Key)
 			}
