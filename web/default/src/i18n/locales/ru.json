@@ -5891,6 +5891,22 @@
     "Zero retention": "Без хранения данных",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "2.5 manual priority turned off": "Ручной приоритет 2.5 выключен (авто)",
+    "2.5 manual priority turned on": "Ручной приоритет 2.5 включён",
+    "2.5 Special tier manual priority": "Ручной приоритет специального тарифа 2.5",
+    "Manual priority is off": "Ручной приоритет выключен",
+    "Manual priority is on": "Ручной приоритет включён",
+    "Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images": "Manwu · Doubao 2.0 Fast · 4–15 с · до 9 изображений",
+    "Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p": "Manwu · Doubao 2.0 Standard · 4–15 с · фикс. 720p",
+    "Manwu · Doubao 2.5 Flash · 4–30s · image refs only": "Manwu · Doubao 2.5 Flash · 4–30 с · только референс-изображения",
+    "Original link": "Исходный канал",
+    "Requests to {{source}} currently follow auto rules and resident model ({{resident}}). Turn on to prioritize the selected model; billing stays on {{source}}.": "{{source}} сейчас следует автоправилам и резидентной модели ({{resident}}). Включите, чтобы приоритезировать выбранную модель; оплата по-прежнему по {{source}}.",
+    "Requests to {{source}} prioritize {{target}} first. Requests the target cannot physically serve fall back to normal routing. Billing stays on {{source}}.": "Запросы к {{source}} в первую очередь идут на {{target}}. Запросы, которые цель не может обслужить, возвращаются к обычной маршрутизации. Оплата по-прежнему по {{source}}.",
+    "Target preselected. Turn on the switch to apply immediately.": "Цель предвыбрана. Включите переключатель, чтобы применить сразу.",
+    "Youzan native mw-sd2.5-flash · bypass resident reroute": "Родной Youzan mw-sd2.5-flash · в обход резидентного перенаправления",
+    "Youzan · hk-wan3 · supports reference video and frames": "Youzan · hk-wan3 · поддерживает реф. видео и ключевые кадры",
+    "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)": "Youzan · SD 2.6 Flash · 5–30 с · фикс. 720p (текущий резидент)",
+    "Youzan · Wan3.0 PX · per-clip cost · first frame only": "Youzan · Wan3.0 PX · оплата за ролик · только первый кадр"
   }
 }

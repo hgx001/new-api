@@ -177,7 +177,23 @@ func tryPromoResidentRoute(
 		// 没配常驻改派：保持原链路（与加这个字段之前逐字节一致）。
 		return false
 	}
+	return reroutePromoToResidentTarget(c, body, sourceModel, billingOriginModel, target, false)
+}
 
+// reroutePromoToResidentTarget 是「按有赞/客美常驻契约改写并改派到 target」的共用实现。
+//
+// 常驻改派（tryPromoResidentRoute）与 2.5 特惠手动优先（tryPromo25ManualRoute）
+// 共用同一套闸门（1080P / 画幅白名单 / 首尾帧语义 / 目标素材校验器 / 渠道可用性 /
+// 时长下限）与改写方式（交付恒 720P、计费按源模型口径）。manual=true 时只调整日志文案，
+// 让排查时能分清「运营手动点的」与「常驻规则自动落的」。
+func reroutePromoToResidentTarget(
+	c *gin.Context,
+	body map[string]interface{},
+	sourceModel string,
+	billingOriginModel string,
+	target string,
+	manual bool,
+) bool {
 	// 1080P：源链路本来就会 400（mw 只有 480p/720p），改派过去反而降档交付。
 	// 交给源链路 fail-loud，客户拿到的是「该分辨率不支持」而不是「静默变 720P」。
 	if sourceResolutionTier(body) == "1080P" {
@@ -291,9 +307,15 @@ func tryPromoResidentRoute(
 	// 所以走的仍是通用分支、参考视频照旧并入 —— 与特惠对客户的计费口径一致。
 	setRouteBillingContext(c, 0, sourceModelSizeRatio(sourceModel, promoResidentDeliveryResolution))
 
-	logger.LogInfo(c, fmt.Sprintf(
-		"条件路由：未命中其它规则，改派 %s → %s（常驻链路，%d 秒，计费仍按 %s）",
-		sourceModel, target, seconds, sourceModel))
+	if manual {
+		logger.LogInfo(c, fmt.Sprintf(
+			"手动路由：2.5 特惠手动优先，改派 %s → %s（有赞契约，%d 秒，交付 720P，计费仍按 %s）",
+			sourceModel, target, seconds, billingOriginModel))
+	} else {
+		logger.LogInfo(c, fmt.Sprintf(
+			"条件路由：未命中其它规则，改派 %s → %s（常驻链路，%d 秒，计费仍按 %s）",
+			sourceModel, target, seconds, sourceModel))
+	}
 	return true
 }
 

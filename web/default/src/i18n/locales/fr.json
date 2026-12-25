@@ -5891,6 +5891,22 @@
     "Zero retention": "Aucune rétention",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "2.5 manual priority turned off": "Priorité manuelle 2.5 désactivée",
+    "2.5 manual priority turned on": "Priorité manuelle 2.5 activée",
+    "2.5 Special tier manual priority": "Priorité manuelle du tarif spécial 2.5",
+    "Manual priority is off": "Priorité manuelle désactivée",
+    "Manual priority is on": "Priorité manuelle activée",
+    "Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images": "Manwu · Doubao 2.0 Fast · 4–15 s · jusqu’à 9 images",
+    "Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p": "Manwu · Doubao 2.0 Standard · 4–15 s · 720p fixe",
+    "Manwu · Doubao 2.5 Flash · 4–30s · image refs only": "Manwu · Doubao 2.5 Flash · 4–30 s · images uniquement",
+    "Original link": "Lien d’origine",
+    "Requests to {{source}} currently follow auto rules and resident model ({{resident}}). Turn on to prioritize the selected model; billing stays on {{source}}.": "{{source}} suit actuellement les règles automatiques et le modèle résident ({{resident}}). Activez pour prioriser le modèle choisi ; facturation toujours sur {{source}}.",
+    "Requests to {{source}} prioritize {{target}} first. Requests the target cannot physically serve fall back to normal routing. Billing stays on {{source}}.": "Les requêtes vers {{source}} passent d’abord par {{target}}. Celles que la cible ne peut pas traiter reviennent au routage normal. Facturation toujours sur {{source}}.",
+    "Target preselected. Turn on the switch to apply immediately.": "Cible présélectionnée. Activez l’interrupteur pour appliquer immédiatement.",
+    "Youzan native mw-sd2.5-flash · bypass resident reroute": "Youzan natif mw-sd2.5-flash · contourne le reroutage résident",
+    "Youzan · hk-wan3 · supports reference video and frames": "Youzan · hk-wan3 · accepte vidéo de référence et images clés",
+    "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)": "Youzan · SD 2.6 Flash · 5–30 s · 720p fixe (résident actuel)",
+    "Youzan · Wan3.0 PX · per-clip cost · first frame only": "Youzan · Wan3.0 PX · coût par clip · première image uniquement"
   }
 }

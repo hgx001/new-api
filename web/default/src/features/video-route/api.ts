@@ -153,6 +153,25 @@ export type VideoRoutePolicy = {
   /** 请求级覆盖字段名（默认 route_target，写在 metadata 或顶层）。 */
   tiktok_fast_reroute_request_field?: string
   /**
+   * seedance2.5-特惠「手动优先路由」（2026-12-25）：独立开关与目标。
+   *
+   * 打开后 2.5 特惠优先走 promo25_manual_target（排在自动规则与常驻改派之前）；
+   * 目标接不住的请求自动回落常规路由，计费仍按 seedance2.5-特惠。
+   */
+  promo25_manual_enabled?: boolean
+  /** 默认优先目标（7 个白名单之一，含源模型自身 = 留原链路）。 */
+  promo25_manual_target?: string
+  /** 源模型（seedance2.5-特惠）。 */
+  promo25_manual_source?: string
+  /** 可选目标白名单（后端给值，前端不维护平行枚举）。 */
+  promo25_manual_targets?: string[]
+  /** 当前常驻模型（关闭手动优先时的兜底去向，仅展示用）。 */
+  promo25_manual_resident_model?: string
+  /** 一句话状态文案（后端给）。 */
+  promo25_manual_note?: string
+  /** 请求级覆盖字段名（route_target）。 */
+  promo25_manual_request_field?: string
+  /**
    * seedance-2.0fast 的「豆包优先」开关（2026-12-22）。
    *
    * true（默认）：豆包官网 Fast 优先，提交失败（确定未受理）兜底一次 m1；
@@ -681,9 +700,12 @@ export async function setPromoShortOwnModel(
 export async function setSeedance20FastDoubaoEnabled(
   enabled: boolean
 ): Promise<VideoRoutePolicy> {
-  const res = await api.post('/api/video-route/policy/seedance-20-fast-doubao', {
-    enabled,
-  })
+  const res = await api.post(
+    '/api/video-route/policy/seedance-20-fast-doubao',
+    {
+      enabled,
+    }
+  )
   return res.data.data
 }
 
@@ -717,6 +739,20 @@ export async function setTiktokFastReroute(payload: {
     '/api/video-route/policy/tiktok-fast-reroute',
     payload
   )
+  return res.data.data
+}
+
+/**
+ * seedance2.5-特惠 手动优先路由（2026-12-25）：启停 / 切换优先目标。
+ *
+ * 返回的是本功能的状态片段（后端合并进统一快照），前端合并进已有 policy，
+ * 不要整体替换掉其它路由字段。立即生效、无需重启。
+ */
+export async function setPromo25ManualRoute(payload: {
+  enabled?: boolean
+  target?: string
+}): Promise<Partial<VideoRoutePolicy>> {
+  const res = await api.post('/api/video-route/policy/promo25-manual', payload)
   return res.data.data
 }
 

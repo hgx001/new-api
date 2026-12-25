@@ -722,6 +722,12 @@ type Policy struct {
 	// （不满足就留在 fast，绝不静默降级或丢素材）。
 	TiktokFastRerouteTarget string `json:"tiktok_fast_reroute_target,omitempty"`
 
+	// Promo25ManualEnabled / Promo25ManualTarget 是「seedance2.5-特惠 手动优先路由」
+	// 的独立开关与目标（2026-12-25）。与 TiktokFastReroute* 完全解耦：默认关闭，
+	// 升级当天存量配置不含这两个字段，线上行为逐字节不变。详见 promo25_manual.go。
+	Promo25ManualEnabled bool   `json:"promo25_manual_enabled,omitempty"`
+	Promo25ManualTarget  string `json:"promo25_manual_target,omitempty"`
+
 	// Seedance20FastDoubaoEnabled 是「seedance-2.0fast 优先走豆包官网，关掉后直走 m1」
 	// 的开关（2026-12-22 用户口径）。
 	//
@@ -1193,6 +1199,15 @@ func UpdateFromJSONString(jsonStr string) error {
 		}
 	} else {
 		parsed.TiktokFastRerouteTarget = target
+	}
+	// 2.5 特惠手动优先路由同理：非法目标清空并关开关，不留「看着配了却不生效」的值。
+	if target := NormalizePromo25ManualTarget(parsed.Promo25ManualTarget); target == "" {
+		parsed.Promo25ManualTarget = ""
+		if parsed.Promo25ManualEnabled {
+			parsed.Promo25ManualEnabled = false
+		}
+	} else {
+		parsed.Promo25ManualTarget = target
 	}
 	// 规则六的阈值归一：配了目标模型就落一个明确的阈值，别把「没配」留在字段里。
 	//

@@ -169,6 +169,10 @@ func SetApiRouter(router *gin.Engine) {
 			// 请求级 metadata.route_target 可逐单覆盖（总开关关则均不生效）。
 			videoRouteAdmin.POST("/policy/tiktok-fast-reroute", controller.SetTiktokFastRerouteAdmin)
 
+			// seedance2.5-特惠 手动优先路由（2026-12-25）：人工指定优先用哪个模型执行，
+			// 计费仍按 seedance2.5-特惠；metadata.route_target 可逐单覆盖（总开关关则不生效）。
+			videoRouteAdmin.POST("/policy/promo25-manual", controller.SetPromo25ManualRouteAdmin)
+
 			// 规则十「seedance-2-5 短时长 → 豆包 Fast」开关（2026-11-18）：
 			// 打开后 seedance-2-5 的 ≤15 秒请求改派 seedance-2.0fast
 			//（2026-12-22 改名，旧名 seedance-2-0-fast 已停用）。

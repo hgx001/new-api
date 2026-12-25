@@ -5891,6 +5891,22 @@
     "Zero retention": "零数据保留",
     "Zhipu": "智谱",
     "Zhipu V4": "智谱 V4",
-    "Zoom": "缩放"
+    "Zoom": "缩放",
+    "2.5 manual priority turned off": "2.5 特惠手动优先已关闭（恢复自动调度）",
+    "2.5 manual priority turned on": "2.5 特惠手动优先已开启",
+    "2.5 Special tier manual priority": "2.5 特惠手动优先路由",
+    "Manual priority is off": "手动优先已关闭",
+    "Manual priority is on": "手动优先已开启",
+    "Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images": "漫屋 · 豆包 2.0 Fast · 4–15秒 · 参考图 ≤9 张",
+    "Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p": "漫屋 · 豆包 2.0 标准版 · 4–15秒 · 固定 720P",
+    "Manwu · Doubao 2.5 Flash · 4–30s · image refs only": "漫屋 · 豆包 2.5 Flash · 4–30 秒 · 仅参考图",
+    "Original link": "原链路",
+    "Requests to {{source}} currently follow auto rules and resident model ({{resident}}). Turn on to prioritize the selected model; billing stays on {{source}}.": "{{source}} 目前按现有自动规则与常驻模型（{{resident}}）调度。打开后优先走下方选中的模型；计费仍按 {{source}}。",
+    "Requests to {{source}} prioritize {{target}} first. Requests the target cannot physically serve fall back to normal routing. Billing stays on {{source}}.": "{{source}} 的请求优先交给 {{target}} 执行；目标物理能力接不住的请求会自动回落常规路由。计费仍按 {{source}}。",
+    "Target preselected. Turn on the switch to apply immediately.": "已预选目标，打开右上角开关立即生效（已开启时切目标立即生效）",
+    "Youzan native mw-sd2.5-flash · bypass resident reroute": "有赞原链路 mw-sd2.5-flash · 跳过常驻改派",
+    "Youzan · hk-wan3 · supports reference video and frames": "有赞 · hk-wan3 · 支持参考视频与首尾帧",
+    "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)": "有赞 · SD 2.6 Flash · 5–30秒 · 固定720P（当前常驻）",
+    "Youzan · Wan3.0 PX · per-clip cost · first frame only": "有赞 · Wan3.0 PX · 按条成本 · 只支持首帧"
   }
 }

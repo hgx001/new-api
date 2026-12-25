@@ -113,10 +113,11 @@ import { EcommerceRouteCard } from '@/features/video-route/components/ecommerce-
 import { FailoverAltCard } from '@/features/video-route/components/failover-alt-card'
 import { PromoShortFullCard } from '@/features/video-route/components/promo-short-full-card'
 import { PromoShortOwnCard } from '@/features/video-route/components/promo-short-own-card'
+import { Promo25ManualRouteCard } from '@/features/video-route/components/promo25-manual-route-card'
+import { Seedance20DoubaoCard } from '@/features/video-route/components/seedance20doubao-card'
 import { Seedance25KivoCard } from '@/features/video-route/components/seedance25-kivo-card'
 import { ShortCapcutCard } from '@/features/video-route/components/short-capcut-card'
 import { ShortLinkCard } from '@/features/video-route/components/short-link-card'
-import { Seedance20DoubaoCard } from '@/features/video-route/components/seedance20doubao-card'
 import { ShortYouzanCard } from '@/features/video-route/components/short-youzan-card'
 import { T3T5Seedance25Card } from '@/features/video-route/components/t3t5-seedance25-card'
 import { TiktokFastRerouteCard } from '@/features/video-route/components/tiktok-fast-reroute-card'
@@ -3733,6 +3734,13 @@ export function ChannelMutateDrawer({
                               客户端还可用 metadata.route_target 逐单覆盖。
                               只在承载 fast 档或其目标档的渠道抽屉里渲染。 */}
                           <TiktokFastRerouteCard
+                            channelModels={currentModels ?? ''}
+                          />
+
+                          {/* 2.5 特惠手动优先路由（2026-12-25）：运营直接选
+                              seedance2.5-特惠 优先用哪个模型跑（含「留原链路」），
+                              计费仍按特惠；只在承载源模型或候选目标的渠道抽屉显示。 */}
+                          <Promo25ManualRouteCard
                             channelModels={currentModels ?? ''}
                           />
 

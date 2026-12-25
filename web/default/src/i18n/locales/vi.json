@@ -5891,6 +5891,22 @@
     "Zero retention": "Không lưu dữ liệu",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V4",
-    "Zoom": "Zoom"
+    "Zoom": "Zoom",
+    "2.5 manual priority turned off": "Đã tắt ưu tiên thủ công 2.5 (chế độ tự động)",
+    "2.5 manual priority turned on": "Đã bật ưu tiên thủ công 2.5",
+    "2.5 Special tier manual priority": "Ưu tiên thủ công gói ưu đãi 2.5",
+    "Manual priority is off": "Đã tắt ưu tiên thủ công",
+    "Manual priority is on": "Đã bật ưu tiên thủ công",
+    "Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images": "Manwu · Doubao 2.0 Fast · 4–15 giây · tối đa 9 ảnh",
+    "Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p": "Manwu · Doubao 2.0 Standard · 4–15 giây · 720p cố định",
+    "Manwu · Doubao 2.5 Flash · 4–30s · image refs only": "Manwu · Doubao 2.5 Flash · 4–30 giây · chỉ ảnh tham chiếu",
+    "Original link": "Kênh gốc",
+    "Requests to {{source}} currently follow auto rules and resident model ({{resident}}). Turn on to prioritize the selected model; billing stays on {{source}}.": "{{source}} hiện chạy theo quy tắc tự động và mô hình thường trú ({{resident}}). Bật lên để ưu tiên mô hình đã chọn; phí vẫn tính theo {{source}}.",
+    "Requests to {{source}} prioritize {{target}} first. Requests the target cannot physically serve fall back to normal routing. Billing stays on {{source}}.": "Yêu cầu tới {{source}} được ưu tiên chuyển sang {{target}} trước. Những yêu cầu mà mô hình đích không xử lý được sẽ quay về định tuyến thường. Phí vẫn tính theo {{source}}.",
+    "Target preselected. Turn on the switch to apply immediately.": "Đã chọn sẵn mục tiêu. Bật công tắc để áp dụng ngay lập tức.",
+    "Youzan native mw-sd2.5-flash · bypass resident reroute": "Youzan gốc mw-sd2.5-flash · bỏ qua chuyển hướng thường trú",
+    "Youzan · hk-wan3 · supports reference video and frames": "Youzan · hk-wan3 · hỗ trợ video tham chiếu và khung đầu/cuối",
+    "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)": "Youzan · SD 2.6 Flash · 5–30 giây · 720p cố định (thường trú hiện tại)",
+    "Youzan · Wan3.0 PX · per-clip cost · first frame only": "Youzan · Wan3.0 PX · tính theo clip · chỉ khung hình đầu"
   }
 }

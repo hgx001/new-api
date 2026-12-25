@@ -5891,6 +5891,22 @@
     "Zero retention": "データ保持なし",
     "Zhipu": "Zhipu",
     "Zhipu V4": "Zhipu V 4",
-    "Zoom": "ズーム"
+    "Zoom": "ズーム",
+    "2.5 manual priority turned off": "2.5手動優先をオフにしました（自動に戻す）",
+    "2.5 manual priority turned on": "2.5手動優先をオンにしました",
+    "2.5 Special tier manual priority": "2.5特別枠の手動優先ルーティング",
+    "Manual priority is off": "手動優先がオフ",
+    "Manual priority is on": "手動優先がオン",
+    "Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images": "漫屋 · Doubao 2.0 Fast · 4〜15秒 · 参考画像最大9枚",
+    "Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p": "漫屋 · Doubao 2.0 Standard · 4〜15秒 · 720P固定",
+    "Manwu · Doubao 2.5 Flash · 4–30s · image refs only": "漫屋 · Doubao 2.5 Flash · 4～30秒 · 参照画像のみ",
+    "Original link": "元リンク",
+    "Requests to {{source}} currently follow auto rules and resident model ({{resident}}). Turn on to prioritize the selected model; billing stays on {{source}}.": "{{source}} は現在、自動ルールと常駐モデル（{{resident}}）に従って振り分けられています。オンにすると選択したモデルを優先します。課金は {{source}} 基準です。",
+    "Requests to {{source}} prioritize {{target}} first. Requests the target cannot physically serve fall back to normal routing. Billing stays on {{source}}.": "{{source}} へのリクエストはまず {{target}} に流れます。対象が処理できないリクエストは通常ルーティングに戻ります。課金は引き続き {{source}} 基準です。",
+    "Target preselected. Turn on the switch to apply immediately.": "ターゲットを事前選択済み。スイッチをオンにするとすぐに適用されます。",
+    "Youzan native mw-sd2.5-flash · bypass resident reroute": "有賛ネイティブ mw-sd2.5-flash · 常駐改派をスキップ",
+    "Youzan · hk-wan3 · supports reference video and frames": "有賛 · hk-wan3 · 参考動画と首尾フレームに対応",
+    "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)": "有賛 · SD 2.6 Flash · 5〜30秒 · 720P固定（現在の常駐）",
+    "Youzan · Wan3.0 PX · per-clip cost · first frame only": "有賛 · Wan3.0 PX · 本数課金 · 先頭フレームのみ対応"
   }
 }

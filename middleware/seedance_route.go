@@ -160,7 +160,9 @@ func Seedance25TeHuiRoute() func(c *gin.Context) {
 		// 不依赖其它自动规则的配置：它单独打开时也必须能生效。
 		// 所以早退条件是「自动规则全关 **且** 手动改派也没开」。
 		autoRouteEnabled := seedanceroute_setting.IsAnyRouteEnabled()
-		if !autoRouteEnabled && !seedanceroute_setting.IsTiktokFastRerouteEnabled() {
+		if !autoRouteEnabled &&
+			!seedanceroute_setting.IsTiktokFastRerouteEnabled() &&
+			!seedanceroute_setting.IsPromo25ManualEnabled() {
 			c.Next()
 			return
 		}
@@ -232,6 +234,15 @@ func Seedance25TeHuiRoute() func(c *gin.Context) {
 		// 「手动选择」就不成立了。开关关着 / 目标没配 / 请求没带
 		// route_target 时本函数直接返回 false，不改变任何行为。
 		if tryTiktokFastReroute(c, body, requestedOrigin) {
+			c.Next()
+			return
+		}
+
+		// ── 2.5 特惠手动优先（2026-12-25）：seedance2.5-特惠 → 运营选定模型 ──
+		//
+		// 排在所有自动规则与常驻改派之前，且**不依赖**规则总开关 Enabled：
+		// 手动选「原链路」时函数内部直接短路，不会被后面的常驻改派截走。
+		if tryPromo25ManualRoute(c, body, requestedOrigin) {
 			c.Next()
 			return
 		}

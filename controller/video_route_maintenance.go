@@ -618,6 +618,8 @@ func doubaoRouteAdminState() gin.H {
 	// sd-seedance-2.0fast 手动改派（2026-12-19）：人工选择目标档，
 	// 与上面那批条件触发规则不同族，状态单算。
 	appendTiktokFastRerouteState(state)
+	// seedance2.5-特惠 手动优先路由（2026-12-25）：独立开关与目标集合。
+	appendPromo25ManualState(state)
 	state["updated_at"] = policy.UpdatedAt
 	return state
 }
