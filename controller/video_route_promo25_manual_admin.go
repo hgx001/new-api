@@ -3,7 +3,7 @@ package controller
 // seedance2.5-特惠 手动优先路由的管理接口（2026-12-25）。
 //
 //	POST /api/video-route/policy/promo25-manual
-//	  {"enabled": true, "target": "seedance-2-5-flash"}
+//	  {"enabled": true, "target": "seedance-2.6-flash-m1"}
 //
 // 与条件触发卡片不同：本接口直接决定「2.5 特惠的单优先用哪个模型跑」。
 // 计费仍按 seedance2.5-特惠（客户请求哪个模型付哪个的钱）。
@@ -70,7 +70,7 @@ func setPromo25ManualRouteAdmin(
 	if req.Target != nil {
 		target = strings.TrimSpace(*req.Target)
 	}
-	// 「只打开开关但没配目标」：落到第一个候选（z-seedance-2.6，与当前常驻一致），
+	// 「只打开开关但没配目标」：落到第一个候选（默认目标 seedance-2.6-flash-m1），
 	// 不留「开着但没目标」的哑状态。显式传 target:"" 且未同时开开关时才允许清空。
 	if enabled && target == "" {
 		target = allowed[0]

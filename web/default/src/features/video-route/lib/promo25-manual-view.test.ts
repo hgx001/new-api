@@ -40,35 +40,41 @@ describe('promo25 manual view', () => {
   test('承载源模型或目标模型的渠道抽屉显示卡片，无关渠道不显示', () => {
     const on17 = buildPromo25ManualView(policy({}), 'z-seedance-2.6,hk-wan3')
     assert.equal(on17.isRelevant, true)
-    const on20 = buildPromo25ManualView(
+    const on33 = buildPromo25ManualView(
       policy({}),
-      'seedance-2-5-flash,Nano Banana Pro'
+      'seedance-2.6-flash-m1,seedance-2.6-m3'
     )
-    assert.equal(on20.isRelevant, true)
+    assert.equal(on33.isRelevant, true)
+    const on20 = buildPromo25ManualView(policy({}), 'seedance-2.0fast')
+    assert.equal(on20.isRelevant, false)
     const unrelated = buildPromo25ManualView(policy({}), 'gpt-6.3-astra')
     assert.equal(unrelated.isRelevant, false)
   })
 
   test('开关状态与目标非空共同决定 on，并透传后台给的目标清单', () => {
-    const customTargets = ['z-seedance-2.6', 'hk-wan3']
+    const customTargets = ['z-seedance-2.6', 'seedance2.5-特惠']
     const off = buildPromo25ManualView(
       policy({
         promo25_manual_enabled: false,
-        promo25_manual_target: 'hk-wan3',
+        promo25_manual_target: 'z-seedance-2.6',
         promo25_manual_targets: customTargets,
       }),
-      'hk-wan3'
+      'z-seedance-2.6'
     )
     assert.equal(off.on, false)
     assert.deepEqual(off.targets, customTargets)
     const on = buildPromo25ManualView(
       policy({
         promo25_manual_enabled: true,
-        promo25_manual_target: 'hk-wan3',
+        promo25_manual_target: 'z-seedance-2.6',
         promo25_manual_targets: customTargets,
       }),
-      'hk-wan3'
+      'z-seedance-2.6'
     )
     assert.equal(on.on, true)
+    // 未配置目标时默认选中第一个候选（seedance-2.6-flash-m1）
+    const defaulted = buildPromo25ManualView(policy({}), 'z-seedance-2.6')
+    assert.equal(defaulted.target, 'seedance-2.6-flash-m1')
+    assert.equal(defaulted.targets[0], 'seedance-2.6-flash-m1')
   })
 })

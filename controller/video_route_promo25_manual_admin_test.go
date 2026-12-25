@@ -78,10 +78,10 @@ func callPromo25ManualAdmin(t *testing.T, body string) (*httptest.ResponseRecord
 func TestPromo25ManualAdminEnableAndSwitchTarget(t *testing.T) {
 	seedPromo25ManualPolicy(t)
 
-	rec, out, saved := callPromo25ManualAdmin(t, `{"enabled":true,"target":"seedance-2-5-flash"}`)
+	rec, out, saved := callPromo25ManualAdmin(t, `{"enabled":true,"target":"seedance-2.6-flash-m1"}`)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, true, out["promo25_manual_enabled"])
-	assert.Equal(t, "seedance-2-5-flash", out["promo25_manual_target"])
+	assert.Equal(t, "seedance-2.6-flash-m1", out["promo25_manual_target"])
 	assert.Equal(t, "seedance2.5-特惠", out["promo25_manual_source"])
 	assert.Equal(t, true, saved.Promo25ManualEnabled)
 	// 其它配置不被清空
@@ -89,10 +89,10 @@ func TestPromo25ManualAdminEnableAndSwitchTarget(t *testing.T) {
 	assert.True(t, saved.TiktokFastRerouteEnabled)
 
 	// 切目标不动开关
-	rec, _, saved = callPromo25ManualAdmin(t, `{"target":"wan3.0-video-px"}`)
+	rec, _, saved = callPromo25ManualAdmin(t, `{"target":"z-seedance-2.6"}`)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.True(t, saved.Promo25ManualEnabled)
-	assert.Equal(t, "wan3.0-video-px", saved.Promo25ManualTarget)
+	assert.Equal(t, "z-seedance-2.6", saved.Promo25ManualTarget)
 
 	// 关开关保留预选目标
 	rec, out, saved = callPromo25ManualAdmin(t, `{"enabled":false}`)
@@ -101,11 +101,28 @@ func TestPromo25ManualAdminEnableAndSwitchTarget(t *testing.T) {
 	assert.Equal(t, false, out["promo25_manual_enabled"])
 }
 
+func TestPromo25ManualAdminEnableWithoutTargetDefaultsToM1(t *testing.T) {
+	seedPromo25ManualPolicy(t)
+	rec, out, saved := callPromo25ManualAdmin(t, `{"enabled":true}`)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.True(t, saved.Promo25ManualEnabled)
+	assert.Equal(t, "seedance-2.6-flash-m1", saved.Promo25ManualTarget,
+		"只开开关不传 target 时默认落到 seedance-2.6-flash-m1")
+	assert.Equal(t, "seedance-2.6-flash-m1", out["promo25_manual_target"])
+}
+
 func TestPromo25ManualAdminRejectsInvalidTargetAndEmptyBody(t *testing.T) {
 	seedPromo25ManualPolicy(t)
 	rec, _, saved := callPromo25ManualAdmin(t, `{"enabled":true,"target":"gpt-4o"}`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 	assert.False(t, saved.Promo25ManualEnabled)
+
+	// 已下线的目标必须被拒绝（不能留着旧按钮继续写进 option）
+	for _, removed := range []string{"seedance-2-5-flash", "seedance-2.0fast", "seedance-2-0", "wan3.0-video-px", "hk-wan3"} {
+		rec, _, saved = callPromo25ManualAdmin(t, `{"enabled":true,"target":"`+removed+`"}`)
+		require.Equal(t, http.StatusBadRequest, rec.Code, removed)
+		assert.False(t, saved.Promo25ManualEnabled)
+	}
 
 	rec, _, _ = callPromo25ManualAdmin(t, `{}`)
 	require.Equal(t, http.StatusBadRequest, rec.Code)

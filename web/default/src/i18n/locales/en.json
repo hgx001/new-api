@@ -5897,16 +5897,12 @@
     "2.5 Special tier manual priority": "2.5 Special tier manual priority",
     "Manual priority is off": "Manual priority is off",
     "Manual priority is on": "Manual priority is on",
-    "Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images": "Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images",
-    "Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p": "Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p",
-    "Manwu · Doubao 2.5 Flash · 4–30s · image refs only": "Manwu · Doubao 2.5 Flash · 4–30s · image refs only",
+    "MegaAI · SD 2.6 Flash m1 · 4–30s · 720p delivery": "MegaAI · SD 2.6 Flash m1 · 4–30s · 720p delivery",
     "Original link": "Original link",
     "Requests to {{source}} currently follow auto rules and resident model ({{resident}}). Turn on to prioritize the selected model; billing stays on {{source}}.": "Requests to {{source}} currently follow auto rules and resident model ({{resident}}). Turn on to prioritize the selected model; billing stays on {{source}}.",
     "Requests to {{source}} prioritize {{target}} first. Requests the target cannot physically serve fall back to normal routing. Billing stays on {{source}}.": "Requests to {{source}} prioritize {{target}} first. Requests the target cannot physically serve fall back to normal routing. Billing stays on {{source}}.",
     "Target preselected. Turn on the switch to apply immediately.": "Target preselected. Turn on the switch to apply immediately.",
     "Youzan native mw-sd2.5-flash · bypass resident reroute": "Youzan native mw-sd2.5-flash · bypass resident reroute",
-    "Youzan · hk-wan3 · supports reference video and frames": "Youzan · hk-wan3 · supports reference video and frames",
-    "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)": "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)",
-    "Youzan · Wan3.0 PX · per-clip cost · first frame only": "Youzan · Wan3.0 PX · per-clip cost · first frame only"
+    "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)": "Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)"
   }
 }

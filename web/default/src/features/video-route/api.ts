@@ -159,7 +159,7 @@ export type VideoRoutePolicy = {
    * 目标接不住的请求自动回落常规路由，计费仍按 seedance2.5-特惠。
    */
   promo25_manual_enabled?: boolean
-  /** 默认优先目标（7 个白名单之一，含源模型自身 = 留原链路）。 */
+  /** 默认优先目标（3 个白名单之一，默认 seedance-2.6-flash-m1；含源模型自身 = 留原链路）。 */
   promo25_manual_target?: string
   /** 源模型（seedance2.5-特惠）。 */
   promo25_manual_source?: string

@@ -7,6 +7,10 @@ package seedanceroute_setting
 // 老板诉求：「2.5特惠 这个模型 有哪些路由 模型，帮我设置下可以手动切换模型访问、
 // 手动选择优先用哪个模型，参考漫屋的路由按钮」。
 //
+// 2026-12-25 第二次收敛：去掉豆包 3 档 / wan3.0-video-px / hk-wan3，
+// 只保留 3 个按钮并把 `seedance-2.6-flash-m1`（MegaAI，上游 720p ¥0.15/秒，
+// 比有赞常驻更便宜）设为**默认**优先目标。
+//
 // 为什么单独开一组字段，而不复用 TiktokFastReroute*：
 //   - 后者源模型写死 sd-seedance-2.0fast，且生产已经打开（默认目标 sd-seedance-2.0mini）；
 //     把 2.5 特惠塞进去会跟 TikTok 快档的开关互相干扰。
@@ -16,7 +20,7 @@ package seedanceroute_setting
 //     优先改派到 Promo25ManualTarget（请求级 metadata.route_target 可逐单覆盖）；
 //   - 手动分支排在所有自动规则与常驻改派（promo_resident_model）之前 ——
 //     人工点选的链路不能被自动规则再改写；
-//   - 目标物理能力接不住（时长/画幅/素材超限、目标渠道不可用、豆包链路已关闭）时，
+//   - 目标物理能力接不住（时长/画幅/素材超限、目标渠道不可用）时，
 //     **放弃本次手动改派**、继续走原有规则，绝不硬塞或静默改参数；
 //   - target = 源模型自身（seedance2.5-特惠）表示「强制留在原链路（有赞 mw-sd2.5-flash）」，
 //     同时跳过常驻改派（不再被改到 promo_resident_model）；
@@ -26,10 +30,12 @@ const (
 	// Promo25ManualSourceModel 是本功能管的唯一源模型（促销族母本，按秒计费）。
 	Promo25ManualSourceModel = "seedance2.5-特惠"
 
-	// Promo25ManualTargetDoubao25 是漫屋 ch20 的豆包 2.5 Flash（上游 doubao-seedance-2-5-flash-260628）。
-	// 2026-12-25 生产核查：ch20 abilities 实际挂的是 seedance-2-5-flash（4–30 秒、固定 720p），
-	// 旧短名 seedance-2-5 已不在 abilities，手动改派必须落到真实有渠道承接的模型名。
-	Promo25ManualTargetDoubao25 = "seedance-2-5-flash"
+	// Promo25ManualTargetSeedance26M1 是默认优先目标：MegaAI 的 Seedance 2.6 Flash m1
+	//（4–30 秒、480p/720p/1080p、图 10 / 视频 5 / 音频 5）。
+	//
+	// 2026-12-25 老板口径：加入路由并设为默认。上游 720p ¥0.15/秒，比有赞常驻
+	// `z-seedance-2.6` 更便宜；本站对客仍按特惠 ¥0.20/秒（720P）计费。
+	Promo25ManualTargetSeedance26M1 = Seedance26FlashM1Model
 
 	// Promo25ManualRequestField 是请求级覆盖字段名（与 TikTok 手动改派同名同口径：
 	// metadata 内优先，顶层兜底；只对已打开各自总开关的源模型生效，互不串台）。
@@ -37,21 +43,24 @@ const (
 )
 
 // promo25ManualTargetOrder 是后台按钮展示顺序（写入口校验与读侧共用同一张白名单）。
+//
+// 第一个元素即**默认目标**（只打开开关不传 target 时落到它）。
 func promo25ManualTargetOrder() []string {
 	return []string{
-		PromoResidentZSeedance26Model, // z-seedance-2.6（有赞 ch17，当前常驻默认）
-		Promo25ManualSourceModel,      // seedance2.5-特惠（有赞原链路 mw-sd2.5-flash）
-		Promo25ManualTargetDoubao25,   // seedance-2-5-flash（漫屋 ch20，豆包 2.5 Flash）
-		Seedance20FastDoubaoModel,     // seedance-2.0fast（漫屋 ch20，豆包 2.0 Fast）
-		DefaultPromoShortFullModel,    // seedance-2-0（漫屋 ch20，豆包 2.0 标准版）
-		PromoResidentWan3PxModel,      // wan3.0-video-px（有赞 ch17，Wan3 PX）
-		Wan3HkModel,                   // hk-wan3（有赞 ch17，收参考视频/首尾帧）
+		Promo25ManualTargetSeedance26M1, // seedance-2.6-flash-m1（MegaAI，默认优先）
+		PromoResidentZSeedance26Model,   // z-seedance-2.6（有赞 ch17，当前常驻）
+		Promo25ManualSourceModel,        // seedance2.5-特惠（有赞原链路 mw-sd2.5-flash）
 	}
 }
 
 // Promo25ManualTargets 返回允许手动优先选择的全部目标模型（含原链路自身）。
 func Promo25ManualTargets() []string {
 	return append([]string(nil), promo25ManualTargetOrder()...)
+}
+
+// Promo25ManualDefaultTarget 返回「只打开开关未指定目标」时的默认目标。
+func Promo25ManualDefaultTarget() string {
+	return promo25ManualTargetOrder()[0]
 }
 
 // NormalizePromo25ManualTarget 把目标名归一；不在允许集合里返回空串。

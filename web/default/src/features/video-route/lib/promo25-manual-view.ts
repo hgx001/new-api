@@ -18,27 +18,19 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import type { VideoRoutePolicy } from '../api'
 
-/** 后端未下发目标白名单时的兜底（与后端 Promo25ManualTargets 同序）。 */
+/** 后端未下发目标白名单时的兜底（与后端 Promo25ManualTargets 同序，首个为默认目标）。 */
 export const PROMO25_TARGET_FALLBACK = [
+  'seedance-2.6-flash-m1',
   'z-seedance-2.6',
   'seedance2.5-特惠',
-  'seedance-2-5-flash',
-  'seedance-2.0fast',
-  'seedance-2-0',
-  'wan3.0-video-px',
-  'hk-wan3',
 ] as const
 
 /** 每个候选目标的「渠道与物理能力」说明键（i18n key，不写死在组件里）。 */
 export const PROMO25_TARGET_DETAIL_KEYS: Record<string, string> = {
+  'seedance-2.6-flash-m1': 'MegaAI · SD 2.6 Flash m1 · 4–30s · 720p delivery',
   'z-seedance-2.6':
     'Youzan · SD 2.6 Flash · 5–30s · fixed 720p (current resident)',
   'seedance2.5-特惠': 'Youzan native mw-sd2.5-flash · bypass resident reroute',
-  'seedance-2-5-flash': 'Manwu · Doubao 2.5 Flash · 4–30s · image refs only',
-  'seedance-2.0fast': 'Manwu · Doubao 2.0 Fast · 4–15s · up to 9 images',
-  'seedance-2-0': 'Manwu · Doubao 2.0 Standard · 4–15s · fixed 720p',
-  'wan3.0-video-px': 'Youzan · Wan3.0 PX · per-clip cost · first frame only',
-  'hk-wan3': 'Youzan · hk-wan3 · supports reference video and frames',
 }
 
 export type Promo25ManualView = {
@@ -66,7 +58,8 @@ export function buildPromo25ManualView(
     policy?.promo25_manual_targets && policy.promo25_manual_targets.length > 0
       ? policy.promo25_manual_targets
       : [...PROMO25_TARGET_FALLBACK]
-  const target = policy?.promo25_manual_target ?? ''
+  // 后台未配目标时默认选中第一个候选（seedance-2.6-flash-m1）
+  const target = policy?.promo25_manual_target || targets[0] || ''
   const owned = new Set(
     channelModels
       .split(',')
