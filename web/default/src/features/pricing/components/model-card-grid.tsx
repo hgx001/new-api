@@ -29,6 +29,7 @@ import {
 import type { TaskHealthModel } from '@/features/performance-metrics/types'
 
 import { DEFAULT_PRICING_PAGE_SIZE, DEFAULT_TOKEN_UNIT } from '../constants'
+import { SHOW_MODEL_CARD_TASK_HEALTH } from '../lib/task-health'
 import type { PricingModel, TokenUnit } from '../types'
 import { ModelCard } from './model-card'
 import type { ModelPerfBadgeData } from './model-perf-badge'
@@ -58,9 +59,11 @@ export function ModelCardGrid(props: ModelCardGridProps) {
   })
 
   // 任务健康度：一次请求拿全部模型，避免按卡片逐个请求把首屏打爆。
+  // 卡片上统计区块隐藏时（SHOW_MODEL_CARD_TASK_HEALTH=false）不再请求。
   const healthQuery = useQuery({
     queryKey: ['task-health-summary', 24],
     queryFn: () => getTaskHealthSummary(24),
+    enabled: SHOW_MODEL_CARD_TASK_HEALTH,
     staleTime: 60 * 1000,
     retry: false,
   })
