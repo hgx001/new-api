@@ -255,9 +255,12 @@ export function isPerSecondModel(model: PricingModel): boolean {
   // SeetaCloud FastH3 两档（2026-11-07 改版）：seeta 适配器的 EstimateBilling
   // 返回 {"seconds": N, "size": 分辨率倍率}，结算 = 每秒单价 × 秒数 × 倍率。
   // 不登记的话广场会把 ¥0.03/秒 的牌价挂在「/次」下 —— 客户按次理解就是错价。
+  // 2026-12-27：PRISM 链对外由 minimax_h3_prism 改名为 minimax_h3，
+  // 同为按秒（480P ¥0.10/秒、768p ¥0.15/秒），漏登记会在广场显示「¥0.1/次」。
   // 旧名 minimax_h3-文生 / minimax_h3-图生 已退役，不会再出现在广场，
   // 但它们仍可路由；万一被重新上架也必须显示 /秒，所以一并登记。
   if (
+    name === 'minimax_h3' ||
     name === 'minimax_h3_v2' ||
     name === 'minimax_h3_omni' ||
     name === 'minimax_h3-文生' ||

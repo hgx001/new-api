@@ -209,6 +209,35 @@ function loadBackendTaskPerCallModels(): string[] {
   )
 }
 
+/**
+ * 解析 relay/channel/task/seeta/constants.go 的 `var ModelList = []string{...}`。
+ * SeetaCloud 全系都是按秒（EstimateBilling 给 seconds + size），新增或改名时
+ * 若前端 isPerSecondModel 漏登记，就会把「¥0.10/秒」挂到「/次」下（2026-12-27
+ * minimax_h3_prism → minimax_h3 时已实际发生一次）。
+ */
+function loadBackendSeetaModelList(): string[] {
+  const file = join(
+    fileURLToPath(new URL('.', import.meta.url)),
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
+    '..',
+    'relay',
+    'channel',
+    'task',
+    'seeta',
+    'constants.go'
+  )
+  const source = readFileSync(file, 'utf-8')
+  const start = source.indexOf('var ModelList = []string{')
+  assert.notEqual(start, -1, '找不到 seeta.ModelList')
+  const end = source.indexOf('}', start)
+  assert.notEqual(end, -1, 'seeta.ModelList 缺少闭合大括号')
+  return [...source.slice(start, end).matchAll(/"([^"]+)"/g)].map((m) => m[1])
+}
+
 function pricingModel(modelName: string): PricingModel {
   return {
     id: 1,
@@ -287,6 +316,21 @@ describe('后端按秒模型清单 × 前端 isPerSecondModel', () => {
       false,
       'seedance2.5-活动 是按次档，前端必须显示「/次」'
     )
+  })
+
+  // SeetaCloud 全系按秒：直接读 seeta.ModelList，堵住「改名/新增模型时
+  // 前端漏登记 isPerSecondModel」这类静默错价（2026-12-27 minimax_h3 实踩）。
+  test('后端 seeta.ModelList 成员在前端一律显示 /秒', () => {
+    const models = loadBackendSeetaModelList()
+    assert.ok(models.includes('minimax_h3'), 'seeta.ModelList 应包含 minimax_h3')
+    for (const name of models) {
+      assert.equal(
+        isPerSecondModel(pricingModel(name)),
+        true,
+        `SeetaCloud 的 ${name} 按秒计费，前端却会显示「/次」 —— ` +
+          '请在 model-helpers.ts 的 isPerSecondModel 里补登记'
+      )
+    }
   })
 
   // ── 站内一口价商品（constant.TaskPerCallModels）──────

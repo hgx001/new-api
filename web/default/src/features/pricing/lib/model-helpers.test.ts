@@ -185,7 +185,9 @@ describe('AutoDL H3 resolution tier note', () => {
   // {"seconds": N, "size": 分辨率倍率}，结算按秒。两个对外模型名既不以
   // wan3.0-video 开头、也不带 autodl: 前缀，漏登记就会把 ¥0.03/秒 挂在
   // 「/次」下面 —— 与 seedance-2-0-fast、wan3.0-480p 同一类静默错价。
-  test('marks both SeetaCloud FastH3 models as per second', () => {
+  test('marks SeetaCloud H3 models (incl. renamed minimax_h3) as per second', () => {
+    // 2026-12-27：minimax_h3_prism 改名 minimax_h3，仍按秒（480P ¥0.10/秒）
+    assert.equal(isPerSecondModel(autoDLModel('minimax_h3')), true)
     assert.equal(isPerSecondModel(autoDLModel('minimax_h3_v2')), true)
     assert.equal(isPerSecondModel(autoDLModel('minimax_h3_omni')), true)
     // 退役旧名仍可路由，单位口径必须与新版一致。
@@ -213,6 +215,7 @@ describe('AutoDL H3 resolution tier note', () => {
       // 「/次」下面，客户按次理解就是错价。
       'wan-3.0-yz',
       'autodl:minimax-h3-u24', // AutoDL H3
+      'minimax_h3', // SeetaCloud H3 PRISM 链（480P ¥0.10/秒、768p ¥0.15/秒；2026-12-27 由 minimax_h3_prism 改名）
       'minimax_h3_v2', // SeetaCloud FastH3 V2（文生/首帧/首尾帧，按秒 ¥0.03 起）
       'minimax_h3_omni', // SeetaCloud FastH3-Omni（9图+3视频+3音频，按秒 ¥0.03 起）
       'minimax_h3-文生', // SeetaCloud H3 退役旧名（仍可路由）
