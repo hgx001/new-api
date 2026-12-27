@@ -380,9 +380,11 @@ func TestDefaultModelPriceAutoDLPerSecond(t *testing.T) {
 func TestDefaultModelPricePrismPerSecond(t *testing.T) {
 	InitRatioSettings()
 
-	price, ok := GetModelPrice("minimax_h3_prism", false)
-	require.True(t, ok, "minimax_h3_prism must have an explicit per-second price")
-	require.InDelta(t, 0.10/USD2RMB, price, 1e-12, "minimax_h3_prism base must be ¥0.10/sec")
+	price, ok := GetModelPrice("minimax_h3", false)
+	require.True(t, ok, "minimax_h3 must have an explicit per-second price")
+	require.InDelta(t, 0.10/USD2RMB, price, 1e-12, "minimax_h3 base must be ¥0.10/sec")
+	_, legacy := GetModelPrice("minimax_h3_prism", false)
+	require.False(t, legacy, "旧对外名 minimax_h3_prism 已改名，不再作为公开商品定价")
 }
 
 // qwen-image-2.1-omni（2026-12-24 上架）：同步出图，按张 ¥0.20/张。

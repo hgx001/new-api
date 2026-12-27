@@ -117,3 +117,16 @@ func TestRedactUpstreamText_ZSeedance26FlashHidden(t *testing.T) {
 	}
 	assert.NotContains(t, strings.ToLower(RedactUserLogFlash("o-seedance-2.6-flash 生成失败")), "flash")
 }
+
+// 2026-12-27：PRISM 链对外改名 minimax_h3，上游工作流 ID minimax_h3_prism
+// 不能再出现在对客文案里。
+func TestRedactUpstreamVendor_MinimaxH3PrismWorkflowHidden(t *testing.T) {
+	in := "upstream workflow minimax_h3_prism failed"
+	out := RedactUpstreamVendor(in)
+	if strings.Contains(out, "minimax_h3_prism") {
+		t.Fatalf("上游工作流名必须摘除: %q", out)
+	}
+	if !strings.Contains(out, "上游") {
+		t.Fatalf("应替换为中性词「上游」: %q", out)
+	}
+}

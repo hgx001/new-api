@@ -13,10 +13,12 @@ const ChannelName = "SeetaCloud"
 // ARCREEL_ENABLE_V2_MODEL 开关），不必重建工作流配置。
 var ModelList = []string{
 	"minimax_h3_omni",
-	// 2026-12-24：PRISM（Singularity × 10Eros-Max 合并 ref2va 全量 int8），
+	// 2026-12-24 上架为 minimax_h3_prism，2026-12-27 对外改名为 minimax_h3：
+	// PRISM（Singularity × 10Eros-Max 合并 ref2va 全量 int8），
 	// 8 步 Euler / Beta57 / 12-3，能力同 Omni（9 图 + 3 视频 + 3 音频），
 	// 只开 480P（¥0.10/秒）与 768p（720P 档，¥0.15/秒），不开 1080p。
-	"minimax_h3_prism",
+	// ⚠️ 只改对外名；上游工作流 ID workflowPrism 仍是 minimax_h3_prism。
+	"minimax_h3",
 }
 
 // 上游工作流名（对外不可见）。
@@ -190,7 +192,7 @@ var workflowByModel = map[string]workflowConfig{
 	},
 	// MiniMax-H3 PRISM（2026-12-24）：能力契约与 Omni 完全一致（文生/图生/首尾帧 +
 	// 9 图 + 3 视频 + 3 音频设定参考），只开 480p / 768p 两档（无 1080p）。
-	"minimax_h3_prism": {
+	"minimax_h3": {
 		WorkflowID:       workflowPrism,
 		Resolution:       "480p横",
 		Resolutions:      v2Resolutions,

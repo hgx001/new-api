@@ -795,9 +795,11 @@ func isAllowedPricingModel(name string) bool {
 	if name == "minimax_h3_omni" {
 		return true
 	}
-	// MiniMax-H3 PRISM（2026-12-24 上架）：同 Omni 契约的 ref2va 链，
-	// 只开 480P（¥0.10/秒）与 768p（¥0.15/秒）两档。
-	if name == "minimax_h3_prism" {
+	// MiniMax-H3 PRISM 链（2026-12-24 上架；2026-12-27 对外改名 minimax_h3）：
+	// 同 Omni 契约的 ref2va 链，只开 480P（¥0.10/秒）与 768p（¥0.15/秒）两档。
+	// ⚠️ 上游工作流 ID 仍是 minimax_h3_prism（seeta.workflowPrism），
+	// 对客不可见：报错里的这个名字由 upstreamVendorLiterals 统一摘除。
+	if name == "minimax_h3" {
 		return true
 	}
 	// Youkou Seedance（volcengine-ark-video 协议，最小成本逐个接入）

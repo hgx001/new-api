@@ -94,6 +94,10 @@ var upstreamVendorLiterals = []string{
 	"youkou",
 	"sensenova", "商汤",
 	"megabyai", "megaai",
+	// SeetaCloud PRISM 链的**上游工作流 ID**（2026-12-27 对外改名 minimax_h3）：
+	// 上游报错可能点名 minimax_h3_prism，客户买的是 minimax_h3，
+	// 这个名字会暴露「你调 A、实际跑 B」及网关内部工作流身份，一律摘成「上游」。
+	"minimax_h3_prism",
 	"dola",
 	"gpt-pool", "sub2api", "coding plan",
 	"autodl",

@@ -439,7 +439,7 @@ func TestEstimateBillingOmniTiers(t *testing.T) {
 // 480P ¥0.10/秒（基准，倍率 1.0）、768p（720P 档）¥0.15/秒（倍率 1.5），
 // 不开 1080p（提交阶段就报错）。
 func TestEstimateBillingPrismTiers(t *testing.T) {
-	adaptor := seetaAdaptor(t, "minimax_h3_prism")
+	adaptor := seetaAdaptor(t, "minimax_h3")
 
 	cells := []struct {
 		resolution string
@@ -456,9 +456,9 @@ func TestEstimateBillingPrismTiers(t *testing.T) {
 	for _, cell := range cells {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Set("task_request", relaycommon.TaskSubmitReq{
-			Model: "minimax_h3_prism", Prompt: "p", Duration: 5, Resolution: cell.resolution,
+			Model: "minimax_h3", Prompt: "p", Duration: 5, Resolution: cell.resolution,
 		})
-		billing := adaptor.EstimateBilling(c, seetaRelayInfo("minimax_h3_prism"))
+		billing := adaptor.EstimateBilling(c, seetaRelayInfo("minimax_h3"))
 		require.Equal(t, 5.0, billing["seconds"])
 		require.InDelta(t, cell.ratio, billing["size"], 0.001, "档位 %s 的倍率", cell.resolution)
 		require.InDelta(t, cell.cnyPerSec, 0.10*cell.ratio, 0.0001,
@@ -468,25 +468,25 @@ func TestEstimateBillingPrismTiers(t *testing.T) {
 	// 不开 1080p：裸 1080p 与带方向的都不在白名单里。
 	for _, resolution := range []string{"1080p", "1080p横", "1080p竖"} {
 		_, err := adaptor.BuildRequestBody(seetaTaskContext(relaycommon.TaskSubmitReq{
-			Model:      "minimax_h3_prism",
+			Model:      "minimax_h3",
 			Prompt:     "p",
 			Resolution: resolution,
-		}), seetaRelayInfo("minimax_h3_prism"))
+		}), seetaRelayInfo("minimax_h3"))
 		require.Error(t, err, "prism 的 %q 应该被拒绝", resolution)
 	}
 
 	// 裸 720p 是 720P 档别名，落到 768p（与 Omni 同口径）。
 	payload := seetaPayload(t, adaptor, relaycommon.TaskSubmitReq{
-		Model:      "minimax_h3_prism",
+		Model:      "minimax_h3",
 		Prompt:     "p",
 		Resolution: "720p",
 		Ratio:      "16:9",
 	})
 	require.Equal(t, "768p横", payload["resolution"])
 
-	// 路由到上游 workflow minimax_h3_prism。
+	// 对外已改名 minimax_h3，但路由到的上游 workflow 仍是 minimax_h3_prism。
 	adaptor.baseURL = "https://example.test:8443"
-	url, err := adaptor.BuildRequestURL(seetaRelayInfo("minimax_h3_prism"))
+	url, err := adaptor.BuildRequestURL(seetaRelayInfo("minimax_h3"))
 	require.NoError(t, err)
 	require.Equal(t, "https://example.test:8443/api/v1/comfyui/comfyui_workflow/minimax_h3_prism", url)
 }
@@ -805,7 +805,7 @@ func TestBuildRequestHeaderUsesRelayInfoRequestHeaders(t *testing.T) {
 func TestGetModelList(t *testing.T) {
 	adaptor := seetaAdaptor(t, "minimax_h3_omni")
 	list := adaptor.GetModelList()
-	require.Equal(t, []string{"minimax_h3_omni", "minimax_h3_prism"}, list)
+	require.Equal(t, []string{"minimax_h3_omni", "minimax_h3"}, list)
 	require.NotContains(t, list, "minimax_h3_v2")
 	require.NotContains(t, list, "minimax_h3-文生")
 	require.NotContains(t, list, "minimax_h3-图生")

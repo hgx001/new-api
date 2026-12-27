@@ -756,10 +756,12 @@ var defaultModelPrice = map[string]float64{
 	// ⚠️ omni 带参考视频时 seconds 还要并入参考视频总秒数（adaptor 探测后相加），
 	// 所以这里的基准价是「每秒」单价，不是整单价；参考图/音频不额外计费。
 	"minimax_h3_omni": seetaOmniBasePrice,
-	// minimax_h3_prism（2026-12-24 上架）：PRISM ref2va 全量 int8，能力同 Omni，
-	// 按秒计费，480P ¥0.10/秒（基准）、768p（720P 档）¥0.15/秒（倍率 1.5），
-	// 不开 1080p。基准价与倍率必须成对改（倍率见 seeta/constants.go）。
-	"minimax_h3_prism": seetaPrismBasePrice,
+	// minimax_h3（2026-12-24 上架为 minimax_h3_prism，2026-12-27 改名）：
+	// PRISM ref2va 全量 int8，能力同 Omni，按秒计费，480P ¥0.10/秒（基准）、
+	// 768p（720P 档）¥0.15/秒（倍率 1.5），不开 1080p。
+	// 基准价与倍率必须成对改（倍率见 seeta/constants.go）；上游工作流 ID 仍是
+	// minimax_h3_prism（seeta.workflowPrism），改名只动对外名，不动工作流。
+	"minimax_h3": seetaPrismBasePrice,
 	// 旧名（退役别名，仍可路由）沿用 V2 口径：在途任务与历史账单仍需可解析，
 	// 它们不在 ModelList 里，也不会上广场。
 	"minimax_h3-文生":                 seetaVideoBasePrice,
