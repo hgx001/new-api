@@ -117,7 +117,48 @@ def active_gateway_tasks(state_file):
         return None
 
 
-def collect(disk_path='/', interval=1.0, attribution_state_file=None):
+def is_platform_gpu_process(args):
+    """Recognize platform-owned GPU processes (ComfyUI + ASR + Qwen4 text).
+
+    Anything else holding GPU memory belongs to the lease holder using the box
+    over SSH, so it must be counted as real lease usage.
+    """
+    texts = [a.decode('utf-8', 'replace') for a in args if a]
+    names = [Path(t).name for t in texts]
+    if any(name == 'asr_server.py' for name in names):
+        return True
+    if 'main.py' in names and '--port' in texts and '8188' in texts:
+        return True
+    if 'llama-server' in names and (
+        any('/opt/arcreel/' in t for t in texts) or ('--port' in texts and '8091' in texts)
+    ):
+        return True
+    return False
+
+
+def lease_user_gpu_active():
+    """Return whether a non-platform GPU compute process is present.
+
+    True: lease holder's own workload is on the GPU -> show real GPU usage.
+    False: only platform-owned services (or idle) -> hide GPU usage.
+    None: uncertain (nvidia-smi failed); caller keeps real value rather than hiding.
+    """
+    try:
+        output = subprocess.check_output(
+            ['nvidia-smi', '--query-compute-apps=pid', '--format=csv,noheader,nounits'],
+            text=True, timeout=5, stderr=subprocess.DEVNULL,
+        )
+        pids = [int(line.strip()) for line in output.splitlines() if line.strip()]
+        for pid in pids:
+            args = Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')
+            if not is_platform_gpu_process(args):
+                return True
+        return False
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def collect(disk_path='/', interval=1.0, attribution_state_file=None, lease_attribution=False):
     before = active_gateway_tasks(attribution_state_file) if attribution_state_file else None
     total_before, idle_before = cpu_counter()
     cgroup_before = cgroup_cpu_counter()
@@ -145,6 +186,8 @@ def collect(disk_path='/', interval=1.0, attribution_state_file=None):
     if before and before == after:
         result['active_task_ids'] = list(before[1])
         result['verified_newapi_task_ids'] = list(before[2])
+    if lease_attribution:
+        result['lease_active'] = lease_user_gpu_active()
     return result
 
 
@@ -159,12 +202,13 @@ def report(url, token, sample):
             raise RuntimeError('Unexpected report status')
 
 
-def run_agent(url, token_file, disk_path, attribution_state_file=None):
+def run_agent(url, token_file, disk_path, attribution_state_file=None, lease_attribution=False):
     while True:
         started = time.monotonic()
         try:
             token = Path(token_file).read_text().strip()
-            report(url, token, collect(disk_path, attribution_state_file=attribution_state_file))
+            report(url, token, collect(disk_path, attribution_state_file=attribution_state_file,
+                                       lease_attribution=lease_attribution))
         except (OSError, ValueError, RuntimeError, urllib.error.URLError):
             # Do not print request headers, credentials, or server responses.
             print('Metrics collection or reporting failed', flush=True)
@@ -178,12 +222,14 @@ if __name__ == '__main__':
     parser.add_argument('--url')
     parser.add_argument('--token-file')
     parser.add_argument('--attribution-state-file')
+    parser.add_argument('--lease-attribution', action='store_true')
     args = parser.parse_args()
     if bool(args.url) != bool(args.token_file):
         parser.error('--url and --token-file must be supplied together')
     if args.url:
         if not args.url.startswith('https://'):
             parser.error('report URL must use HTTPS')
-        run_agent(args.url, args.token_file, args.disk_path, args.attribution_state_file)
+        run_agent(args.url, args.token_file, args.disk_path,
+                  args.attribution_state_file, args.lease_attribution)
     else:
         print(json.dumps(collect(args.disk_path), allow_nan=False))

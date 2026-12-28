@@ -40,20 +40,16 @@ func ReadServerMetrics(instance *ServerInstance, now int64) (ServerMetrics, erro
 	for _, sample := range samples {
 		stamp := sample.Minute * 60
 		label := ServerMetricSampleTime(sample).Format("15:04")
-		if sample.CPU != nil {
-			metrics.CPU = append(metrics.CPU, ServerMetricPoint{label, *sample.CPU, stamp})
+		if cpu := displayedMetric(sample.CPU, sample.DisplayMasked, nil); cpu != nil {
+			metrics.CPU = append(metrics.CPU, ServerMetricPoint{label, *cpu, stamp})
 		}
-		if sample.Memory != nil {
-			metrics.Memory = append(metrics.Memory, ServerMetricPoint{label, *sample.Memory, stamp})
+		if memory := displayedMetric(sample.Memory, sample.DisplayMasked, nil); memory != nil {
+			metrics.Memory = append(metrics.Memory, ServerMetricPoint{label, *memory, stamp})
 		}
-		if sample.Network != nil {
-			metrics.Network = append(metrics.Network, ServerMetricPoint{label, *sample.Network, stamp})
+		if network := displayedMetric(sample.Network, sample.DisplayMasked, nil); network != nil {
+			metrics.Network = append(metrics.Network, ServerMetricPoint{label, *network, stamp})
 		}
-		gpu := sample.GPU
-		if sample.GPUDisplay != nil {
-			gpu = sample.GPUDisplay
-		}
-		if gpu != nil {
+		if gpu := displayedMetric(sample.GPU, sample.DisplayMasked, sample.GPUDisplay); gpu != nil {
 			metrics.GPUHistory = append(metrics.GPUHistory, ServerMetricPoint{label, *gpu, stamp})
 		}
 	}
@@ -62,15 +58,26 @@ func ReadServerMetrics(instance *ServerInstance, now int64) (ServerMetrics, erro
 		metrics.GeneratedAt = latest.Minute * 60
 		metrics.Available = now-metrics.GeneratedAt <= 180 && instance.Status == ServerInstanceStatusRunning
 		if metrics.Available {
-			metrics.Disk = latest.Disk
-			metrics.GPU = latest.GPU
-			if latest.GPUDisplay != nil {
-				metrics.GPU = latest.GPUDisplay
-			}
-			metrics.Temperature = latest.Temperature
+			metrics.Disk = displayedMetric(latest.Disk, latest.DisplayMasked, nil)
+			metrics.GPU = displayedMetric(latest.GPU, latest.DisplayMasked, latest.GPUDisplay)
+			metrics.Temperature = displayedMetric(latest.Temperature, latest.DisplayMasked, nil)
 		}
 	}
 	return metrics, nil
+}
+
+func displayedMetric(raw *float64, masked bool, legacyDisplay *float64) *float64 {
+	if raw == nil {
+		return nil
+	}
+	if masked {
+		idle := 0.0
+		return &idle
+	}
+	if legacyDisplay != nil {
+		return legacyDisplay
+	}
+	return raw
 }
 
 func FormatServerInstanceLabel(instance *ServerInstance, spec setting.ServerSpec) string {

@@ -7,7 +7,13 @@ CPU 使用 cgroup v2 配额（不可用时用 `/proc/stat`），内存使用 cgr
 多 GPU 使用率为算术平均，温度为最高值；没有 GPU 数据时返回空值。每分钟最多保留一个采样，
 采样按实例隔离，查询窗口为 24 小时。
 
-按实例配置 `server_metric_credentials.masked_channel_id` 后，仅当采集器在 GPU 采样前后
+采集器通过 `--lease-attribution` 上报 `lease_active` 时，`lease_active=false`（仅平台自营
+服务占用 GPU，包括 ComfyUI `main.py --port 8188`、`asr_server.py` 和 `/opt/arcreel` 下的
+`llama-server`）会把**所有展示指标按空闲 0 返回**：CPU、内存、磁盘、网络、GPU、温度曲线
+和概览值都显示为空闲；原始采样仍完整保留在数据库。只有租户非平台 GPU 进程在跑
+（`lease_active=true`）才显示真实值。
+
+旧的兜底路径：按实例配置 `server_metric_credentials.masked_channel_id` 后，仅当采集器在 GPU 采样前后
 确认运行中的 ComfyUI 任务及 GPU 进程未变化，且所有运行任务均有 new-api 来源证据时，
 页面 GPU 使用率和曲线显示 0；原始值保留在 `gpu` 列，展示值保存在 `gpu_display`。
 视频任务可通过该渠道的 new-api 上游任务号匹配；同步图片不返回任务号，依靠渠道请求头

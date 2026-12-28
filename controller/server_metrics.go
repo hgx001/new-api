@@ -33,12 +33,13 @@ func ReportServerMetrics(c *gin.Context) {
 		model.ServerMetricSample
 		ActiveTaskIDs         []string `json:"active_task_ids"`
 		VerifiedNewAPITaskIDs []string `json:"verified_newapi_task_ids"`
+		LeaseActive           *bool    `json:"lease_active"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.AbortWithStatus(http.StatusBadRequest)
 		return
 	}
-	if err := model.RecordServerMetricSample(strings.TrimPrefix(authorization, "Bearer "), body.ServerMetricSample, body.ActiveTaskIDs, body.VerifiedNewAPITaskIDs, common.GetTimestamp()); err != nil {
+	if err := model.RecordServerMetricSample(strings.TrimPrefix(authorization, "Bearer "), body.ServerMetricSample, body.ActiveTaskIDs, body.VerifiedNewAPITaskIDs, common.GetTimestamp(), body.LeaseActive); err != nil {
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
 	}

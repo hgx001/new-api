@@ -20,15 +20,16 @@ type ServerMetricCredential struct {
 }
 
 type ServerMetricSample struct {
-	InstanceId  int   `gorm:"primaryKey"`
-	Minute      int64 `gorm:"primaryKey"`
-	CPU         *float64
-	Memory      *float64
-	Disk        *float64
-	GPU         *float64
-	GPUDisplay  *float64 `json:"-"`
-	Temperature *float64
-	Network     *float64
+	InstanceId    int   `gorm:"primaryKey"`
+	Minute        int64 `gorm:"primaryKey"`
+	CPU           *float64
+	Memory        *float64
+	Disk          *float64
+	GPU           *float64
+	GPUDisplay    *float64 `json:"-"`
+	DisplayMasked bool     `json:"-" gorm:"default:false"`
+	Temperature   *float64
+	Network       *float64
 }
 
 func RotateServerMetricCredential(instanceId int) (string, error) {
@@ -50,7 +51,12 @@ func RotateServerMetricCredential(instanceId int) (string, error) {
 	return token, err
 }
 
-func RecordServerMetricSample(token string, sample ServerMetricSample, taskIDs, verifiedIDs []string, now int64) error {
+// leaseActive, when provided, is the authoritative signal from the collector:
+// false means only platform-owned services are using the GPU, so every displayed
+// resource metric is zeroed while the raw sample is still stored; true means the
+// lease holder is using the GPU and the real values are shown. When absent (legacy
+// collector), fall back to the channel-attribution heuristic below.
+func RecordServerMetricSample(token string, sample ServerMetricSample, taskIDs, verifiedIDs []string, now int64, leaseActive ...*bool) error {
 	if len(token) != 64 {
 		return errors.New("invalid credential")
 	}
@@ -80,7 +86,16 @@ func RecordServerMetricSample(token string, sample ServerMetricSample, taskIDs, 
 	sample.InstanceId = credential.InstanceId
 	sample.Minute = now / 60
 	sample.GPUDisplay = nil
-	if sample.GPU != nil && credential.MaskedChannelId > 0 && len(taskIDs) > 0 && len(taskIDs) <= 20 {
+	sample.DisplayMasked = false
+	if len(leaseActive) > 0 && leaseActive[0] != nil {
+		if !*leaseActive[0] {
+			sample.DisplayMasked = true
+			if sample.GPU != nil {
+				zero := 0.0
+				sample.GPUDisplay = &zero
+			}
+		}
+	} else if sample.GPU != nil && credential.MaskedChannelId > 0 && len(taskIDs) > 0 && len(taskIDs) <= 20 {
 		var tasks []Task
 		if err := DB.Select("task_id", "private_data").Where("channel_id = ? AND submit_time >= ?", credential.MaskedChannelId, now-48*3600).Order("id desc").Limit(5000).Find(&tasks).Error; err == nil {
 			matched := make(map[string]bool, len(tasks))
