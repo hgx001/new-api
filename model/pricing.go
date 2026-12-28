@@ -373,6 +373,14 @@ func isAllowedPricingModel(name string) bool {
 	if strings.EqualFold(name, "MiniMax-M3") || strings.EqualFold(name, "MiniMax-M3.1-Flash") {
 		return true
 	}
+	// DeepSeek-Flash（渠道 1 MiniMax-M3，type=35，2026-12-27 用户口径上广场）：
+	// 此前一直在 channels.models / abilities 里可调用，但不在本白名单与 models
+	// 卡片里，广场不展示。按量计价：ModelRatio=0.136986（输入 ¥2/百万）、
+	// CompletionRatio=4（输出 ¥8/百万）、CacheRatio=0.1（缓存命中 ¥0.2/百万）。
+	// ⚠️ 精确匹配：不前缀匹配，避免把上游或其它渠道的 DeepSeek 变体带进来。
+	if name == "DeepSeek-Flash" {
+		return true
+	}
 	// 二春(erchun) wan3 新线路：480P/720P/1080P 三档定价
 	if name == "wan3-新大陆" {
 		return true
