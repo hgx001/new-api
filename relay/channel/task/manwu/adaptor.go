@@ -159,8 +159,9 @@ const (
 	// 它的上限仍是 maxImageCount。
 	maxSeedreamImageCount = 4
 	// maxTikTokImageCount 是 TikTok 图片（tk-seedream-4.5）的张数上限。
-	// 官网 Image tab 同一单固定生成 4 张（真机请求体 num=4，无张数控件）。
-	maxTikTokImageCount = 4
+	// 产品口径（2026-12-29 hgx）：tk 平台生图只要 1 张、不是 4 张 —— 官网同一单
+	// 虽然固定生成 4 张（请求体 num=4，无张数控件），但对外只交付 1 张，n>1 显式 400。
+	maxTikTokImageCount = 1
 
 	idempotencyKeyPrefix = "manwu-"
 
@@ -1561,7 +1562,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 		}
 		norm.Count = count
 	case kindTikTokImage:
-		// TikTok 图片（2026-12-28 上架）：仅文生图、无比例/分辨率/时长、张数 1–4。
+		// TikTok 图片（2026-12-28 上架）：仅文生图、无比例/分辨率/时长、张数固定 1 张。
 		if err := rejectFields(req, spec.Kind, norm.Model); err != nil {
 			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 		}

@@ -10,7 +10,7 @@ import (
 // TikTok Creative Studio 图片生成（2026-12-28 真机接入）：
 //   - 公开名 tk-seedream-4.5，上游 tiktok-seedream-4-5；
 //   - 只做文生图（0 参考素材），无比例/分辨率/时长控件；
-//   - 官网一次固定出 4 张 → 按张计费 ¥0.2/张，张数上限 4。
+//   - 官网一次固定出 4 张，但产品口径只交付 1 张（2026-12-29 hgx）→ 张数锁定 1、n>1 400。
 
 func TestTikTokImageModelSpec(t *testing.T) {
 	assert.Equal(t, "tk-seedream-4.5", ModelTikTokSeedream45)
@@ -26,7 +26,7 @@ func TestTikTokImageModelSpec(t *testing.T) {
 }
 
 func TestTikTokImageBuildsCorrectPayload(t *testing.T) {
-	c, info, a := postVideoCtx(t, `{"model":"tk-seedream-4.5","prompt":"一只橘猫","n":2}`)
+	c, info, a := postVideoCtx(t, `{"model":"tk-seedream-4.5","prompt":"一只橘猫"}`)
 	require.Nil(t, a.ValidateRequestAndSetAction(c, info))
 
 	reader, err := a.BuildRequestBody(c, info)
@@ -43,32 +43,28 @@ func TestTikTokImageBuildsCorrectPayload(t *testing.T) {
 	ip, ok := payload["imageParams"].(map[string]any)
 	require.True(t, ok, "图片任务必须走 imageParams")
 	assert.Equal(t, "tiktok-seedream-4-5", ip["imageModel"])
-	assert.Equal(t, float64(2), ip["count"])
+	assert.Equal(t, float64(1), ip["count"])
 	_, hasRatio := ip["aspectRatio"]
 	assert.False(t, hasRatio, "TikTok 图片没有比例控件，不得下发 aspectRatio")
 }
 
-func TestTikTokImageCountDrivesBillingMultiplier(t *testing.T) {
-	c, info, a := postVideoCtx(t, `{"model":"tk-seedream-4.5","prompt":"猫","n":3}`)
-	require.Nil(t, a.ValidateRequestAndSetAction(c, info))
-	assert.Equal(t, map[string]float64{"n": 3}, a.EstimateBilling(c, info))
-
-	c2, info2, a2 := postVideoCtx(t, `{"model":"tk-seedream-4.5","prompt":"猫","n":1}`)
-	require.Nil(t, a2.ValidateRequestAndSetAction(c2, info2))
-	assert.Nil(t, a2.EstimateBilling(c2, info2))
-}
-
-func TestTikTokImageCountCapIsFour(t *testing.T) {
-	c, info, a := postVideoCtx(t, `{"model":"tk-seedream-4.5","prompt":"猫","n":4}`)
+func TestTikTokImageCountLockedToOne(t *testing.T) {
+	c, info, a := postVideoCtx(t, `{"model":"tk-seedream-4.5","prompt":"猫","n":1}`)
 	require.Nil(t, a.ValidateRequestAndSetAction(c, info))
 	req, err := getNormalizedRequest(c)
 	require.NoError(t, err)
-	assert.Equal(t, 4, req.Count)
+	assert.Equal(t, 1, req.Count)
+	assert.Nil(t, a.EstimateBilling(c, info), "单张固定价，不产生张数倍率")
 
-	c2, info2, a2 := postVideoCtx(t, `{"model":"tk-seedream-4.5","prompt":"猫","n":5}`)
-	taskErr := a2.ValidateRequestAndSetAction(c2, info2)
-	require.NotNil(t, taskErr)
-	assert.Equal(t, "invalid_count", taskErr.Code)
+	for _, body := range []string{
+		`{"model":"tk-seedream-4.5","prompt":"猫","n":2}`,
+		`{"model":"tk-seedream-4.5","prompt":"猫","n":4}`,
+	} {
+		c2, info2, a2 := postVideoCtx(t, body)
+		taskErr := a2.ValidateRequestAndSetAction(c2, info2)
+		require.NotNil(t, taskErr, body)
+		assert.Equal(t, "invalid_count", taskErr.Code, body)
+	}
 }
 
 func TestTikTokImageRejectsUnsupportedParamsAndInputs(t *testing.T) {
@@ -78,7 +74,7 @@ func TestTikTokImageRejectsUnsupportedParamsAndInputs(t *testing.T) {
 		code string
 	}{
 		{"missing prompt", `{"model":"tk-seedream-4.5"}`, "invalid_request"},
-		{"count above cap", `{"model":"tk-seedream-4.5","prompt":"猫","n":5}`, "invalid_count"},
+		{"count above one", `{"model":"tk-seedream-4.5","prompt":"猫","n":2}`, "invalid_count"},
 		{"count below one", `{"model":"tk-seedream-4.5","prompt":"猫","n":0}`, "invalid_count"},
 		{"ratio on tiktok image", `{"model":"tk-seedream-4.5","prompt":"猫","ratio":"16:9"}`, "invalid_request"},
 		{"aspect ratio on tiktok image", `{"model":"tk-seedream-4.5","prompt":"猫","aspect_ratio":"9:16"}`, "invalid_request"},
