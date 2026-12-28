@@ -112,6 +112,11 @@ func SetVideoRouter(router *gin.Engine) {
 		//     排最后才看得到「最终执行的是不是这个商品」，关豆包时那些单才会一起改走 m1；
 		//   · Distribute 按 body.model 选渠道，必须早于它。
 		middleware.Seedance20DoubaoRoute(),
+		// seedance-2.6-flash 主力切有赞 z-seedance-2.6（2026-12-28）：
+		// 720P/1080P 优先走有赞 ch17（上游 o-seedance-2.6-flash），480P/未指定
+		// 留 MegaAI m1；计费原点仍是 seedance-2.6-flash，不做二次兜底。
+		// 必须排在 Distribute 之前（渠道按 body.model 选），且排在所有条件路由之后。
+		middleware.Seedance26FlashYouzanRoute(),
 		middleware.Distribute(),
 	)
 	{

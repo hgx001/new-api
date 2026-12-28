@@ -1,37 +1,36 @@
 package seedanceroute_setting
 
-// Seedance 2.6 flash **聚合商品**（2026-12-23 用户口径）。
+// Seedance 2.6 flash **聚合商品**（2026-12-23 接入，2026-12-28 主力切有赞）。
 //
-// 一个对客名字 `seedance-2.6-flash`，背后两条执行链路（同一上游 MegaAI 的 2.6 flash 档）：
+// 一个对客名字 `seedance-2.6-flash`，按分辨率分派到两条执行链路：
 //
-//	优先（便宜） seedance-2.6-flash-m1：上游 480p 0.09 / 720p 0.15 / 1080p 0.40 元每秒
-//	兜底（贵）   seedance-2.6-m3（上游真名 seedance-2.6-flash-m3）：
-//	             720p 0.16（带参考 0.32）/ 1080p 0.40（带参考 0.78）
+//	720P / 1080P → 有赞 z-seedance-2.6（上游 o-seedance-2.6-flash，
+//	              上游 ¥0.079/秒 720p、¥0.354/秒 1080p，参考视频秒数并入）
+//	480P / 未指定 → MegaAI seedance-2.6-flash-m1（上游现价 480p ¥0.06/秒，
+//	              有赞没有 480p 档）
 //
-// 为什么「优先价格低」在这里等价于「恒先发 m1」：每一档 m1 都不比 m3 贵
-// （720p 0.15 < 0.16；1080p 两者无参考同价，但 m3 带参考视频会翻倍），
-// 而且 m1 多支持 480p。
+// 主力切有赞后**不再做二次兜底**（原 m3 兜底已移除）：失败即把原错误还给客户，
+// 避免同一请求在两家上游重复受理/计费。
 //
-// **对客定价按贵的那个（m3）**：720p ¥0.21（带参考 ¥0.37）、1080p ¥0.45（带参考 ¥0.83）；
-// 480p 只有 m1 能跑，沿用 m1 的 ¥0.14。所以走 m1 时毛利更高，走 m3 兜底也不亏。
+// 对客定价不变：480p ¥0.14/秒、720p ¥0.21（带参考 ¥0.37）、1080p ¥0.45（带参考 ¥0.83）；
+// 计费秒数含参考视频总时长，与有赞 z-seedance-2.6 与 m1 的上游口径一致。
 //
-// ⚠️ 三条硬约束：
-//  1. 适配器必须把聚合名显式映射到 m1 —— 上游自己也有一个同名更贵的
+// ⚠️ 硬约束：
+//  1. 有赞映射由 youzanwan3 adaptor 的 upstreamModelFor 负责，渠道 model_mapping 留空 {}，
+//     不要配重复映射。
+//  2. MegaAI 适配器必须把聚合名显式映射到 m1 —— 上游自己也有一个同名更贵的
 //     `seedance-2.6-flash`（0.1852/秒），按恒等映射发出去等于白烧差价。
-//  2. 兜底只对「确定未受理」的错误生效，且 **480p 请求不兜底**（m3 没有 480p 档）。
-//  3. 计费口径跟 m1 走（参考视频总时长并入计费秒数），不能只算输出秒 ——
-//     m1 的实际成本 = (生成 + 参考视频) × 0.15，只收生成秒会在长参考视频的单上倒挂。
+//  3. 计费原点必须是客户请求的源模型 seedance-2.6-flash（中间件改派带 RouteOriginModel）。
 const (
 	// Seedance26FlashModel 是聚合商品的对外名。
 	Seedance26FlashModel = "seedance-2.6-flash"
 
-	// Seedance26FlashM1Model 是优先执行档（对外名 = 上游名，自带 480p 档）。
+	// Seedance26FlashM1Model 是 480P 执行档（对外名 = 上游名，自带 480p 档）。
 	//
 	// 与 megabyai.Seedance26FlashM1Model 同值（setting 不能 import relay，单测锁住）。
 	Seedance26FlashM1Model = "seedance-2.6-flash-m1"
 
-	// Seedance26FlashM3FallbackModel 是兜底目标 —— 用**对外公开名**
-	// `seedance-2.6-m3`（不是上游真名 seedance-2.6-flash-m3：那个名字在我们库里
-	// 没有渠道，重提会 503）。与 megabyai.Seedance26M3Model 同值。
-	Seedance26FlashM3FallbackModel = "seedance-2.6-m3"
+	// Seedance26FlashYouzanPrimaryModel 是 720P/1080P 的主力执行模型（有赞 ch17）。
+	// 上游真名 o-seedance-2.6-flash 由 youzanwan3 adaptor 负责映射，对客不可见。
+	Seedance26FlashYouzanPrimaryModel = "z-seedance-2.6"
 )

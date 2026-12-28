@@ -50,15 +50,12 @@ const taskFallbackRouteOriginTehui = "seedance2.5-特惠"
 //     与下面那条的区别：这里**不要求** routeOrigin（直连也要兜底）。
 //  2. 特惠 → z-seedance-2.6 → m3（2026-12-20）：只对条件路由改派过来的单生效，
 //     直连 z-seedance-2.6 不兜底（m3 是另一套单价）。
+//
+// seedance-2.6-flash 的 m3 兜底已在 2026-12-28 移除：720P/1080P 主力改派有赞
+// z-seedance-2.6，480P 留 MegaAI m1，失败直接返回原错误，不做二次重提。
 func taskSubmitFallbackTarget(execModel, routeOrigin string) (string, bool) {
 	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance20FastDoubaoModel {
 		return seedanceroute_setting.Seedance20FastM1FallbackModel, true
-	}
-	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance26FlashModel {
-		// 聚合商品 seedance-2.6-flash（2026-12-23）：在售链路恒为「先发便宜的 m1」，
-		// 所以执行模型 == 这个商品名时失败，兜底到贵的 m3（计费仍按商品口径）。
-		// 480p 请求不兜底（m3 没有 480p 档），见 applyTaskSubmitFallback 的档位闸。
-		return seedanceroute_setting.Seedance26FlashM3FallbackModel, true
 	}
 	if strings.TrimSpace(execModel) == seedanceroute_setting.Seedance20StdDoubaoModel {
 		// 2.0 标准版（2026-12-22 用户口径「同样的」）：同价同档（480p ¥0.13 /
@@ -226,20 +223,6 @@ func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryP
 	raw, err := storage.Bytes()
 	if err != nil {
 		return false
-	}
-	// 档位闸（2026-12-23）：聚合商品 480p 只有 m1 能跑，m3 目录里没有 480p，
-	// 硬转会被目标 adaptor 本地 400（客户看到的是一条自造的「分辨率不支持」，
-	// 而不是真实的首轮失败原因）。这种情况直接不兜底，把原错误还给客户。
-	//
-	// ⚠️ 空分辨率也必须按 480p 处理：聚合商品的缺省档就是 480p，
-	// 第一轮 adaptor 已经**显式**按 480p 下发了。若把"客户没写"当成"不是 480p"
-	// 放行兜底，第二轮 m3 会用它自己的缺省 720p 执行、计费却按 480p 的倍率收
-	// —— 每单按 0.14 收钱、按 0.16 付成本，是实打实的亏损。
-	if target == seedanceroute_setting.Seedance26FlashM3FallbackModel {
-		res := fallbackTaskResolution(raw)
-		if res == "" || res == "480p" {
-			return false
-		}
 	}
 	newRaw, err := buildFallbackTaskBody(raw, target)
 	if err != nil {
