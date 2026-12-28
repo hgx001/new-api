@@ -367,3 +367,14 @@ func TestIsAllowedPricingModelMiliSeedance25(t *testing.T) {
 			"相近名 %q 不得被 ak-seedance2.5 的放行规则命中", near)
 	}
 }
+
+// 鸡出没国模兜底（2026-12-28 上架）：新模型有 ModelRatio/CompletionRatio/CacheRatio
+// 定价和渠道能力，但 isAllowedPricingModel 是硬编码白名单，漏加 = 能调用却不上广场。
+func TestIsAllowedPricingModelJiChuMeiGuoMo(t *testing.T) {
+	for _, name := range []string{
+		"deepseek-v4.1-flash-1214", "glm-5.3-flash", "kimi-k3",
+		"kimi-k3.2-flash", "mimo-v2.6-pro", "minimax-m4",
+	} {
+		require.True(t, isAllowedPricingModel(name), "%s must show in pricing square", name)
+	}
+}

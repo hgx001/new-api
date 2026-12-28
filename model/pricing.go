@@ -407,6 +407,14 @@ func isAllowedPricingModel(name string) bool {
 	if name == "kimi-k3.1-pro" {
 		return true
 	}
+	// 鸡出没国模兜底（2026-12-28 上架，渠道「鸡出没 国模兜底」）：
+	// 上游目录按 key 放行，定价按 models.dev 官网 USD 价 ×7.3 折算 CNY，
+	// 写入 ModelRatio / CompletionRatio / CacheRatio，原 MODEL 基线价格不改。
+	if name == "deepseek-v4.1-flash-1214" || name == "glm-5.3-flash" ||
+		name == "kimi-k3" || name == "kimi-k3.2-flash" ||
+		name == "mimo-v2.6-pro" || name == "minimax-m4" {
+		return true
+	}
 	// 自部署破甲模型（2026-12-21 上架，渠道「自部署 破甲 Qwen3.5-9B（Mac）」，type 1）：
 	//   Mac 上 llama.cpp 跑 9B Q4，经 SSH 反向隧道暴露给 new-api（default 分组）。
 	//   定价参照 DeepSeek 高峰档：输入 ¥2/1M、输出 ¥8/1M，缓存命中为正价 1/5（¥0.4/1M）。
