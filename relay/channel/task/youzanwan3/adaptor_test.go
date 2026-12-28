@@ -914,12 +914,14 @@ func TestGetModelListExposesYouzanModels(t *testing.T) {
 	// 新商品，公开名 == 上游 ID，按输出秒数 × 分辨率档计费）。
 	// 2026-12-19 上游在售 z-seedance-2.6（SD2.6 Flash，对外名去 flash，
 	// 上游真实 ID o-seedance-2.6-flash，720P/1080P 按秒、参考视频秒数并入计费）。
+	// 2026-12-28 上游在售 o-happywan（HappyWan 特价自供，按条 + 分辨率档，
+	// 公开名 == 上游 ID，上游 2/3/4 元每档 +¥1）。
 	require.Equal(t, []string{
 		"wan3.0-video", "wan3.0-video-prime", "wan-3.0-pro",
 		"wan-3.0", "SJ-wan3-prime", "hk-wan3", "wan3.0-video-px",
 		"mw-sd2.5-flash", "magi-2", "seedance-2.5-kivo",
 		"happywan", "happywan-prime", "happywan-orbi", "z-happywan-prime", "sd2.5-yg",
-		"z-seedance-2.6",
+		"z-seedance-2.6", "o-happywan",
 	}, adaptor.GetModelList())
 }
 

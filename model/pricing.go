@@ -704,11 +704,18 @@ func isAllowedPricingModel(name string) bool {
 		return true
 	}
 	// 有赞渠道的 happywan-orbi / z-happywan-prime（2026-12-18 上架）：
-	// 系列:happywan 的两个新商品，**按输出秒数 + 分辨率分档**，参考视频不另计时长：
-	// happywan-orbi 480P ¥0.166 / 720P ¥0.235 / 1080P ¥0.327（元/秒）；
-	// z-happywan-prime 480P ¥0.206 / 720P ¥0.284 / 1080P ¥0.401。
+	// 系列:happywan 的两个新商品，**按输出秒数 + 分辨率分档**，参考视频不另计时长。
+	// 2026-12-28 分组统一定价（带 prime 的是另外一组，分开统一）：
+	//   happywan-orbi    0.18 / 0.31 / 0.57 元/秒（同 happywan）
+	//   z-happywan-prime 0.258 / 0.466 / 0.869 元/秒（同 happywan-prime）
 	// 精确匹配：与上面两个带后缀的名字互不包含，不留前缀口子。
 	if name == "happywan-orbi" || name == "z-happywan-prime" {
+		return true
+	}
+	// 有赞渠道 o-happywan（2026-12-28 接入）：HappyWan 特价自供，
+	// **按条 + 分辨率档** ¥3 / ¥4 / ¥5 元/条（上游 2/3/4 每档 +¥1）。
+	// 精确匹配：列表里还有 o-happywan-prime 等相近名。
+	if name == "o-happywan" {
 		return true
 	}
 	// 有赞 Wan3 的 sd2.5-yg（2026-12-12 上架）：上游 SD2.5 内卷专供，

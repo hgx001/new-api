@@ -378,3 +378,15 @@ func TestIsAllowedPricingModelJiChuMeiGuoMo(t *testing.T) {
 		require.True(t, isAllowedPricingModel(name), "%s must show in pricing square", name)
 	}
 }
+
+// happywan 家族（2026-12-28 分组统一定价 + o-happywan 接入）必须全部上广场，
+// 精确匹配不得把上游 o-happywan-prime 等未定价变体带进来。
+func TestIsAllowedPricingModelHappyWanFamily(t *testing.T) {
+	for _, name := range []string{
+		"happywan", "happywan-prime", "happywan-orbi", "z-happywan-prime", "o-happywan",
+	} {
+		require.True(t, isAllowedPricingModel(name), "model %q must show in pricing square", name)
+	}
+	require.False(t, isAllowedPricingModel("o-happywan-prime"),
+		"upstream o-happywan-prime is not onboarded and must stay off the pricing square")
+}

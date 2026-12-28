@@ -18,11 +18,13 @@ import (
 //
 //	happywan-orbi    ：time 10–45（默认 10），默认 480P，画幅 7 档含 adaptive（默认 16:9），
 //	                  参考 50 图 / 1 视频 / 10 音频（合计 61），支持首尾帧，按 output_seconds 计费；
-//	                  上游成本 0.116 / 0.185 / 0.277 元/秒 → 售价 +0.05 = 0.166 / 0.235 / 0.327。
+//	                  上游成本 0.116 / 0.185 / 0.277 元/秒；2026-12-28 起非 prime
+//	                  组统一到 happywan：0.18 / 0.31 / 0.57 元/秒。
 //	z-happywan-prime：time 10–45（默认 10；上游文档写 5 秒，但实测 5 秒受理后异步判失败，
 //	  见 constants.go zHappyWanPrimeMinDuration 的注释），默认 720P，画幅仅 16:9 / 9:16（默认 16:9），
 //	                  参考 50 图 / 10 视频 / 10 音频（合计 70），不支持首尾帧，按 output_seconds 计费；
-//	                  上游成本 0.156 / 0.234 / 0.351 元/秒 → 售价 +0.05 = 0.206 / 0.284 / 0.401。
+//	                  上游成本 0.156 / 0.234 / 0.351 元/秒；2026-12-28 起 prime
+//	                  组统一到 happywan-prime：0.258 / 0.466 / 0.869 元/秒。
 
 func TestHappyWanNewModelsRegistered(t *testing.T) {
 	registered := make(map[string]bool, len(ModelList))
@@ -47,11 +49,11 @@ func TestHappyWanNewModelsDefaultPrice(t *testing.T) {
 	prices := ratio_setting.GetDefaultModelPriceMap()
 	price, ok := prices[happyWanOrbiModel]
 	require.True(t, ok)
-	assert.InDelta(t, 0.166/7.3, price, 1e-12)
+	assert.InDelta(t, 0.18/7.3, price, 1e-12)
 
 	price, ok = prices[zHappyWanPrimeModel]
 	require.True(t, ok)
-	assert.InDelta(t, 0.206/7.3, price, 1e-12)
+	assert.InDelta(t, 0.258/7.3, price, 1e-12)
 }
 
 func TestHappyWanNewModelsDuration(t *testing.T) {
@@ -196,20 +198,20 @@ func TestHappyWanNewModelsBillingDoesNotChargeReferenceVideo(t *testing.T) {
 	got := billing(happyWanOrbiModel, "720P", 10, 30)
 	require.NotNil(t, got)
 	assert.InDelta(t, float64(10), got["seconds"], 1e-9)
-	assert.InDelta(t, 0.235/0.166, got["size"], 1e-9)
+	assert.InDelta(t, 0.31/0.18, got["size"], 1e-9)
 
 	got = billing(happyWanOrbiModel, "1080P", 45, 0)
 	assert.InDelta(t, float64(45), got["seconds"], 1e-9)
-	assert.InDelta(t, 0.327/0.166, got["size"], 1e-9)
+	assert.InDelta(t, 0.57/0.18, got["size"], 1e-9)
 
 	// z-prime：10 秒生成 + 20 秒参考 → 只按 10 秒。
 	got = billing(zHappyWanPrimeModel, "720P", 10, 20)
 	require.NotNil(t, got)
 	assert.InDelta(t, float64(10), got["seconds"], 1e-9)
-	assert.InDelta(t, 0.284/0.206, got["size"], 1e-9)
+	assert.InDelta(t, 0.466/0.258, got["size"], 1e-9)
 
 	got = billing(zHappyWanPrimeModel, "1080P", 30, 0)
-	assert.InDelta(t, 0.401/0.206, got["size"], 1e-9)
+	assert.InDelta(t, 0.869/0.258, got["size"], 1e-9)
 }
 
 func TestHappyWanOrbiRequestBodyFrames(t *testing.T) {
@@ -336,4 +338,53 @@ func TestHappyWanOrbiReferenceAudioLimits(t *testing.T) {
 		require.Error(t, err, "%s 维持 30 秒合计上限", model)
 		require.Contains(t, err.Error(), "总时长")
 	}
+}
+
+// o-happywan（2026-12-28 接入）：按条 + 分辨率档，上游 2/3/4 → 对外 3/4/5 元/条。
+// 绝不返回 seconds（否则 ¥3 × 45 秒 = ¥135），缺省分辨率显式 480P，
+// 时长 2–45 整秒，参考视频秒数不并入计费也不做 fail-loud 探测。
+func TestOHappyWanPerCallBilling(t *testing.T) {
+	adaptor := &TaskAdaptor{}
+	billing := func(resolution string, duration int) map[string]float64 {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Set("task_request", relaycommon.TaskSubmitReq{
+			Model: oHappyWanModel, Resolution: resolution, Duration: duration,
+		})
+		return adaptor.EstimateBilling(c, &relaycommon.RelayInfo{OriginModelName: oHappyWanModel})
+	}
+	for _, tc := range []struct {
+		resolution string
+		wantSize   float64
+	}{
+		{"", 1.0},
+		{"480P", 1.0},
+		{"720P", 4.0 / 3.0},
+		{"1080P", 5.0 / 3.0},
+	} {
+		got := billing(tc.resolution, 45)
+		require.NotNil(t, got)
+		assert.InDelta(t, tc.wantSize, got["size"], 1e-9, "resolution=%q", tc.resolution)
+		assert.NotContains(t, got, "seconds", "按条模型绝不能带 seconds 倍率")
+	}
+	prices := ratio_setting.GetDefaultModelPriceMap()
+	price, ok := prices[oHappyWanModel]
+	require.True(t, ok)
+	assert.InDelta(t, 3.0/7.3, price, 1e-12)
+	assert.Equal(t, oHappyWanDefaultResolution, defaultResolutionForModel(oHappyWanModel))
+	assert.Equal(t, oHappyWanMinDuration, happyWanModelMinDuration(oHappyWanModel))
+	assert.Equal(t, oHappyWanDefaultDuration, happyWanModelDefaultDuration(oHappyWanModel))
+	assert.True(t, isHappyWanModel(oHappyWanModel), "复用 happywan 请求体与素材契约")
+}
+
+func TestOHappyWanRequestBodyDefaults(t *testing.T) {
+	body, err := (&TaskAdaptor{}).buildRequestBody(relaycommon.TaskSubmitReq{
+		Model:  oHappyWanModel,
+		Prompt: "一只猫",
+	})
+	require.NoError(t, err)
+	var parsed map[string]interface{}
+	require.NoError(t, common.Unmarshal(body, &parsed))
+	assert.Equal(t, oHappyWanModel, parsed["model"])
+	assert.Equal(t, "480p", parsed["resolution"], "缺省显式下发最低价档 480P")
+	assert.Equal(t, float64(oHappyWanDefaultDuration), parsed["seconds"])
 }

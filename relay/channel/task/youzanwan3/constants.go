@@ -257,6 +257,9 @@ var ModelList = []string{
 	// 2026-12-19：z-seedance-2.6（SD2.6 Flash，720P/1080P 按秒，
 	// 参考视频秒数并入计费）。对外名去掉 flash；上游真实 ID o-seedance-2.6-flash。
 	zSeedance26Model,
+	// 2026-12-28：o-happywan（HappyWan 特价自供，按条 + 分辨率档，
+	// 公开名 == 上游 ID）。
+	oHappyWanModel,
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -594,6 +597,9 @@ const (
 	// 2026-12-18 接入：上游 /api/pricing 上系列:happywan 的两个新商品。
 	happyWanOrbiModel   = "happywan-orbi"
 	zHappyWanPrimeModel = "z-happywan-prime"
+	// 2026-12-28 接入：上游 /api/pricing 的 o-happywan（HappyWan特价自供）。
+	// 按条 + 分辨率档，上游 2/3/4 元，对外每档 +¥1/条 → 3/4/5 元/条。
+	oHappyWanModel = "o-happywan"
 )
 
 // happyWanResolutions 是两个模型在售的三档分辨率（逐档定价、无「同价降档」）。
@@ -643,43 +649,52 @@ var happyWanPrimeResolutionSizeRatio = map[string]float64{
 	"1080P": 0.869 / 0.258,
 }
 
-// happyWanOrbiResolutionSizeRatio：happywan-orbi（2026-12-18 接入）的 size 倍率。
+// happyWanOrbiResolutionSizeRatio：happywan-orbi 的 size 倍率。
 //
-// 上游 /api/pricing 的 billing_expr（2026-12-18 实查）：
-//
-//	video-rate-v1:per_second:{480p,720p,1080p}:… = output_seconds × 0.116 / 0.185 / 0.277
-//
-// 即 **按输出秒数计费**（不是 seconds + input_video_seconds），参考视频不另计时长。
-// 用户口径：上游每档 +¥0.05/秒 →
-//
-//	480P 0.166 / 720P 0.235 / 1080P 0.327 元/秒
-//
-// 基准档 = 480P（最低价档，与全站一致），ModelPrice = 0.166/7.3；
-// 720P 倍率 0.235/0.166、1080P 0.327/0.166。
-//
+// 上游按输出秒数 × 0.116 / 0.185 / 0.277；2026-12-28 用户口径「带 prime 的
+// 是另外一组，分开统一」→ 非 prime 组统一到 happywan 的
+// 480P 0.18 / 720P 0.31 / 1080P 0.57 元/秒（计费口径不变，参考视频不另计时长）。
+// 基准档 = 480P，ModelPrice = 0.18/7.3；倍率 0.31/0.18、0.57/0.18。
 // ⚠️ 改价时 ModelPrice 与本表必须一起改；这里是动态倍率读不到时的兜底。
 var happyWanOrbiResolutionSizeRatio = map[string]float64{
 	"480P":  1.0,
-	"720P":  0.235 / 0.166,
-	"1080P": 0.327 / 0.166,
+	"720P":  0.31 / 0.18,
+	"1080P": 0.57 / 0.18,
 }
 
-// zHappyWanPrimeResolutionSizeRatio：z-happywan-prime（2026-12-18 接入）的 size 倍率。
+// zHappyWanPrimeResolutionSizeRatio：z-happywan-prime 的 size 倍率。
 //
-// 上游 /api/pricing 的 billing_expr（2026-12-18 实查）：
-//
-//	output_seconds × 0.156 / 0.234 / 0.351（480p / 720p / 1080p）
-//
-// 同样只按输出秒数计费（参考视频不另计时长）。用户口径：上游每档 +¥0.05/秒 →
-//
-//	480P 0.206 / 720P 0.284 / 1080P 0.401 元/秒
-//
-// 基准档 = 480P，ModelPrice = 0.206/7.3；
-// 720P 倍率 0.284/0.206、1080P 0.401/0.206。
+// 上游按输出秒数 × 0.156 / 0.234 / 0.351；2026-12-28 起 prime 组统一到
+// happywan-prime 的 480P 0.258 / 720P 0.466 / 0.869 元/秒
+// （计费口径不变，参考视频不另计时长）。
+// 基准档 = 480P，ModelPrice = 0.258/7.3；倍率 0.466/0.258、0.869/0.258。
 var zHappyWanPrimeResolutionSizeRatio = map[string]float64{
 	"480P":  1.0,
-	"720P":  0.284 / 0.206,
-	"1080P": 0.401 / 0.206,
+	"720P":  0.466 / 0.258,
+	"1080P": 0.869 / 0.258,
+}
+
+// o-happywan（2026-12-28 接入，上游 /api/pricing 实查）：
+//
+//	上游 billing_expr 按条 480p ¥2 / 720p ¥3 / 1080p ¥4（有无参考视频同价）；
+//	2–45 整秒、默认 5 秒、缺省 720P；reference_limits 50 图 / 10 视频 / 10 音频，合计 ≤70。
+//
+// 对外每档 +¥1/条 → 480P ¥3 / 720P ¥4 / 1080P ¥5（元/条）。
+// ⚠️ 缺省分辨率显式下发 **480P**（最低价档）：上游缺省 720P，留空会
+// 「按 720P 交付、按 480P ¥3 收钱」。
+// ⚠️ 按条 + 分辨率档：EstimateBilling 只给 size，**绝不能给 seconds**
+// （给了会把 ¥3 乘成 ¥3×45 = ¥135），参考视频秒数也不并入。
+const (
+	oHappyWanDefaultResolution = "480P"
+	oHappyWanDefaultDuration   = 5
+	oHappyWanMinDuration       = 2
+	oHappyWanMaxDuration       = 45
+)
+
+var oHappyWanResolutionSizeRatio = map[string]float64{
+	"480P":  1.0,
+	"720P":  4.0 / 3.0,
+	"1080P": 5.0 / 3.0,
 }
 
 // happywan-orbi / z-happywan-prime 的模型级默认与边界（与旧 happywan 两档不同）：

@@ -964,6 +964,13 @@ func hasReferenceVideo(media []relaycommon.TaskMedia) bool {
 // setReferenceVideoSeconds 探测所有 reference_video 素材的时长，累加后写入 context。
 // 没有参考视频时不写 key —— EstimateBilling 读到 0 与读不到要表现一致（不加价）。
 func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, media []relaycommon.TaskMedia) error {
+	// o-happywan 按条计价，参考视频秒数不影响我们的收费；不做 fail-loud 探测，
+	// 避免合法请求因我们抓不到外部素材时长而被 400（与 m5 同口径）。
+	if c != nil {
+		if taskReq, err := relaycommon.GetTaskRequest(c); err == nil && isOHappyWanModel(taskReq.Model) {
+			return nil
+		}
+	}
 	// 上限按模型分：站内默认单条 / 合计都是 15 秒；
 	// MAGI-2 / kivo 合计 30 秒；happywan 单条与合计都是 45 秒（上游
 	// max_reference_seconds 默认值；参考视频按秒并入计费）。
@@ -1099,11 +1106,20 @@ func isMagi2Model(model string) bool {
 // 签名取片、按秒计费）统一用本函数。
 func isHappyWanModel(model string) bool {
 	switch strings.TrimSpace(model) {
-	case happyWanModel, happyWanPrimeModel, happyWanOrbiModel, zHappyWanPrimeModel:
+	case happyWanModel, happyWanPrimeModel, happyWanOrbiModel, zHappyWanPrimeModel, oHappyWanModel:
 		return true
 	default:
 		return false
 	}
+}
+
+// isOHappyWanModel 判断是不是 o-happywan（2026-12-28 接入）。
+//
+// 同属 happywan 请求体契约（seconds + 小写 resolution + ratio + media），
+// 但**按条 + 分辨率档**计价，与按秒的四件商品不同：EstimateBilling 只给
+// size、绝不给 seconds，缺省分辨率显式 480P，参考视频秒数不探测也不并入。
+func isOHappyWanModel(model string) bool {
+	return strings.TrimSpace(model) == oHappyWanModel
 }
 
 // isHappyWanOrbiModel 判断是不是 happywan-orbi（2026-12-18 接入）。
@@ -1140,6 +1156,8 @@ func isLegacyHappyWanModel(model string) bool {
 // happyWanModelMinDuration 返回 happywan 族各模型的时长下界。
 func happyWanModelMinDuration(model string) int {
 	switch {
+	case isOHappyWanModel(model):
+		return oHappyWanMinDuration
 	case isHappyWanOrbiModel(model):
 		return happyWanOrbiMinDuration
 	case isZHappyWanPrimeModel(model):
@@ -1152,6 +1170,8 @@ func happyWanModelMinDuration(model string) int {
 // happyWanModelDefaultDuration 返回 happywan 族各模型不传时长时的缺省值。
 func happyWanModelDefaultDuration(model string) int {
 	switch {
+	case isOHappyWanModel(model):
+		return oHappyWanDefaultDuration
 	case isHappyWanOrbiModel(model):
 		return happyWanOrbiDefaultDuration
 	case isZHappyWanPrimeModel(model):
@@ -1404,7 +1424,7 @@ func upstreamModelFor(model string) (string, error) {
 		// 映射本该只做一次（adaptor 自己做），这里兜底防渠道配置重复映射。
 		return zSeedance26UpstreamModel, nil
 	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel,
-		happyWanOrbiModel, zHappyWanPrimeModel, sd25YgModel:
+		happyWanOrbiModel, zHappyWanPrimeModel, oHappyWanModel, sd25YgModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
 		return strings.TrimSpace(model), nil
 	case r2vModel:
@@ -1656,7 +1676,11 @@ func defaultResolutionForModel(model string) string {
 	if isHappyWanModel(model) {
 		// happywan：上游专节示例用 resolution=720p，缺省就取它。
 		// happywan-orbi 缺省 480P（最低档，文档原话「默认 480P」）；
-		// z-happywan-prime 缺省 720P（文档原话「resolution 默认 720p」）。
+		// z-happywan-prime 缺省 720P（文档原话「resolution 默认 720p」）；
+		// o-happywan 显式 480P（上游默认 720P，留空会「按 720P 交付、按 480P ¥3 收钱」）。
+		if isOHappyWanModel(model) {
+			return oHappyWanDefaultResolution
+		}
 		if isHappyWanOrbiModel(model) {
 			return happyWanOrbiDefaultResolution
 		}
@@ -3443,6 +3467,13 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		resolution := resolveResolutionForModel(req, modelName)
 		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
 	}
+	// o-happywan：**按条 + 分辨率档**（480P ¥3 / 720P ¥4 / 1080P ¥5），
+	// 与时长、参考视频秒数均无关。只返回 size 倍率，**绝不能带 seconds**
+	//（带了会把 ¥3 乘成 ¥3 × 45 = ¥135，同 sd2.5-yg / magi-2 的坑）。
+	if isOHappyWanModel(modelName) {
+		resolution := resolveResolutionForModel(req, modelName)
+		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
+	}
 	// happywan / happywan-prime：**按秒 × 分辨率档**，且参考视频秒数并入。
 	//
 	// 上游 billing_expr：(seconds + input_video_seconds) × 0.13/0.26/0.52（标准版）。
@@ -3615,6 +3646,8 @@ func resolutionRatioForModel(model, resolution string) float64 {
 		}
 		ratios := happyWanResolutionSizeRatio
 		switch {
+		case isOHappyWanModel(model):
+			ratios = oHappyWanResolutionSizeRatio
 		case isHappyWanOrbiModel(model):
 			ratios = happyWanOrbiResolutionSizeRatio
 		case isZHappyWanPrimeModel(model):
