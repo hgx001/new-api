@@ -704,6 +704,9 @@ var defaultModelPrice = map[string]float64{
 	// REMOTE_IMAGE_PRICE_CENTS_BY_MODEL 只给这两个模型 20 分）。
 	"Seedream 5.0 Flash": 0.2 / USD2RMB, // 漫屋 ArcReel 豆包官网图片（上游 doubao-seedream-5-0-flash），按张 ¥0.2/张
 	"Seedream 4.5":       0.2 / USD2RMB, // 漫屋 ArcReel dola 官网图片（上游 dola-seedream-4-5），按张 ¥0.2/张
+	// TikTok Creative Studio 图片（2026-12-28 上架）：按张 ¥0.2/张，张数走 n 倍率；
+	// 生产价以 DB 的 options.ModelPrice 为准，这一行只是兜底。
+	"tk-seedream-4.5": 0.2 / USD2RMB,
 	// gpt-image-2.5-官方（2026-11-07 上架）：官方渠道图片模型，走
 	// POST /v1/images/generations，按张 ¥0.15/张，与尺寸无关。
 	// 上游同 gpt-image-2（独立命名以区分二手渠道），计费走 ModelPrice

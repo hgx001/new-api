@@ -158,6 +158,9 @@ const (
 	// Nano Banana Pro（kindImage）不受影响 —— 那是另一条链路、另一个能力集，
 	// 它的上限仍是 maxImageCount。
 	maxSeedreamImageCount = 4
+	// maxTikTokImageCount 是 TikTok 图片（tk-seedream-4.5）的张数上限。
+	// 官网 Image tab 同一单固定生成 4 张（真机请求体 num=4，无张数控件）。
+	maxTikTokImageCount = 4
 
 	idempotencyKeyPrefix = "manwu-"
 
@@ -330,6 +333,9 @@ const (
 	// （官网下拉里是三个不同档位），**不做互为别名**。
 	ModelTiktok20Fast = "sd-seedance-2.0fast"
 	ModelTiktok20     = "sd-seedance-2.0"
+	// ModelTikTokSeedream45 是 TikTok Creative Studio 图片生成（2026-12-28 上架）：
+	// 官网 Image tab 的 Seedream 4.5 档。按张计费 ¥0.2/张，张数上限 4，仅文生图。
+	ModelTikTokSeedream45 = "tk-seedream-4.5"
 
 	// ModelHiggsfield25 是 2026-11-25 上架的 higgsfield Seedance 2.5（¥0.25/秒、
 	// 分辨率固定 720p）。公开名单一来源在 constant/higgsfield_family.go。
@@ -342,9 +348,12 @@ const (
 	// tiktokUpstreamModel 是发往 ArcReel 的上游模型名；ArcReel 侧 TikTok 按
 	// **平台**记账（billing_model_id 固定 "tiktok-symphony"），所以它与公开名不同。
 	tiktokUpstreamModel = "tiktok-symphony"
-	ModelImage          = "Nano Banana Pro"
-	ModelVideo          = "gemini-web-video"
-	ModelReverse        = "jimeng-video-reverse"
+	// tiktokSeedreamUpstreamModel 是发往 ArcReel 的 TikTok 图片档位 id
+	// （Worker 侧 src/platforms/tiktok/params.ts 的 tiktok-seedream-4-5 同口径）。
+	tiktokSeedreamUpstreamModel = "tiktok-seedream-4-5"
+	ModelImage                  = "Nano Banana Pro"
+	ModelVideo                  = "gemini-web-video"
+	ModelReverse                = "jimeng-video-reverse"
 	// ModelSeedream50Flash 是**豆包官网**「图像生成」入口的默认模型
 	// （2026-11-07 上架）。公开名**就是官网显示名**（用户口径：
 	// 「命名就按照官网的命名用」），不做本地化改写。
@@ -489,6 +498,12 @@ const (
 	// 时长 4–30 秒逐秒、比例按官网白名单、**分辨率固定 720p**、
 	// 参考素材支持图片/视频/音频（站点 accept 已含 video/* 与 audio/*）。
 	kindHiggsfieldVideo = "higgsfield_video"
+
+	// kindTikTokImage 是 TikTok Creative Studio 图片（tk-seedream-4.5）：
+	// 只做文生图（无参考素材）、无比例/分辨率/时长控件、张数 1–4。
+	// 不复用 kindSeedreamImage：豆包系允许比例（八档）与参考图，TikTok 图片两者都没有，
+	// 复用会让「传了比例/参考图」的请求被静默放行。
+	kindTikTokImage = "tiktok_image"
 )
 
 // 万相 wan2.7 免灵感值参数口径（与 Worker 侧 TONGYIWAN_UNLIMITED_VIDEO_PROFILE 同源：
@@ -600,6 +615,7 @@ var modelSpecs = map[string]modelSpec{
 	ModelTikTokSymphony:   {PlatformID: PlatformIDTiktok, OutputMode: OutputModeVideo, Kind: kindTikTokVideo, UpstreamModel: tiktokUpstreamModel},
 	ModelTiktok20Fast:     {PlatformID: PlatformIDTiktok, OutputMode: OutputModeVideo, Kind: kindTikTokVideo, UpstreamModel: tiktokUpstream20Fast},
 	ModelTiktok20:         {PlatformID: PlatformIDTiktok, OutputMode: OutputModeVideo, Kind: kindTikTokVideo, UpstreamModel: tiktokUpstream20},
+	ModelTikTokSeedream45: {PlatformID: PlatformIDTiktok, OutputMode: OutputModeImage, Kind: kindTikTokImage, UpstreamModel: tiktokSeedreamUpstreamModel},
 	ModelHiggsfield25:     {PlatformID: PlatformIDHiggsfield, OutputMode: OutputModeVideo, Kind: kindHiggsfieldVideo, UpstreamModel: "seedance-2.5"},
 }
 
@@ -1079,7 +1095,7 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	// Picsart 同理：官网默认档是 adaptive（跟随输入图比例），缺省不能补成 16:9。
 	// 豆包系图片（kindSeedreamImage）同理：官网图片模式出厂档是「自动」，
 	// 未指定时必须留空 —— 补 16:9 等于把「用户没选」变成一次静默的参数改写。
-	if spec.Kind != kindDoubaoVideo && spec.Kind != kindPicsartVideo && spec.Kind != kindSeedreamImage && spec.Kind != kindTikTokVideo && spec.Kind != kindHiggsfieldVideo {
+	if spec.Kind != kindDoubaoVideo && spec.Kind != kindPicsartVideo && spec.Kind != kindSeedreamImage && spec.Kind != kindTikTokVideo && spec.Kind != kindTikTokImage && spec.Kind != kindHiggsfieldVideo {
 		ratio, err := resolveRatio(req)
 		if err != nil {
 			return service.TaskErrorWrapperLocal(err, "invalid_ratio", http.StatusBadRequest)
@@ -1544,6 +1560,25 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 			return service.TaskErrorWrapperLocal(err, "invalid_count", http.StatusBadRequest)
 		}
 		norm.Count = count
+	case kindTikTokImage:
+		// TikTok 图片（2026-12-28 上架）：仅文生图、无比例/分辨率/时长、张数 1–4。
+		if err := rejectFields(req, spec.Kind, norm.Model); err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
+		}
+		// 文生图-only：任何参考素材都显式拒绝（Worker 侧链路也不支持），
+		// 不能静默丢掉素材让用户按带图下单却拿到纯文生图。
+		if len(images) > 0 || hasValue(req.Videos) || hasValue(req.Video) ||
+			hasValue(req.Audios) || hasValue(req.Audio) || hasValue(req.Media) {
+			return service.TaskErrorWrapperLocal(
+				fmt.Errorf("%s is text-to-image only: reference images/videos/audio are not supported", norm.Model),
+				"invalid_input_reference", http.StatusBadRequest,
+			)
+		}
+		count, err := resolveImageCount(req, maxTikTokImageCount)
+		if err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_count", http.StatusBadRequest)
+		}
+		norm.Count = count
 	case kindWanI2VVideo:
 		// 万相图生/文生：prompt + 参考图（≤2）→ 视频。不收参考视频（那是编辑路线）。
 		if err := rejectFields(req, spec.Kind, norm.Model); err != nil {
@@ -1682,7 +1717,7 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, _ *relaycommon.RelayInfo) 
 	// 图片按张计费：n 倍率乘到**单张价**上。
 	// kindImage（Nano Banana Pro，¥0.3/张）与 kindSeedreamImage
 	// （豆包系 Seedream，¥0.2/张）都是「按张」口径，倍率机制完全相同。
-	if (req.Kind == kindImage || req.Kind == kindSeedreamImage) && req.Count > 1 {
+	if (req.Kind == kindImage || req.Kind == kindSeedreamImage || req.Kind == kindTikTokImage) && req.Count > 1 {
 		return map[string]float64{"n": float64(req.Count)}
 	}
 	// 豆包三档按秒：2.0 Fast 480p ¥0.11 / 720p ¥0.18、2.0 标准版 480p ¥0.13 /
@@ -1812,6 +1847,12 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 			Count:       req.Count,
 		}
 		body.Inputs = toInputs(InputTypeImage, req.Images)
+	case kindTikTokImage:
+		// TikTok 图片：只有模型与张数；无比例/分辨率/时长控件，也不带参考素材。
+		body.ImageParams = &imageParams{
+			ImageModel: spec.UpstreamModel,
+			Count:      req.Count,
+		}
 	case kindVeoVideo:
 		// 只传宽高比：官网没有时长/分辨率控件，传了也会被 ArcReel 剥掉，写进去只会
 		// 让人误以为我们执行了用户请求的时长。
@@ -2366,6 +2407,24 @@ func rejectFields(req clientRequest, kind, modelName string) error {
 		}
 		if strings.TrimSpace(req.Resolution) != "" {
 			return fmt.Errorf("%s does not support resolution", modelName)
+		}
+	case kindTikTokImage:
+		// TikTok 图片：无时长/分辨率/比例/尺寸控件（官网 Image tab 只有模型 + 固定张数）。
+		if hasValue(req.Seconds) || hasValue(req.Duration) {
+			return fmt.Errorf("%s is an image model: seconds/duration is not supported", modelName)
+		}
+		if strings.TrimSpace(req.Resolution) != "" {
+			return fmt.Errorf("%s does not support resolution", modelName)
+		}
+		ratio := strings.TrimSpace(req.Ratio)
+		if ratio == "" {
+			ratio = strings.TrimSpace(req.AspectRatio)
+		}
+		if ratio != "" {
+			return fmt.Errorf("%s has no ratio option, got %q", modelName, ratio)
+		}
+		if strings.TrimSpace(req.Size) != "" {
+			return fmt.Errorf("%s does not support size", modelName)
 		}
 	case kindReverse:
 		if hasValue(req.Seconds) || hasValue(req.Duration) {

@@ -716,6 +716,9 @@ func TestModelListAndChannelName(t *testing.T) {
 		"seedance-2.0",
 		"seedance-2.0fast",
 		"seedance-2.5",
+		// TikTok 图片（2026-12-28 接入）：公开名 tk-seedream-4.5，¥0.2/张、张数 1–4、
+		// 仅文生图（无比例/分辨率/时长）。字节序在 tk-symphony 之前（e < y）。
+		"tk-seedream-4.5",
 		// TikTok Symphony（2026-11-15 接入）：公开名不用 cp- 前缀
 		//（那是 CapCut/剪映国际版的身份），字节序在 seedance-* 之后、wan-* 之前。
 		"tk-symphony-1.5pro",

@@ -1,6 +1,6 @@
 # 图片模型：两轨协议与实测边界
 
-涉及 `Nano Banana Pro` / `Seedream 4.5` / `Seedream 5.0 Flash` / 官方图片线（`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst`）、
+涉及 `Nano Banana Pro` / `Seedream 4.5` / `Seedream 5.0 Flash` / `tk-seedream-4.5` / 官方图片线（`gpt-image-2.6-flare`、`gpt-image-2.6-sunburst`）、
 `relay/channel/task/manwu` 的图片形态、或 m3only 沙箱组时必读。
 价格与当前路由查实际配置（`/api/pricing`、`abilities`），本文只记**协议差异**与**昂贵反证**。
 
@@ -13,6 +13,7 @@
 | Nano Banana Pro | 任务协议 `POST /v1/videos` → 轮询 `GET /v1/videos/{id}` → `GET /v1/videos/{id}/content` 取 PNG | ~110s | ¥0.30 |
 | Seedream 4.5 | 同上（轮询约 160s，客户端 timeout 至少 300s） | ~160s | ¥0.20 |
 | Seedream 5.0 Flash | 同上 | ~50s | ¥0.20 |
+| tk-seedream-4.5（TikTok 图片） | 同上（任务协议；官网固定出 4 张，按 n 张计费） | ~20s | ¥0.20/张 |
 
 - 后三档走 `/v1/images/generations` 一律 **404** —— 别指望「统一成 images 接口」。
 - 成本随价目变动，改价看 `options.ModelPrice`，不看本表。
@@ -22,7 +23,11 @@
 - 参考图只收**公网 http(s) URL**：data URI → 400 `invalid_input_reference`，不建单不扣费。
 - 比例白名单随模型形态：`kindImage` 六档（缺省 16:9）、`kindSeedreamImage` 八档（含「自动」，缺省不下发）。
 - 图片形态**拒收** `seconds` / `duration` / `resolution` / `negative_prompt`。
-- 张数上限：`kindImage` 10 张、`kindSeedreamImage` 4 张。
+- 张数上限：`kindImage` 10 张、`kindSeedreamImage` 4 张、`kindTikTokImage` 4 张。
+- `tk-seedream-4.5`（`kindTikTokImage`）：**只做文生图**（任何参考图片/视频/音频一律 400
+  `invalid_input_reference`），**没有比例/分辨率/时长/尺寸控件**（传 `ratio`/`aspect_ratio`/
+  `resolution`/`seconds`/`size` 均 400 `invalid_request`）。上游 `tiktok-seedream-4-5`。
+- 公开名 `tk-seedream-4.5` 进广场白名单（`model/pricing.go`），上游名 `tiktok-seedream-4-5` 不进。
 - 消费侧兜底链在 `ArcReelLocalDesktop/scripts/cloud_image_fallback.py`（双协议自动分派，单模型失败一次即切换），配置 `ARCREEL_CLOUD_IMAGE_*`（arcreel 机 `/opt/arcreel/gateway.env`）。
 
 ## 参数矩阵实测（2026-11-07，台账 `scripts/prod-ledger-img4-paramatrix-20261107.sql`，¥6.40）

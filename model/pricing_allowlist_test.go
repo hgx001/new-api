@@ -185,6 +185,14 @@ func TestIsAllowedPricingModelManwuSeedreamImage(t *testing.T) {
 	}
 }
 
+// TikTok 图片（2026-12-28 上架）：公开名 tk-seedream-4.5 上广场，上游名不上广场。
+func TestIsAllowedPricingModelManwuTikTokImage(t *testing.T) {
+	require.True(t, isAllowedPricingModel("tk-seedream-4.5"),
+		"tk-seedream-4.5 must show in pricing square")
+	assert.False(t, isAllowedPricingModel("tiktok-seedream-4-5"),
+		"upstream id tiktok-seedream-4-5 must not show in pricing square")
+}
+
 // 漫屋 ArcReel 通义万相 wan2.7 免灵感值双模型上广场（2026-10-16）。
 // 两个公开名共用 platformId=tongyiwan，靠素材类型分流图生 / 编辑两条 DOM 路线。
 func TestIsAllowedPricingModelManwuWan27(t *testing.T) {
