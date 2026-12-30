@@ -211,6 +211,37 @@ const Seedance26FlashM1Model = "seedance-2.6-flash-m1"
 // 漏配时会按恒等映射把请求发给上游那个贵档，等于白烧差价。
 const Seedance26FlashModel = "seedance-2.6-flash"
 
+// 2026-12-30 MegaAI HappyWan m1 两档（上游 /pricing 实有同名商品）：
+//
+//	happywan-m1      ：上游 480p ¥0.12 / 720p ¥0.15 / 1080p ¥0.47 元/秒
+//	happywan-prime-m1：上游 480p ¥0.18 / 720p ¥0.26 / 1080p ¥0.69 元/秒
+//
+// 本站每档 **+¥0.05**（用户 2026-12-30 口径）：
+//
+//	happywan-m1      ：¥0.17 / ¥0.20 / ¥0.52 元/秒
+//	happywan-prime-m1：¥0.23 / ¥0.31 / ¥0.74 元/秒
+//
+// 能力：4–45 秒、480p/720p/1080p、50 图 / 10 视频 / 10 音频；
+// 带参考视频时「收费时长 = 生成时长 + 参考视频总时长」，单价不变
+// （进 megabyaiPerSecondModels / megabyaiRefVideoSecondsBilledModels）。
+// 公开名 == 上游真名，恒等映射。
+const (
+	HappywanM1Model      = "happywan-m1"
+	HappywanPrimeM1Model = "happywan-prime-m1"
+)
+
+var (
+	happywanM1Resolutions        = []string{"480p", "720p", "1080p"}
+	happywanM1DefaultResolution  = "480p"
+	happywanM1MaxReferenceImages = 50
+	happywanM1MaxReferenceVideos = 10
+	happywanM1MaxReferenceAudios = 10
+	happywanM1MinSeconds         = 4
+	happywanM1MaxSeconds         = 45
+	happywanM1SizeRatios         = map[string]float64{"480p": 1.0, "720p": 0.20 / 0.17, "1080p": 0.52 / 0.17}
+	happywanPrimeM1SizeRatios    = map[string]float64{"480p": 1.0, "720p": 0.31 / 0.23, "1080p": 0.74 / 0.23}
+)
+
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
 //
 // 上游是两个独立商品（同族但不同价，不能互为别名）：
@@ -277,6 +308,9 @@ var ModelList = []string{
 	Seedance26FlashM1Model,
 	// 2026-12-23 聚合商品：优先 m1、失败兜底 m3（适配器内映射到 m1）。
 	Seedance26FlashModel,
+	// 2026-12-30 MegaAI HappyWan m1 两档（上游 /pricing 按秒三档，本站每档 +¥0.05）。
+	HappywanM1Model,
+	HappywanPrimeM1Model,
 }
 
 // wan30Model 是走「统一参数 + 分辨率档按次计费」契约的模型名。
@@ -327,6 +361,9 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	Seedance26FlashM1Model: true,
 	// 聚合商品：能力/参数与 m1 同构，走同一套统一参数契约。
 	Seedance26FlashModel: true,
+	// 2026-12-30 HappyWan m1 两档：同样走统一参数契约。
+	HappywanM1Model:      true,
+	HappywanPrimeM1Model: true,
 }
 
 // megabyaiResolutionTierModels 是**按分辨率档计价**的模型（其余统一契约模型是固定按次价）。
@@ -358,6 +395,9 @@ var megabyaiPerSecondModels = map[string]bool{
 	Seedance26FlashM1Model: true,
 	// 聚合商品沿用 m1 的执行口径（见常量注释：只收输出秒会在长参考视频上倒挂）。
 	Seedance26FlashModel: true,
+	// 2026-12-30 HappyWan m1 两档：按秒 + 分辨率档，参考视频秒数也并入计费。
+	HappywanM1Model:      true,
+	HappywanPrimeM1Model: true,
 }
 
 // megabyaiRefVideoSecondsBilledModels 是「参考视频秒数按同价并入计费时长」的模型集合。
@@ -380,6 +420,9 @@ var megabyaiRefVideoSecondsBilledModels = map[string]bool{
 	// 聚合商品走 m1 时同样是「并入秒数」；走 m3 兜底时上游只算输出秒，
 	// 我们仍按并入收 —— 只会多收不会倒挂（成本相差一档，毛利足够覆盖）。
 	Seedance26FlashModel: true,
+	// 2026-12-30 HappyWan m1 两档：上游「收费时长 = 生成时长 + 参考视频总时长」。
+	HappywanM1Model:      true,
+	HappywanPrimeM1Model: true,
 }
 
 // megabyaiUpstreamModels 是「对外模型名 → 上游模型名」的兜底表。
@@ -416,6 +459,9 @@ var megabyaiUpstreamModels = map[string]string{
 	// 聚合商品必须显式映射到 m1：上游自己也有一个同名但更贵的 `seedance-2.6-flash`
 	//（0.1852/秒），按恒等映射发出去就等于白烧差价（2026-12-23）。
 	Seedance26FlashModel: Seedance26FlashM1Model,
+	// HappyWan m1 两档：公开名 == 上游真实商品 ID，恒等映射。
+	HappywanM1Model:      HappywanM1Model,
+	HappywanPrimeM1Model: HappywanPrimeM1Model,
 }
 
 // wan30LockedTier 是「固定分辨率 + 固定时长」的档位。
@@ -862,6 +908,30 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MaxAudios:          seedance26FlashMaxReferenceAudios,
 		MinSeconds:         seedance26FlashMinSeconds,
 		MaxSeconds:         seedance26FlashMaxSeconds,
+	},
+	// 2026-12-30 MegaAI HappyWan m1 两档：上游价每档 +¥0.05 上架。
+	// 上游价目：happywan-m1 0.12/0.15/0.47、happywan-prime-m1 0.18/0.26/0.69 元/秒；
+	// 本站基准 = 480P 对外价，SizeRatios = 本档对外价 ÷ 基准价。
+	// 带参考视频只把参考视频秒数并入计费时长，单价不变（不配 RefVideoSizeRatios）。
+	HappywanM1Model: {
+		Resolutions:       happywanM1Resolutions,
+		DefaultResolution: happywanM1DefaultResolution,
+		SizeRatios:        happywanM1SizeRatios,
+		MaxImages:         happywanM1MaxReferenceImages,
+		MaxVideos:         happywanM1MaxReferenceVideos,
+		MaxAudios:         happywanM1MaxReferenceAudios,
+		MinSeconds:        happywanM1MinSeconds,
+		MaxSeconds:        happywanM1MaxSeconds,
+	},
+	HappywanPrimeM1Model: {
+		Resolutions:       happywanM1Resolutions,
+		DefaultResolution: happywanM1DefaultResolution,
+		SizeRatios:        happywanPrimeM1SizeRatios,
+		MaxImages:         happywanM1MaxReferenceImages,
+		MaxVideos:         happywanM1MaxReferenceVideos,
+		MaxAudios:         happywanM1MaxReferenceAudios,
+		MinSeconds:        happywanM1MinSeconds,
+		MaxSeconds:        happywanM1MaxSeconds,
 	},
 }
 
