@@ -718,6 +718,13 @@ func isAllowedPricingModel(name string) bool {
 	if name == "o-happywan" {
 		return true
 	}
+	// MegaAI HappyWan m1 两档（2026-12-30 上架，上游各档 +¥0.05）：
+	//   happywan-m1      ¥0.17 / ¥0.20 / ¥0.52 元/秒
+	//   happywan-prime-m1 ¥0.23 / ¥0.31 / ¥0.74 元/秒
+	// 精确匹配，别把上游 happywan-m3 / happywan-prime-m3 等未定价变体带进广场。
+	if name == "happywan-m1" || name == "happywan-prime-m1" {
+		return true
+	}
 	// 有赞 Wan3 的 sd2.5-yg（2026-12-12 上架）：上游 SD2.5 内卷专供，
 	// **按条一口价 ¥4.5/条**，480p/720p 两档同价、4–30 整秒。
 	// 精确匹配：站内还有 sd2.5 / seedance-2.5 / seedance-2.5-kivo 等相近名。

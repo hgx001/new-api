@@ -392,9 +392,12 @@ func TestIsAllowedPricingModelJiChuMeiGuoMo(t *testing.T) {
 func TestIsAllowedPricingModelHappyWanFamily(t *testing.T) {
 	for _, name := range []string{
 		"happywan", "happywan-prime", "happywan-orbi", "z-happywan-prime", "o-happywan",
+		"happywan-m1", "happywan-prime-m1",
 	} {
 		require.True(t, isAllowedPricingModel(name), "model %q must show in pricing square", name)
 	}
 	require.False(t, isAllowedPricingModel("o-happywan-prime"),
 		"upstream o-happywan-prime is not onboarded and must stay off the pricing square")
+	require.False(t, isAllowedPricingModel("happywan-m3"),
+		"upstream happywan-m3 is not onboarded and must stay off the pricing square")
 }
