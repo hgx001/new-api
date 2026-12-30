@@ -196,6 +196,25 @@ export type VideoRoutePolicy = {
   /** 标准版兜底执行模型（seedance-2.0-m1）。 */
   seedance_20_std_m1_model?: string
   /**
+   * seedance-2.6-flash 的「有赞优先 / 关掉留 MegaAI m1」开关（2026-12-29）。
+   *
+   * true（默认）：720P/1080P 走有赞 z-seedance-2.6；明确提交失败时
+   * 720P 先兜底有赞特惠档 z-seedance-2.6-flash-720p-promo，再兜底 MegaAI m1。
+   * false（或目标选 m1）：720P/1080P 也直走 MegaAI m1，有赞一个请求都不发。
+   * 计费与展示恒按 seedance-2.6-flash。
+   */
+  seedance_26_flash_youzan_enabled?: boolean
+  /** 当前主执行目标（有赞主力 / 有赞 720P 特惠 / MegaAI m1）。 */
+  seedance_26_flash_youzan_target?: string
+  /** 可选目标白名单（后端给值）。 */
+  seedance_26_flash_youzan_targets?: string[]
+  /** 对客公开名（seedance-2.6-flash）。 */
+  seedance_26_flash_model?: string
+  /** 有赞主力执行模型（z-seedance-2.6）。 */
+  seedance_26_flash_youzan_model?: string
+  /** MegaAI 执行模型（seedance-2.6-flash-m1）。 */
+  seedance_26_flash_m1_model?: string
+  /**
    * 规则一对主源模型的时长下界（秒，0 = 不设下界）。
    *
    * 2026-11-23 起促销族母本改为「> 15 秒才改派豆包」，
@@ -704,6 +723,25 @@ export async function setSeedance20FastDoubaoEnabled(
     '/api/video-route/policy/seedance-20-fast-doubao',
     {
       enabled,
+    }
+  )
+  return res.data.data
+}
+
+/**
+ * seedance-2.6-flash 供货方切换（2026-12-29）：
+ * enabled=false（或 target=seedance-2.6-flash-m1）应急切到 MegaAI m1；
+ * enabled=true 可在有赞主力与有赞 720P 特惠兜底之间选目标。
+ */
+export async function setSeedance26FlashYouzanRoute(
+  enabled: boolean,
+  target?: string
+): Promise<VideoRoutePolicy> {
+  const res = await api.post(
+    '/api/video-route/policy/seedance-26-flash-youzan',
+    {
+      enabled,
+      ...(target ? { target } : {}),
     }
   )
   return res.data.data

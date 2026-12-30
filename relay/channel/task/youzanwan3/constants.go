@@ -1244,6 +1244,11 @@ const zSeedance26Model = "z-seedance-2.6"
 // zSeedance26UpstreamModel 是上游真实商品名（对客不可见）。
 const zSeedance26UpstreamModel = "o-seedance-2.6-flash"
 
+// zSeedance26PromoModel 是有赞 720P 特惠兜底档（2026-12-29 上游目录实有同名 ID）。
+// 仅供 seedance-2.6-flash 主链路 z-seedance-2.6 明确提交失败时按 720P 兜底，
+// 公开名 == 上游 ID，只卖 720P 一档。
+const zSeedance26PromoModel = "z-seedance-2.6-flash-720p-promo"
+
 // zSeedance26Resolutions 是上游在售的两档（480P/4K 均不在目录内）。
 var zSeedance26Resolutions = []string{"720P", "1080P"}
 

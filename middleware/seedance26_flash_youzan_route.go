@@ -19,6 +19,13 @@ import (
 // 绝不挡客户，也不做二次兜底（2026-12-28 用户口径）。
 func Seedance26FlashYouzanRoute() func(c *gin.Context) {
 	return func(c *gin.Context) {
+		if !seedanceroute_setting.IsSeedance26FlashYouzanPreferred() {
+			return // 有赞优先开关关闭：720P/1080P 也留在 MegaAI m1
+		}
+		target := seedanceroute_setting.ResolveSeedance26FlashTarget()
+		if target == "" {
+			return
+		}
 		if RouteOriginModel(c) != "" {
 			return
 		}
@@ -34,13 +41,16 @@ func Seedance26FlashYouzanRoute() func(c *gin.Context) {
 		if tier != "720P" && tier != "1080P" {
 			return // 480P 或空档（缺省 480P）留 m1
 		}
+		// 有赞 720P 特惠档只能接 720P；1080P 不降到特惠，留主链路规则。
+		if target == seedanceroute_setting.Seedance26FlashYouzanPromoModel && tier != "720P" {
+			return
+		}
 		if !seedance26YouzanRatioSupported(body) {
 			return
 		}
 		if !seedance26YouzanMediaSupported(body) {
 			return
 		}
-		target := seedanceroute_setting.Seedance26FlashYouzanPrimaryModel
 		body["model"] = target
 		// 有赞 z-seedance-2.6 的上游枚举只认小写 720p / 1080p；
 		// 顶层与 metadata 里的档位写法一并归一，像素尺寸（1280x720）保持原样交给 adaptor。

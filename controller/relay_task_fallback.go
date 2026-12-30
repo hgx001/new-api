@@ -71,13 +71,50 @@ func taskSubmitFallbackTarget(execModel, routeOrigin string) (string, bool) {
 	return megabyai.Seedance26M3Model, true
 }
 
+// seedance26FlashFallbackTarget 是 seedance-2.6-flash 的有赞 720P 特惠兜底链：
+//
+//	z-seedance-2.6 → z-seedance-2.6-flash-720p-promo（仅 720P）
+//	              → seedance-2.6-flash-m1（MegaAI）
+//
+// 只对从 seedance-2.6-flash 改派进来的单生效（直连 z-seedance-2.6 / promo 不兜底，
+// 它们是另一套单价）；计费原点恒为 seedance-2.6-flash。
+// 1080P 走不了 720P 特惠档，直接落 m1，绝不静默降档。
+func seedance26FlashFallbackTarget(execModel, routeOrigin, resolution string) (string, bool) {
+	if strings.TrimSpace(routeOrigin) != seedanceroute_setting.Seedance26FlashModel {
+		return "", false
+	}
+	switch strings.TrimSpace(execModel) {
+	case seedanceroute_setting.Seedance26FlashYouzanPrimaryModel:
+		if strings.EqualFold(strings.TrimSpace(resolution), "720p") || strings.TrimSpace(resolution) == "720" {
+			return seedanceroute_setting.Seedance26FlashYouzanPromoModel, true
+		}
+		return seedanceroute_setting.Seedance26FlashM1Model, true
+	case seedanceroute_setting.Seedance26FlashYouzanPromoModel:
+		return seedanceroute_setting.Seedance26FlashM1Model, true
+	}
+	return "", false
+}
+
 // shouldFallbackTaskError 判断这次失败是否既允许兜底、又确定没被上游受理。
 //
 // 2026-12-23 用户口径：上游只要报错就说明没有受理，4xx / 5xx 都应触发兜底
 // （此前只认 4xx，导致 503「No available channel」这类明确拒单不兜底）。
 // 仅排除「提交结果未知/限流/客户端断开」的状态码，避免重复扣费与绕过限流。
 func shouldFallbackTaskError(taskErr *dto.TaskError, execModel, routeOrigin string) (string, bool) {
+	return shouldFallbackTaskErrorWithContext(nil, taskErr, execModel, routeOrigin)
+}
+
+// shouldFallbackTaskErrorWithContext 在读得到请求体时额外允许 seedance-2.6-flash 的
+// 有赞 720P 特惠兜底链（目标选择依赖分辨率）。
+func shouldFallbackTaskErrorWithContext(c *gin.Context, taskErr *dto.TaskError, execModel, routeOrigin string) (string, bool) {
 	target, ok := taskSubmitFallbackTarget(execModel, routeOrigin)
+	if !ok && c != nil {
+		if storage, storageErr := common.GetBodyStorage(c); storageErr == nil {
+			if raw, rawErr := storage.Bytes(); rawErr == nil {
+				target, ok = seedance26FlashFallbackTarget(execModel, routeOrigin, fallbackTaskResolution(raw))
+			}
+		}
+	}
 	if !ok || taskErr == nil || taskErr.LocalError {
 		return "", false
 	}
@@ -138,6 +175,13 @@ func buildFallbackTaskBody(raw []byte, targetModel string) ([]byte, error) {
 			}
 		}
 	}
+	if targetModel == seedanceroute_setting.Seedance26FlashYouzanPromoModel {
+		encoded, marshalErr := common.Marshal("720p")
+		if marshalErr != nil {
+			return nil, marshalErr
+		}
+		body["resolution"] = encoded
+	}
 	return common.Marshal(body)
 }
 
@@ -189,7 +233,7 @@ func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryP
 	if c == nil || c.Request == nil || info == nil || retryParam == nil {
 		return false
 	}
-	target, ok := shouldFallbackTaskError(taskErr, info.OriginModelName, info.RouteOriginModel)
+	target, ok := shouldFallbackTaskErrorWithContext(c, taskErr, info.OriginModelName, info.RouteOriginModel)
 	if !ok {
 		return false
 	}
@@ -252,7 +296,7 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 	if info == nil || originalErr == nil {
 		return nil, false
 	}
-	fallbackModel, ok := shouldFallbackTaskError(originalErr, info.OriginModelName, info.RouteOriginModel)
+	fallbackModel, ok := shouldFallbackTaskErrorWithContext(c, originalErr, info.OriginModelName, info.RouteOriginModel)
 	if !ok {
 		return nil, false
 	}

@@ -756,6 +756,23 @@ type Policy struct {
 	// ⚠️ 三态指针，nil = 默认开（理由同 Seedance20FastDoubaoEnabled）。
 	Seedance20StdDoubaoEnabled *bool `json:"seedance_20_std_doubao_enabled,omitempty"`
 
+	// Seedance26FlashYouzanEnabled 是「seedance-2.6-flash 的 720P/1080P 优先走
+	// 有赞 z-seedance-2.6（ch17），关掉后留在 MegaAI m1」的开关（2026-12-29）。
+	//
+	// 打开（**默认**）：720P/1080P → 有赞 ch17（上游 o-seedance-2.6-flash）；
+	//   480P / 未指定仍走 MegaAI seedance-2.6-flash-m1（有赞没有 480P 档）。
+	// 关闭：720P/1080P 也不再改派有赞，全部留在 MegaAI m1；有赞停接单时
+	//   一键应急切换，不重发已受理的任务、不做二次兜底。
+	//
+	// 对客计费/展示一律按 seedance-2.6-flash 口径。
+	// ⚠️ 三态指针，nil = 默认开（理由同 Seedance20FastDoubaoEnabled）。
+	Seedance26FlashYouzanEnabled *bool `json:"seedance_26_flash_youzan_enabled,omitempty"`
+
+	// Seedance26FlashYouzanTarget 是 720P/1080P 的主执行目标
+	// （z-seedance-2.6 / z-seedance-2.6-flash-720p-promo / seedance-2.6-flash-m1）。
+	// 空 = 默认 z-seedance-2.6；选 m1 等价于关掉有赞优先。
+	Seedance26FlashYouzanTarget string `json:"seedance_26_flash_youzan_target,omitempty"`
+
 	// UpdatedAt 最近一次修改的 Unix 时间戳，0 表示从未改过。
 	UpdatedAt int64 `json:"updated_at"`
 }

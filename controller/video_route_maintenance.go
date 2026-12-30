@@ -545,6 +545,13 @@ func doubaoRouteAdminState() gin.H {
 	state["seedance_20_std_doubao_enabled"] = seedanceroute_setting.IsSeedance20StdDoubaoPreferred()
 	state["seedance_20_std_model"] = seedanceroute_setting.Seedance20StdDoubaoModel
 	state["seedance_20_std_m1_model"] = seedanceroute_setting.Seedance20StdM1FallbackModel
+	// seedance-2.6-flash 的「有赞优先 / 关掉留在 MegaAI m1」开关（2026-12-29）。
+	state["seedance_26_flash_youzan_enabled"] = seedanceroute_setting.IsSeedance26FlashYouzanPreferred()
+	state["seedance_26_flash_model"] = seedanceroute_setting.Seedance26FlashModel
+	state["seedance_26_flash_youzan_model"] = seedanceroute_setting.Seedance26FlashYouzanPrimaryModel
+	state["seedance_26_flash_youzan_target"] = seedanceroute_setting.Seedance26FlashYouzanTargetModel()
+	state["seedance_26_flash_youzan_targets"] = seedanceroute_setting.Seedance26FlashRouteTargets()
+	state["seedance_26_flash_m1_model"] = seedanceroute_setting.Seedance26FlashM1Model
 	// 规则六（短时长分流）的全局链路开关：与豆包链路开关同款展示口径，
 	// 运营要能读出「开/关」「改派到谁」「阈值几秒」。
 	state["short_link_enabled"] = seedanceroute_setting.IsShortLinkEnabled()

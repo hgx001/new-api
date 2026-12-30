@@ -33,4 +33,9 @@ const (
 	// Seedance26FlashYouzanPrimaryModel 是 720P/1080P 的主力执行模型（有赞 ch17）。
 	// 上游真名 o-seedance-2.6-flash 由 youzanwan3 adaptor 负责映射，对客不可见。
 	Seedance26FlashYouzanPrimaryModel = "z-seedance-2.6"
+
+	// Seedance26FlashYouzanPromoModel 是有赞 ch17 的 720P 特惠兜底档
+	// （2026-12-29：上游目录实有同名 ID，仅 720P；主链路 z-seedance-2.6
+	// 明确提交失败时按 720P 兜底一次，再失败才落 MegaAI m1）。
+	Seedance26FlashYouzanPromoModel = "z-seedance-2.6-flash-720p-promo"
 )

@@ -187,6 +187,10 @@ func SetApiRouter(router *gin.Engine) {
 			// 打开（默认）= 豆包官网标准版优先、失败兜底一次 seedance-2.0-m1；
 			// 关闭 = 直走 m1（计费/展示仍按 seedance-2-0）。
 			videoRouteAdmin.POST("/policy/seedance-20-std-doubao", controller.SetSeedance20StdDoubaoAdmin)
+			// seedance-2.6-flash 的「有赞优先 / 关掉留在 MegaAI m1」开关（2026-12-29）：
+			// 打开（默认）= 720P/1080P 改派有赞 z-seedance-2.6；
+			// 关闭 = 720P/1080P 也留在 MegaAI seedance-2.6-flash-m1（计费仍按源模型）。
+			videoRouteAdmin.POST("/policy/seedance-26-flash-youzan", controller.SetSeedance26FlashYouzanAdmin)
 
 			// 规则七（电商/产品推荐内容 → 有赞优先，接不住才 cp-seedance-2.5）：
 			// 总开关 + 参数条件勾选（9:16 / 时长阈值）+ 关键词表。

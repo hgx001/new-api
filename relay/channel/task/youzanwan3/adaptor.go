@@ -391,9 +391,13 @@ func validateZSeedance26ExplicitResolution(req relaycommon.TaskSubmitReq) *dto.T
 		return nil
 	}
 	rejected := func(raw string) *dto.TaskError {
+		allowed := "720P / 1080P"
+		if isZSeedance26PromoModel(req.Model) {
+			allowed = "720P"
+		}
 		return service.TaskErrorWrapperLocal(
-			errors.Errorf("分辨率 %q 不受支持：该模型只提供 720P / 1080P，请改成分辨率档位或不传",
-				strings.TrimSpace(raw)),
+			errors.Errorf("分辨率 %q 不受支持：该模型只提供 %s，请改成分辨率档位或不传",
+				strings.TrimSpace(raw), allowed),
 			"invalid_resolution", http.StatusBadRequest)
 	}
 	candidates := []string{req.Resolution}
@@ -402,12 +406,16 @@ func validateZSeedance26ExplicitResolution(req relaycommon.TaskSubmitReq) *dto.T
 			candidates = append(candidates, raw)
 		}
 	}
+	allowedHigh := "1080P"
+	if isZSeedance26PromoModel(req.Model) {
+		allowedHigh = ""
+	}
 	for _, raw := range candidates {
 		if strings.TrimSpace(raw) == "" {
 			continue
 		}
 		normalized := normalizeResolution(raw)
-		if normalized != "720P" && normalized != "1080P" {
+		if normalized != "720P" && normalized != allowedHigh {
 			return rejected(raw)
 		}
 	}
@@ -437,7 +445,7 @@ func validateZSeedance26ExplicitResolution(req relaycommon.TaskSubmitReq) *dto.T
 			// 不是像素尺寸 → 按档位写法解析（"720P" / "1080P" / "480P"）
 			resolution = normalizeResolution(raw)
 		}
-		if resolution != "720P" && resolution != "1080P" {
+		if resolution != "720P" && (resolution != "1080P" || isZSeedance26PromoModel(req.Model)) {
 			return rejected(raw)
 		}
 	}
@@ -1276,7 +1284,12 @@ func isSd25YgModel(model string) bool {
 // 掉进 wan3.0-video 的默认请求体（seconds 字符串 + 大写分辨率），上游档位对不上。
 func isZSeedance26Model(model string) bool {
 	trimmed := strings.TrimSpace(model)
-	return trimmed == zSeedance26Model || trimmed == zSeedance26UpstreamModel
+	return trimmed == zSeedance26Model || trimmed == zSeedance26UpstreamModel || trimmed == zSeedance26PromoModel
+}
+
+// isZSeedance26PromoModel 判断是不是有赞 720P 特惠兜底档（只卖 720P）。
+func isZSeedance26PromoModel(model string) bool {
+	return strings.TrimSpace(model) == zSeedance26PromoModel
 }
 
 func isPrimeModel(model string) bool {
@@ -1423,6 +1436,9 @@ func upstreamModelFor(model string) (string, error) {
 		// 就会落到 default 报 unsupported Youzan Wan3 model（2026-12-21 线上故障）。
 		// 映射本该只做一次（adaptor 自己做），这里兜底防渠道配置重复映射。
 		return zSeedance26UpstreamModel, nil
+	case zSeedance26PromoModel:
+		// 有赞 720P 特惠兜底档：公开名 == 上游 ID（/v1/models 实有同名条目）。
+		return zSeedance26PromoModel, nil
 	case hkWan3Model, magi2Model, kivoModel, wan30PxModel, happyWanModel, happyWanPrimeModel,
 		happyWanOrbiModel, zHappyWanPrimeModel, oHappyWanModel, sd25YgModel:
 		// 公开名 == 上游 ID，恒等映射（与 /v1/models 逐字一致）。
@@ -1595,9 +1611,15 @@ func normalizeResolutionForModel(model, resolution string) string {
 		// 480P / 4K 等写法返回空串，由校验阶段的
 		// validateZSeedance26ExplicitResolution 400 —— 静默落 720P
 		// 等于「客户要别的档、我们按 720P 交付却不说」。
+		// 720P 特惠兜底档只卖 720P。
 		switch resolution {
-		case "720P", "1080P":
-			return resolution
+		case "720P":
+			return "720P"
+		case "1080P":
+			if isZSeedance26PromoModel(model) {
+				return ""
+			}
+			return "1080P"
 		default:
 			return ""
 		}
@@ -1740,12 +1762,12 @@ func resolveResolutionForModel(req relaycommon.TaskSubmitReq, model string) stri
 	// z-seedance-2.6：客户只给 size（1920x1080 等）时按短边推档，
 	// 避免一律落缺省 720P（1080p 尺寸被静默降质）。
 	if isZSeedance26Model(model) {
-		if value := happyWanResolutionFromSize(req.Size); value == "720P" || value == "1080P" {
+		if value := happyWanResolutionFromSize(req.Size); value == "720P" || (value == "1080P" && !isZSeedance26PromoModel(model)) {
 			return value
 		}
 		if req.Metadata != nil {
 			if raw, ok := req.Metadata["size"].(string); ok {
-				if value := happyWanResolutionFromSize(raw); value == "720P" || value == "1080P" {
+				if value := happyWanResolutionFromSize(raw); value == "720P" || (value == "1080P" && !isZSeedance26PromoModel(model)) {
 					return value
 				}
 			}

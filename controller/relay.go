@@ -580,7 +580,7 @@ func RelayTask(c *gin.Context) {
 		}
 
 		if !fallbackUsed {
-			if _, eligible := shouldFallbackTaskError(taskErr, relayInfo.OriginModelName, relayInfo.RouteOriginModel); eligible {
+			if _, eligible := shouldFallbackTaskErrorWithContext(c, taskErr, relayInfo.OriginModelName, relayInfo.RouteOriginModel); eligible {
 				fallbackUsed = true
 				if fallbackResult, ok := tryTaskSubmitFallback(c, relayInfo, taskErr); ok {
 					result = fallbackResult

@@ -115,6 +115,7 @@ import { PromoShortFullCard } from '@/features/video-route/components/promo-shor
 import { PromoShortOwnCard } from '@/features/video-route/components/promo-short-own-card'
 import { Promo25ManualRouteCard } from '@/features/video-route/components/promo25-manual-route-card'
 import { Seedance20DoubaoCard } from '@/features/video-route/components/seedance20doubao-card'
+import { Seedance26FlashYouzanCard } from '@/features/video-route/components/seedance26flash-youzan-card'
 import { Seedance25KivoCard } from '@/features/video-route/components/seedance25-kivo-card'
 import { ShortCapcutCard } from '@/features/video-route/components/short-capcut-card'
 import { ShortLinkCard } from '@/features/video-route/components/short-link-card'
@@ -3688,6 +3689,14 @@ export function ChannelMutateDrawer({
                           />
                           <Seedance20DoubaoCard
                             tier='std'
+                            channelModels={currentModels ?? ''}
+                          />
+
+                          {/* seedance-2.6-flash 的供货方切换（2026-12-29）：
+                              有赞主力 z-seedance-2.6 / 有赞 720P 特惠兜底
+                              z-seedance-2.6-flash-720p-promo / MegaAI m1。
+                              有赞停接单时一键切 m1，计费仍按源模型。 */}
+                          <Seedance26FlashYouzanCard
                             channelModels={currentModels ?? ''}
                           />
 

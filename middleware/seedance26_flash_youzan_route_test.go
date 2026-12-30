@@ -91,3 +91,22 @@ func TestSeedance26FlashYouzanRouteNoDoubleRewrite(t *testing.T) {
 	assert.Equal(t, "seedance-2.6-flash", body["model"], "已被前置路由改派过就不再二次改写")
 	assert.Equal(t, "seedance2.5-特惠", rec.originModel)
 }
+
+func TestSeedance26FlashYouzanRouteSwitchOff(t *testing.T) {
+	policy := seedanceroute_setting.WithSeedance26FlashYouzanRoute(false, seedanceroute_setting.Seedance26FlashM1Model)
+	encoded, err := common.Marshal(policy)
+	require.NoError(t, err)
+	require.NoError(t, seedanceroute_setting.UpdateFromJSONString(string(encoded)))
+	t.Cleanup(func() {
+		on, marshalErr := common.Marshal(seedanceroute_setting.WithSeedance26FlashYouzanRoute(true, seedanceroute_setting.Seedance26FlashTargetOptionDefault))
+		require.NoError(t, marshalErr)
+		require.NoError(t, seedanceroute_setting.UpdateFromJSONString(string(on)))
+	})
+	for _, res := range []string{"720p", "1080P"} {
+		rec := runSeedance26FlashYouzanRoute(t, `{"model":"seedance-2.6-flash","prompt":"p","resolution":"`+res+`","duration":5}`)
+		var body map[string]interface{}
+		require.NoError(t, common.Unmarshal([]byte(rec.body), &body))
+		assert.Equal(t, "seedance-2.6-flash", body["model"], "有赞优先关掉后 720P/1080P 留在 MegaAI m1")
+		assert.Empty(t, rec.originModel)
+	}
+}
