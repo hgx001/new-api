@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/QuantumNous/new-api/common"
@@ -212,21 +213,57 @@ func normalizeFallbackResolution(raw string) string {
 func fallbackTaskResolution(raw []byte) string {
 	var probe struct {
 		Resolution string `json:"resolution"`
+		Size       string `json:"size"`
+		Metadata   struct {
+			Resolution string `json:"resolution"`
+			Size       string `json:"size"`
+		} `json:"metadata"`
 	}
 	if err := common.Unmarshal(raw, &probe); err != nil {
 		return ""
 	}
-	// "480" 与 "480P" 都是同一个档位的常见写法，统一归一成 "480p"：
-	// 下游的档位闸只认这个字面量，写漏一种就会把 480p 请求放进兜底目标。
-	res := strings.ToLower(strings.TrimSpace(probe.Resolution))
-	if strings.HasSuffix(res, "p") {
-		return res
+	for _, candidate := range []string{
+		probe.Resolution, probe.Metadata.Resolution, probe.Size, probe.Metadata.Size,
+	} {
+		if tier := resolveFallbackTier(candidate); tier != "" {
+			return tier
+		}
 	}
-	switch res {
-	case "480", "720", "1080":
-		return res + "p"
+	return ""
+}
+
+// resolveFallbackTier 把档位写法（720P / 720 / 720p）与像素尺寸（720x1280 /
+// 1280x720 / 1920x1080）统一归一成小写档位名，供兜底链判档使用。
+//
+// 为什么必须认 size：有赞 720P 改派常见写法是只传 size="720x1280" 而不传
+// resolution（实测 2026-12-29 线上失败单即如此）；只查 resolution 会把 720P
+// 误判成空档，直接跳过有赞 720P 特惠兜底、白白换到更贵的 m1。
+func resolveFallbackTier(raw string) string {
+	if tier := normalizeFallbackResolution(raw); tier == "480p" || tier == "720p" || tier == "1080p" {
+		return tier
 	}
-	return res
+	normalized := strings.ReplaceAll(strings.TrimSpace(raw), "*", "x")
+	parts := strings.Split(normalized, "x")
+	if len(parts) != 2 {
+		return ""
+	}
+	w, errW := strconv.Atoi(strings.TrimSpace(parts[0]))
+	h, errH := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if errW != nil || errH != nil || w <= 0 || h <= 0 {
+		return ""
+	}
+	short := w
+	if h < short {
+		short = h
+	}
+	switch {
+	case short <= 600:
+		return "480p"
+	case short <= 900:
+		return "720p"
+	default:
+		return "1080p"
+	}
 }
 
 func applyTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, retryParam *service.RetryParam, taskErr *dto.TaskError) bool {

@@ -45,3 +45,23 @@ func TestSeedance26FlashYouzanFallbackChain(t *testing.T) {
 		assert.False(t, ok, "status %d must not fall back", code)
 	}
 }
+
+func TestSeedance26FlashFallbackResolutionFromSize(t *testing.T) {
+	// 线上失败单常见只传 size="720x1280" 而不传 resolution；
+	// 兜底判档必须也能认出 720P，否则会跳过有赞特惠档直接换到更贵的 m1。
+	for _, tc := range []struct {
+		body string
+		want string
+	}{
+		{`{"model":"z-seedance-2.6","size":"720x1280"}`, "720p"},
+		{`{"model":"z-seedance-2.6","size":"1280x720"}`, "720p"},
+		{`{"model":"z-seedance-2.6","size":"720P"}`, "720p"},
+		{`{"model":"z-seedance-2.6","resolution":"1080P","size":"1920x1080"}`, "1080p"},
+		{`{"model":"z-seedance-2.6"}`, ""},
+	} {
+		assert.Equal(t, tc.want, fallbackTaskResolution([]byte(tc.body)), tc.body)
+	}
+	assert.Equal(t, "720p", resolveFallbackTier("720x1280"))
+	assert.Equal(t, "1080p", resolveFallbackTier("1920x1080"))
+	assert.Equal(t, "", resolveFallbackTier("auto"))
+}
