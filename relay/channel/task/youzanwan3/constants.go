@@ -674,14 +674,14 @@ var zHappyWanPrimeResolutionSizeRatio = map[string]float64{
 	"1080P": 0.869 / 0.258,
 }
 
-// o-happywan（2026-12-28 接入，上游 /api/pricing 实查）：
+// o-happywan（2026-12-28 接入，2026-12-30 上游涨价至 3/4/5）：
 //
-//	上游 billing_expr 按条 480p ¥2 / 720p ¥3 / 1080p ¥4（有无参考视频同价）；
+//	上游 /api/pricing 按条 480p ¥3 / 720p ¥4 / 1080p ¥5（有无参考视频同价）；
 //	2–45 整秒、默认 5 秒、缺省 720P；reference_limits 50 图 / 10 视频 / 10 音频，合计 ≤70。
 //
-// 对外每档 +¥1/条 → 480P ¥3 / 720P ¥4 / 1080P ¥5（元/条）。
+// 对外每档 +¥1/条 → 480P ¥4 / 720P ¥5 / 1080P ¥6（元/条）。
 // ⚠️ 缺省分辨率显式下发 **480P**（最低价档）：上游缺省 720P，留空会
-// 「按 720P 交付、按 480P ¥3 收钱」。
+// 「按 720P 交付、按 480P ¥4 收钱」。
 // ⚠️ 按条 + 分辨率档：EstimateBilling 只给 size，**绝不能给 seconds**
 // （给了会把 ¥3 乘成 ¥3×45 = ¥135），参考视频秒数也不并入。
 const (
@@ -693,8 +693,8 @@ const (
 
 var oHappyWanResolutionSizeRatio = map[string]float64{
 	"480P":  1.0,
-	"720P":  4.0 / 3.0,
-	"1080P": 5.0 / 3.0,
+	"720P":  5.0 / 4.0,
+	"1080P": 6.0 / 4.0,
 }
 
 // happywan-orbi / z-happywan-prime 的模型级默认与边界（与旧 happywan 两档不同）：

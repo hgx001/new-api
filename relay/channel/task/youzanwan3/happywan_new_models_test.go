@@ -340,8 +340,9 @@ func TestHappyWanOrbiReferenceAudioLimits(t *testing.T) {
 	}
 }
 
-// o-happywan（2026-12-28 接入）：按条 + 分辨率档，上游 2/3/4 → 对外 3/4/5 元/条。
-// 绝不返回 seconds（否则 ¥3 × 45 秒 = ¥135），缺省分辨率显式 480P，
+// o-happywan（2026-12-28 接入，2026-12-30 上游涨价至 3/4/5）：按条 + 分辨率档，
+// 上游 3/4/5 → 对外 4/5/6 元/条。
+// 绝不返回 seconds（否则 ¥4 × 45 秒 = ¥180），缺省分辨率显式 480P，
 // 时长 2–45 整秒，参考视频秒数不并入计费也不做 fail-loud 探测。
 func TestOHappyWanPerCallBilling(t *testing.T) {
 	adaptor := &TaskAdaptor{}
@@ -358,8 +359,8 @@ func TestOHappyWanPerCallBilling(t *testing.T) {
 	}{
 		{"", 1.0},
 		{"480P", 1.0},
-		{"720P", 4.0 / 3.0},
-		{"1080P", 5.0 / 3.0},
+		{"720P", 5.0 / 4.0},
+		{"1080P", 6.0 / 4.0},
 	} {
 		got := billing(tc.resolution, 45)
 		require.NotNil(t, got)
@@ -369,7 +370,7 @@ func TestOHappyWanPerCallBilling(t *testing.T) {
 	prices := ratio_setting.GetDefaultModelPriceMap()
 	price, ok := prices[oHappyWanModel]
 	require.True(t, ok)
-	assert.InDelta(t, 3.0/7.3, price, 1e-12)
+	assert.InDelta(t, 4.0/7.3, price, 1e-12)
 	assert.Equal(t, oHappyWanDefaultResolution, defaultResolutionForModel(oHappyWanModel))
 	assert.Equal(t, oHappyWanMinDuration, happyWanModelMinDuration(oHappyWanModel))
 	assert.Equal(t, oHappyWanDefaultDuration, happyWanModelDefaultDuration(oHappyWanModel))

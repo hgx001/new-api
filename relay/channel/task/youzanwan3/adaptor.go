@@ -3489,9 +3489,9 @@ func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInf
 		resolution := resolveResolutionForModel(req, modelName)
 		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
 	}
-	// o-happywan：**按条 + 分辨率档**（480P ¥3 / 720P ¥4 / 1080P ¥5），
+	// o-happywan：**按条 + 分辨率档**（480P ¥4 / 720P ¥5 / 1080P ¥6），
 	// 与时长、参考视频秒数均无关。只返回 size 倍率，**绝不能带 seconds**
-	//（带了会把 ¥3 乘成 ¥3 × 45 = ¥135，同 sd2.5-yg / magi-2 的坑）。
+	//（带了会把 ¥4 乘成 ¥4×45 = ¥180，同 sd2.5-yg / magi-2 的坑）。
 	if isOHappyWanModel(modelName) {
 		resolution := resolveResolutionForModel(req, modelName)
 		return map[string]float64{"size": resolutionRatioForModel(modelName, resolution)}
