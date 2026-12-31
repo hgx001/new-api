@@ -5,8 +5,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/setting/happywanm1route_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,6 +50,30 @@ func TestHappyWanM1RoutePrimary(t *testing.T) {
 	}
 }
 
+func TestHappyWanM1RouteForcesSourceBillingSizeRatio(t *testing.T) {
+	stubChannelAvailable(t, true)
+	// 目标 MegaAI m1 的档位倍率（720P 0.20/0.17、1080P 0.52/0.17）与源模型
+	// happywan 的档位倍率（720P 0.31/0.18、1080P 0.57/0.18）不同。
+	// 改派时必须把源模型口径的 size 倍率记进 context，否则 720P 会被少收。
+	for _, tc := range []struct {
+		source, resolution string
+		want               float64
+	}{
+		{"happywan", "480P", 1.0},
+		{"happywan", "720P", 0.31 / 0.18},
+		{"happywan", "1080P", 0.57 / 0.18},
+		{"happywan-prime", "720P", 0.466 / 0.258},
+		{"happywan-prime", "1080P", 0.869 / 0.258},
+	} {
+		t.Run(tc.source+"_"+tc.resolution, func(t *testing.T) {
+			rec := runHappyWanM1Route(t, "/v1/video/generations",
+				`{"model":"`+tc.source+`","prompt":"p","seconds":5,"resolution":"`+tc.resolution+`"}`)
+			assert.True(t, rec.hasBillingSize, "必须显式覆盖目标 adaptor 的 size 倍率")
+			assert.InDelta(t, tc.want, rec.billingSizeRatio, 1e-9)
+		})
+	}
+}
+
 func TestHappyWanM1RoutePinsSourceDefaults(t *testing.T) {
 	stubChannelAvailable(t, true)
 	// 源模型缺省：15 秒 / 720P / adaptive；m1 缺省 4 秒 / 480P，必须显式钉死。
@@ -83,6 +109,45 @@ func TestHappyWanM1RouteSkipCases(t *testing.T) {
 	var body map[string]interface{}
 	require.NoError(t, common.Unmarshal([]byte(rec.body), &body))
 	assert.Equal(t, "happywan", body["model"], "目标无可用渠道时不改派")
+}
+
+func TestHappyWanM1RouteSkipsWhenBreakerOpen(t *testing.T) {
+	stubChannelAvailable(t, true)
+	happywanm1route_setting.ResetBreaker("happywan-m1")
+	defer happywanm1route_setting.ResetBreaker("happywan-m1")
+	now := time.Now().Unix()
+	happywanm1route_setting.RecordFallbackSuccess("happywan-m1", now, "m1 拒单")
+	happywanm1route_setting.RecordFallbackSuccess("happywan-m1", now, "m1 拒单")
+
+	rec := runHappyWanM1Route(t, "/v1/video/generations", `{"model":"happywan","prompt":"p","seconds":5}`)
+	var body map[string]interface{}
+	require.NoError(t, common.Unmarshal([]byte(rec.body), &body))
+	assert.Equal(t, "happywan", body["model"], "熔断期间留在常驻模型")
+	assert.Empty(t, rec.originModel)
+
+	// prime 独立熔断，不受标准版影响。
+	recPrime := runHappyWanM1Route(t, "/v1/video/generations", `{"model":"happywan-prime","prompt":"p","seconds":5}`)
+	require.NoError(t, common.Unmarshal([]byte(recPrime.body), &body))
+	assert.Equal(t, "happywan-prime-m1", body["model"])
+}
+
+func TestHappyWanM1RouteRespectsEnabledOption(t *testing.T) {
+	stubChannelAvailable(t, true)
+	before := happywanm1route_setting.Get()
+	defer func() { require.NoError(t, happywanm1route_setting.UpdateFromJSONString(marshalPolicy(before))) }()
+	require.NoError(t, happywanm1route_setting.UpdateFromJSONString(`{"enabled":false}`))
+	rec := runHappyWanM1Route(t, "/v1/video/generations", `{"model":"happywan","prompt":"p","seconds":5}`)
+	var body map[string]interface{}
+	require.NoError(t, common.Unmarshal([]byte(rec.body), &body))
+	assert.Equal(t, "happywan", body["model"])
+}
+
+func marshalPolicy(p happywanm1route_setting.Policy) string {
+	encoded, err := common.Marshal(p)
+	if err != nil {
+		return `{}`
+	}
+	return string(encoded)
 }
 
 func TestHappyWanM1RouteNoDoubleRewrite(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/logger"
 	"github.com/QuantumNous/new-api/relay/channel/task/youzanwan3"
+	"github.com/QuantumNous/new-api/setting/happywanm1route_setting"
 )
 
 // happywanM1PrimaryTargets 是 2026-12-28 用户口径的「最高优先级主力路由」：
@@ -63,6 +65,18 @@ func HappyWanM1Route() gin.HandlerFunc {
 			c.Next()
 			return
 		}
+		if !happywanm1route_setting.IsEnabled() {
+			c.Next()
+			return
+		}
+		// 熔断：m1 近期连续拒单且常驻模型重提成功 → 本轮留在源模型，不再先撞一次。
+		if open, until, reason := happywanm1route_setting.BreakerOpen(target, time.Now().Unix()); open {
+			logger.LogInfo(c, fmt.Sprintf(
+				"主力路由跳过 %s → %s：%s 熔断中（至 %s，原因：%s）",
+				modelName, target, target, time.Unix(until, 0).Format("2006-01-02 15:04:05"), reason))
+			c.Next()
+			return
+		}
 		if !channelAvailabilityProbe(c, target) {
 			logger.LogInfo(c, fmt.Sprintf("主力路由跳过 %s → %s：目标在当前分组下没有可用渠道", modelName, target))
 			c.Next()
@@ -92,6 +106,11 @@ func HappyWanM1Route() gin.HandlerFunc {
 		if !applyRewrittenBody(c, newBody, modelName) {
 			c.Next()
 			return
+		}
+		// 目标 adaptor 的分辨率档差与源模型不同（m1 720P 0.20/0.17 vs 源 0.31/0.18），
+		// 必须写源模型口径的 size 倍率让 applyRouteBillingSizeRatio 覆盖，否则少收。
+		if ratio, ok := youzanwan3.HappyWanBillingSizeRatio(modelName, resolution); ok {
+			common.SetContextKey(c, constant.ContextKeyRouteBillingSizeRatio, ratio)
 		}
 		logger.LogInfo(c, fmt.Sprintf("主力路由：%s → %s（%d 秒 / %s / %s），对客模型与计费口径不变",
 			modelName, target, seconds, resolution, ratio))

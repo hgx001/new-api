@@ -56,6 +56,25 @@ type HappyWanRouteProfile struct {
 	AcceptsReferenceAudio bool
 }
 
+// HappyWanBillingSizeRatio 返回源模型在指定分辨率档的对客 size 倍率。
+//
+// 供条件路由改派到别的 adaptor 时写 ContextKeyRouteBillingSizeRatio，
+// 覆盖目标 adaptor 自己的档位倍率 —— 两档（标准 / prime）的售价与档差
+// 不同，不能让目标 adaptor 的倍率参与对客计费。
+func HappyWanBillingSizeRatio(model, resolution string) (float64, bool) {
+	var ratios map[string]float64
+	switch strings.TrimSpace(model) {
+	case happyWanModel:
+		ratios = happyWanResolutionSizeRatio
+	case happyWanPrimeModel:
+		ratios = happyWanPrimeResolutionSizeRatio
+	default:
+		return 0, false
+	}
+	ratio, ok := ratios[strings.ToUpper(strings.TrimSpace(resolution))]
+	return ratio, ok
+}
+
 // HappyWanRouteProfileFor 返回某个 happywan 族模型的参数面。
 //
 // 第二个返回值 false 表示「不是这一族」—— 调用方不要据此分流。

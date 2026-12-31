@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
@@ -16,6 +17,7 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/task/megabyai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/happywanm1route_setting"
 	"github.com/QuantumNous/new-api/setting/seedanceroute_setting"
 	"github.com/QuantumNous/new-api/types"
 	"github.com/gin-gonic/gin"
@@ -96,6 +98,44 @@ func seedance26FlashFallbackTarget(execModel, routeOrigin, resolution string) (s
 	return "", false
 }
 
+// happywanM1FallbackTarget 是 happywan / happywan-prime 主力 m1 的失败兜底：
+//
+//	happywan-m1        → happywan（有赞 ch17）
+//	happywan-prime-m1  → happywan-prime（有赞 ch17）
+//
+// 只对从源模型改派进来的单生效（直连 m1 不兜底，它是另一套单价）；
+// 用户 2026-12-31 口径：接受常驻模型上游成本，按「兜底成功」计熔断。
+// 计费原点在首轮已锁成源模型，第二轮沿用同一口径，不改账单。
+func happywanM1FallbackTarget(execModel, routeOrigin string) (string, bool) {
+	switch strings.TrimSpace(execModel) {
+	case happywanm1route_setting.TargetHappyWanM1:
+		if strings.TrimSpace(routeOrigin) == happywanm1route_setting.SourceHappyWan {
+			return happywanm1route_setting.SourceHappyWan, true
+		}
+	case happywanm1route_setting.TargetHappyWanPrimeM1:
+		if strings.TrimSpace(routeOrigin) == happywanm1route_setting.SourceHappyWanPrime {
+			return happywanm1route_setting.SourceHappyWanPrime, true
+		}
+	}
+	return "", false
+}
+
+// recordHappyWanM1FallbackSuccess 只有在 m1 拒单、常驻模型重提成功时调用，
+// 作为熔断的唯一计数信号（见 happywanm1route_setting）。
+func recordHappyWanM1FallbackSuccess(execModel, routeOrigin, reason string) {
+	if _, ok := happywanM1FallbackTarget(execModel, routeOrigin); !ok {
+		return
+	}
+	// 熔断按「主力 m1 目标模型」记账（中间件按它判定是否跳过改派），
+	// 不是按兜底目标（源模型）记账。
+	target := strings.TrimSpace(execModel)
+	opened, until := happywanm1route_setting.RecordFallbackSuccess(target, time.Now().Unix(), reason)
+	if opened {
+		logger.LogWarn(nil, fmt.Sprintf("[SYS] happywan m1 主力熔断：%s 暂停改派至 %s（至 %s，原因：%s）",
+			routeOrigin, target, time.Unix(until, 0).Format("2006-01-02 15:04:05"), reason))
+	}
+}
+
 // shouldFallbackTaskError 判断这次失败是否既允许兜底、又确定没被上游受理。
 //
 // 2026-12-23 用户口径：上游只要报错就说明没有受理，4xx / 5xx 都应触发兜底
@@ -109,6 +149,9 @@ func shouldFallbackTaskError(taskErr *dto.TaskError, execModel, routeOrigin stri
 // 有赞 720P 特惠兜底链（目标选择依赖分辨率）。
 func shouldFallbackTaskErrorWithContext(c *gin.Context, taskErr *dto.TaskError, execModel, routeOrigin string) (string, bool) {
 	target, ok := taskSubmitFallbackTarget(execModel, routeOrigin)
+	if !ok {
+		target, ok = happywanM1FallbackTarget(execModel, routeOrigin)
+	}
 	if !ok && c != nil {
 		if storage, storageErr := common.GetBodyStorage(c); storageErr == nil {
 			if raw, rawErr := storage.Bytes(); rawErr == nil {
@@ -410,6 +453,8 @@ func tryTaskSubmitFallback(c *gin.Context, info *relaycommon.RelayInfo, original
 		logger.LogInfo(c, fmt.Sprintf(
 			"[SYS] 任务提交兜底：%s 提交失败（%d），改发 %s 成功",
 			origModel, originalErr.StatusCode, fallbackModel))
+		recordHappyWanM1FallbackSuccess(origModel, origRouteOrigin,
+			fmt.Sprintf("m1 上游 HTTP %d 拒单", originalErr.StatusCode))
 		return result, true
 	}
 	if fallbackErr != nil && !fallbackErr.LocalError {

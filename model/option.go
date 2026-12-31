@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/config"
 	"github.com/QuantumNous/new-api/setting/cosdirect_setting"
+	"github.com/QuantumNous/new-api/setting/happywanm1route_setting"
 	"github.com/QuantumNous/new-api/setting/happywanroute_setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 	"github.com/QuantumNous/new-api/setting/performance_setting"
@@ -172,6 +173,7 @@ func InitOptionMap() {
 	common.OptionMap["ModelPrice"] = ratio_setting.ModelPrice2JSONString()
 	common.OptionMap["YouzanWan3Pricing"] = youzanwan3_setting.MarshalJSONString()
 	common.OptionMap[happywanroute_setting.OptionKey] = happywanroute_setting.MarshalJSONString()
+	common.OptionMap[happywanm1route_setting.OptionKey] = happywanm1route_setting.MarshalJSONString()
 	common.OptionMap[seedanceroute_setting.OptionKey] = seedanceroute_setting.MarshalJSONString()
 	common.OptionMap[promptcompress_setting.OptionKey] = promptcompress_setting.MarshalJSONString()
 	common.OptionMap[tencentmps_setting.OptionKey] = tencentmps_setting.MarshalJSONString()
@@ -626,6 +628,10 @@ func updateOptionMap(key string, value string) (err error) {
 		// 路由中间件在 Distribute 之前读它，见 middleware/happywan_orbi_route.go；
 		// 熔断状态本身在进程内存里，不随这个 option 覆盖。
 		err = happywanroute_setting.UpdateFromJSONString(value)
+	case happywanm1route_setting.OptionKey:
+		// happywan / happywan-prime 主力 m1 路由的开关与熔断参数。
+		// 路由中间件与 controller 兜底重提共用，见 middleware/happywan_m1_route.go。
+		err = happywanm1route_setting.UpdateFromJSONString(value)
 	case promptcompress_setting.OptionKey:
 		// wan3 提示词超长压缩的接入配置（模型 / 端点 / 内部令牌 / 目标长度）。
 		// 含明文令牌，只在 option 表里下发，不要出现在前端或日志中。
