@@ -4057,7 +4057,8 @@ func isUpstreamNoAvailableChannel(statusCode int, body []byte) bool {
 	}
 	lower := bytes.ToLower(body)
 	return bytes.Contains(lower, []byte("no available channel")) ||
-		bytes.Contains(lower, []byte("model_not_found"))
+		bytes.Contains(lower, []byte("model_not_found")) ||
+		bytes.Contains(lower, []byte("model_accept_orders_disabled"))
 }
 
 // isAssetDownloadFailed 判定响应是否为「上游抓不到我们给的素材」。

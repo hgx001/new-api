@@ -29,6 +29,17 @@ func TestIsUpstreamNoAvailableChannel_只认503且带渠道缺失标记(t *testi
 	assert.False(t, isUpstreamNoAvailableChannel(http.StatusOK, []byte(noAvailableChannelBody)))
 }
 
+// 2026-12-31：有赞上游「该模型暂停接单」与「无可用渠道」是同一类确定性未受理，
+// 同样应当允许换回常驻模型重提（否则客户请求 happywan 会因分流到停单的
+// happywan-orbi 直接 503，而 happywan 本身可用）。
+func TestIsUpstreamNoAvailableChannel_认模型暂停接单(t *testing.T) {
+	disabledBody := `{"code":"model_accept_orders_disabled","message":"Model happywan-orbi is not accepting new orders right now. Please try again later","data":null}`
+	assert.True(t, isUpstreamNoAvailableChannel(http.StatusServiceUnavailable, []byte(disabledBody)),
+		"model_accept_orders_disabled 是上游确定性未受理，可换回常驻模型重提")
+	assert.False(t, isUpstreamNoAvailableChannel(http.StatusBadRequest, []byte(disabledBody)),
+		"仍然只认 503")
+}
+
 func noChannelRule(maxRetries int) submitRetryRule {
 	return submitRetryRule{
 		name:       "no_available_channel",
