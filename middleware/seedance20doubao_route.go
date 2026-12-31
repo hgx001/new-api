@@ -44,13 +44,16 @@ type seedance20DoubaoGate struct {
 	Model    string
 	Fallback string
 	Enabled  func() bool
+	// AudioOnlyM1 为 true 时：请求带参考音频即强制走 Fallback（只有 m1 支持音频参考）。
+	AudioOnlyM1 bool
 }
 
 var seedance20DoubaoGates = []seedance20DoubaoGate{
 	{
-		Model:    seedanceroute_setting.Seedance20FastDoubaoModel,
-		Fallback: seedanceroute_setting.Seedance20FastM1FallbackModel,
-		Enabled:  seedanceroute_setting.IsSeedance20FastDoubaoPreferred,
+		Model:       seedanceroute_setting.Seedance20FastDoubaoModel,
+		Fallback:    seedanceroute_setting.Seedance20FastM1FallbackModel,
+		Enabled:     seedanceroute_setting.IsSeedance20FastDoubaoPreferred,
+		AudioOnlyM1: true,
 	},
 	{
 		Model:    seedanceroute_setting.Seedance20StdDoubaoModel,
@@ -86,8 +89,9 @@ func Seedance20DoubaoRoute() gin.HandlerFunc {
 			if modelName != gate.Model {
 				continue
 			}
-			// 默认优先豆包：开关打开时主链路原样发出，兜底交给提交失败回路。
-			if gate.Enabled() {
+			// 默认优先豆包：只有「带参考音频」时才强制改走 m1（豆包 Fast 不支持音频参考），
+			// 其余请求主链路原样发出，兜底交给提交失败回路。
+			if gate.Enabled() && !(gate.AudioOnlyM1 && requestHasReferenceAudio(body)) {
 				c.Next()
 				return
 			}
@@ -96,12 +100,78 @@ func Seedance20DoubaoRoute() gin.HandlerFunc {
 				c.Next()
 				return
 			}
-			logger.LogInfo(c, fmt.Sprintf(
-				"条件路由：豆包优先开关已关闭，%s 直走 %s（计费仍按 %s）",
-				gate.Model, gate.Fallback, gate.Model))
+			if !gate.Enabled() {
+				logger.LogInfo(c, fmt.Sprintf(
+					"条件路由：豆包优先开关已关闭，%s 直走 %s（计费仍按 %s）",
+					gate.Model, gate.Fallback, gate.Model))
+			} else {
+				logger.LogInfo(c, fmt.Sprintf(
+					"条件路由：请求带参考音频（仅 m1 支持），%s 改走 %s（计费仍按 %s）",
+					gate.Model, gate.Fallback, gate.Model))
+			}
 			c.Next()
 			return
 		}
 		c.Next()
 	}
+}
+
+// requestHasReferenceAudio 判断请求是否带参考音频（含 media 与各类顶层/元数据别名）。
+// 用于 seedance-2.0fast 的音频条件路由：豆包 Fast 只收参考图，带音频必须落 m1。
+// 与上游参数契约对齐，宁可宽判（多走 m1、价格相同）也不要漏判（音频被丢或本地 400）。
+func requestHasReferenceAudio(body map[string]interface{}) bool {
+	if len(collectRouteReferenceAudios(body)) > 0 {
+		return true
+	}
+	// collectRouteReferenceAudios 只认 type=reference_audio；manwu adaptor 还认 type=audio，
+	// 以及上游统一参数里的 referenceAudios / reference_audio(s) 键。
+	for _, media := range []interface{}{body["media"]} {
+		if hasAudioTypedMedia(media) {
+			return true
+		}
+	}
+	if metadata, ok := body["metadata"].(map[string]interface{}); ok {
+		if hasAudioTypedMedia(metadata["media"]) {
+			return true
+		}
+		if input, ok := metadata["input"].(map[string]interface{}); ok && hasAudioTypedMedia(input["media"]) {
+			return true
+		}
+		if hasAudioValue(metadata) {
+			return true
+		}
+	}
+	return hasAudioValue(body)
+}
+
+func hasAudioTypedMedia(value interface{}) bool {
+	media, ok := value.([]interface{})
+	if !ok {
+		return false
+	}
+	for _, item := range media {
+		entry, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		mediaType, _ := entry["type"].(string)
+		if strings.EqualFold(strings.TrimSpace(mediaType), "audio") && strings.TrimSpace(stringValue(entry["url"])) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAudioValue(body map[string]interface{}) bool {
+	for _, key := range []string{"reference_audio", "reference_audios", "referenceAudios", "referenceAudio"} {
+		if len(stringListValue(body[key])) > 0 || strings.TrimSpace(stringValue(body[key])) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func stringValue(value interface{}) string {
+	text, _ := value.(string)
+	return text
 }
