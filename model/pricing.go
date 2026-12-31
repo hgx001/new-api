@@ -366,6 +366,10 @@ func updatePricing() {
 }
 
 func isAllowedPricingModel(name string) bool {
+	// bblabu 图片全量精确白名单（2026-12-31，上游 CNY 价 +¥0.1）。
+	if bblabuImagePricingModels[name] {
+		return true
+	}
 	// 文本模型：只保留 gpt-6 系列 + MiniMax M3 家族
 	if strings.HasPrefix(name, "gpt-6") {
 		return true
