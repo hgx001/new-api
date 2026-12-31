@@ -48,6 +48,19 @@ func TestHappyWanM1RoutePrimary(t *testing.T) {
 	}
 }
 
+func TestHappyWanM1RoutePinsSourceDefaults(t *testing.T) {
+	stubChannelAvailable(t, true)
+	// 源模型缺省：15 秒 / 720P / adaptive；m1 缺省 4 秒 / 480P，必须显式钉死。
+	rec := runHappyWanM1Route(t, "/v1/video/generations", `{"model":"happywan","prompt":"p"}`)
+	var body map[string]interface{}
+	require.NoError(t, common.Unmarshal([]byte(rec.body), &body))
+	assert.Equal(t, "happywan-m1", body["model"])
+	assert.EqualValues(t, 15, body["seconds"])
+	assert.Equal(t, "720P", body["resolution"])
+	assert.Equal(t, "adaptive", body["ratio"])
+	assert.Equal(t, "happywan", rec.originModel)
+}
+
 func TestHappyWanM1RouteSkipCases(t *testing.T) {
 	stubChannelAvailable(t, true)
 	for _, tc := range []struct {
