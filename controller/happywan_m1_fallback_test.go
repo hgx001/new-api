@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/dto"
 	"github.com/QuantumNous/new-api/setting/happywanm1route_setting"
+	"github.com/QuantumNous/new-api/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -74,6 +76,41 @@ func TestHappyWanM1FallbackBodyKeepsPinnedParams(t *testing.T) {
 	assert.Equal(t, "720p", decoded["resolution"], "有赞接受小写档位")
 	assert.Equal(t, "16:9", decoded["ratio"])
 	assert.Equal(t, "p", decoded["prompt"])
+}
+
+func TestApplyHappyWanM1FallbackPreservesSourceBilling(t *testing.T) {
+	body := `{"model":"happywan-m1","prompt":"猫","seconds":5,"resolution":"720P","ratio":"9:16"}`
+	c, info, retryParam := newFallbackTestCtx(t, body)
+	info.OriginModelName = "happywan-m1"
+	info.RouteOriginModel = "happywan"
+	info.PriceData = types.PriceData{
+		Quota:       61640,
+		OtherRatios: map[string]float64{"seconds": 5, "size": 0.31 / 0.18},
+	}
+	retryParam.ModelName = "happywan-m1"
+
+	ok := applyTaskSubmitFallback(c, info, retryParam, &dto.TaskError{StatusCode: http.StatusServiceUnavailable})
+	require.True(t, ok)
+
+	assert.Equal(t, "happywan", info.OriginModelName, "执行模型换回常驻 happywan")
+	assert.Equal(t, "happywan", info.RouteOriginModel, "计费原点不变")
+	assert.Equal(t, "happywan", retryParam.ModelName, "下一轮按源模型选渠道")
+	storage, err := common.GetBodyStorage(c)
+	require.NoError(t, err)
+	raw, err := storage.Bytes()
+	require.NoError(t, err)
+	var got map[string]interface{}
+	require.NoError(t, common.Unmarshal(raw, &got))
+	assert.Equal(t, "happywan", got["model"])
+	assert.Equal(t, "720p", got["resolution"])
+	assert.Equal(t, "9:16", got["ratio"])
+	assert.EqualValues(t, 5, got["seconds"])
+	seconds, hasSeconds := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSecondsOverride)
+	require.True(t, hasSeconds)
+	assert.Equal(t, 5.0, seconds)
+	sizeRatio, hasSize := common.GetContextKeyType[float64](c, constant.ContextKeyRouteBillingSizeRatio)
+	require.True(t, hasSize)
+	assert.InDelta(t, 0.31/0.18, sizeRatio, 1e-9, "第二轮仍按源模型档位价")
 }
 
 func TestRecordHappyWanM1FallbackSuccessOpensBreaker(t *testing.T) {
