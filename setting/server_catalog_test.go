@@ -19,15 +19,15 @@ func TestComputeServerQuoteGPUFlagship(t *testing.T) {
 
 	// 摘要四行相加必须正好等于单价，用户才能自己把账加出来。
 	//
-	// PRO 6000 的包月机型价是 ¥6,580（用户指定），拆成
-	// 套餐 ¥300 + 配置 ¥180 + 显卡 ¥6,100。
-	// 用户明确要求「显卡应该是最贵的、占大头」—— 显卡在这一档占 92.7%。
+	// PRO 6000 的包月机型价是 ¥7,585（用户指定），拆成
+	// 套餐 ¥300 + 配置 ¥180 + 显卡 ¥7,105。
+	// 用户明确要求「显卡应该是最贵的、占大头」。
 	assert.Equal(t, 300.0, quote.PlanPrice)
 	assert.Equal(t, 180.0, quote.SpecPrice)
-	assert.Equal(t, 6100.0, quote.GpuPrice)
+	assert.Equal(t, 7105.0, quote.GpuPrice)
 	assert.Equal(t, 30.0, quote.BandwidthPrice)
-	assert.Equal(t, 6610.0, quote.UnitPrice)
-	assert.Equal(t, 6610.0, quote.Total)
+	assert.Equal(t, 7615.0, quote.UnitPrice)
+	assert.Equal(t, 7615.0, quote.Total)
 	assert.Equal(t, "month", quote.Unit)
 	assert.Equal(t, int64(30*24*3600), quote.PeriodSeconds)
 }
@@ -117,7 +117,7 @@ func TestComputeServerQuoteHourlyPriceDoesNotLeakIntoPrepaid(t *testing.T) {
 	}{
 		{"gpu-16c64g", 1280.0},
 		{"gpu-16c64g-rtx5090", 1792.0},
-		{"gpu-24c96g-rtxpro6000", 6580.0},
+		{"gpu-24c96g-rtxpro6000", 7585.0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.specId, func(t *testing.T) {
@@ -210,12 +210,12 @@ func TestComputeServerQuoteRTXPRO6000KeepsNineteenNinetyPerHour(t *testing.T) {
 		DurationId: "1mo",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, 6580.0, monthly.UnitPrice)
-	assert.Equal(t, 6580.0, monthly.Total)
-	// 摘要分项自洽：套餐 ¥300 + 配置 ¥180 + 显卡 ¥6,100 = 月单价 ¥6,580
+	assert.Equal(t, 7585.0, monthly.UnitPrice)
+	assert.Equal(t, 7585.0, monthly.Total)
+	// 摘要分项自洽：套餐 ¥300 + 配置 ¥180 + 显卡 ¥7,105 = 月单价 ¥7,585
 	assert.Equal(t, 300.0, monthly.PlanPrice)
 	assert.Equal(t, 180.0, monthly.SpecPrice)
-	assert.Equal(t, 6100.0, monthly.GpuPrice)
+	assert.Equal(t, 7105.0, monthly.GpuPrice)
 }
 
 func TestServerRTXPRO6000SpecMatchesPublishedConfig(t *testing.T) {
@@ -244,10 +244,10 @@ func TestServerRTXPRO6000SpecMatchesPublishedConfig(t *testing.T) {
 	assert.Equal(t, "RTX PRO 6000", spec.GPU.Model)
 	assert.Equal(t, 96, spec.GPU.VRAM)
 	assert.Equal(t, 1, spec.GPU.Count)
-	// 包月价显式指定为 ¥6,580/月；按量时价显式指定为 ¥19.90/小时。
+	// 包月价显式指定为 ¥7,585/月；按量时价显式指定为 ¥19.90/小时。
 	// Multiplier 保留给未显式定价的档位与历史数据展示，两个口径都不再靠它互推。
 	require.NotNil(t, spec.MonthlyPrice)
-	assert.Equal(t, 6580.0, *spec.MonthlyPrice)
+	assert.Equal(t, 7585.0, *spec.MonthlyPrice)
 	require.NotNil(t, spec.HourlyPrice)
 	assert.Equal(t, 19.9, *spec.HourlyPrice)
 	assert.Equal(t, 6.0, spec.Multiplier)

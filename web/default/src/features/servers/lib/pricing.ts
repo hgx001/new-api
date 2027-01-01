@@ -102,7 +102,7 @@ export function planBasePrice(plan: ServerPlan, billing: BillingMode): number {
  * 左侧规格按钮标的就是它；右侧摘要的「套餐」行 + 「配置」行相加也等于它。
  *
  * 规格若显式指定了当前口径的机型价，以它为准，且**只读取当前口径的字段**：
- * GPU 三档的时价（5.6 / 7.8 / 19.9）与包月价（1280 / 1792 / 6580）是两套
+ * GPU 三档的时价（5.6 / 7.8 / 19.9）与包月价（1280 / 1792 / 7585）是两套
  * 独立定价，硬用 multiplier 互推会算错钱还不报错。
  * 与后端 `ComputeServerQuote` 同口径，两边报价必须一致。
  */

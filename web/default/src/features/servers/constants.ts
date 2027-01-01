@@ -140,7 +140,7 @@ export const PLANS: ServerPlan[] = [
     // 占大头）。拆账公式见每条规格上的注释，三行相加恒等于机型价。
     //   4090      2.50 + 0.00 +  3.10 =  5.60   |  300 +   0 +  980 = 1280
     //   5090      2.50 + 0.00 +  5.30 =  7.80   |  300 +   0 + 1492 = 1792
-    //   PRO 6000  2.50 + 0.50 + 16.90 = 19.90   |  300 +  180 + 6100 = 6580
+    //   PRO 6000  2.50 + 0.50 + 16.90 = 19.90   |  300 +  180 + 7105 = 7585
     //
     // 包月基准单独给 ¥300（不是 ¥1,280）：4090 包月整机只卖 ¥1,280，
     // 基准若还是 ¥1,280 就没有余量留给显卡那一行了（会算出负数加价）。
@@ -174,7 +174,7 @@ export const PLANS: ServerPlan[] = [
       },
       {
         /**
-         * RTX PRO 6000 单卡档：按量 ¥19.90/小时，包月 ¥6,580/月。
+         * RTX PRO 6000 单卡档：按量 ¥19.90/小时，包月 ¥7,585/月。
          * 主机配置：24 vCPU / 96 GB / 系统盘 30 GB + 数据盘 200 GB，
          * 单卡 RTX PRO 6000 96 GB。
          *
@@ -189,9 +189,9 @@ export const PLANS: ServerPlan[] = [
         dataDisk: 200,
         multiplier: 6,
         hourlyPrice: 19.9,
-        monthlyPrice: 6580,
+        monthlyPrice: 7585,
         gpuHourlyPrice: 16.9,
-        gpuMonthlyPrice: 6100,
+        gpuMonthlyPrice: 7105,
         defaultMbps: 100,
         gpu: { model: 'RTX PRO 6000', vram: 96, count: 1 },
       },

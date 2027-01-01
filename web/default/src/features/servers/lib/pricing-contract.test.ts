@@ -63,14 +63,14 @@ function config(overrides: Partial<ServerConfig> = {}): ServerConfig {
 }
 
 describe('servers: RTX PRO 6000 的定价', () => {
-  test('包月：套餐 ¥300 + 配置 ¥180 + 显卡 ¥6,100 + 带宽 ¥30 = ¥6,610', () => {
+  test('包月：套餐 ¥300 + 配置 ¥180 + 显卡 ¥7,105 + 带宽 ¥30 = ¥7,615', () => {
     const price = computePrice(config())
     assert.equal(price.planPrice, 300)
     assert.equal(price.specPrice, 180)
-    assert.equal(price.gpuPrice, 6100)
+    assert.equal(price.gpuPrice, 7105)
     assert.equal(price.bandwidthPrice, 30)
-    assert.equal(price.unitPrice, 6610)
-    assert.equal(price.total, 6610)
+    assert.equal(price.unitPrice, 7615)
+    assert.equal(price.total, 7615)
   })
 
   test('按量：套餐 ¥2.50 + 配置 ¥0.50 + 显卡 ¥16.90 = ¥19.90/小时', () => {
@@ -95,8 +95,8 @@ describe('servers: RTX PRO 6000 的定价', () => {
     }
   })
 
-  test('按量仍比包月贵：19.9 × 730 = ¥14,527 > ¥6,580', () => {
-    // 按量与包月是两套独立定价（包月机型价由用户指定 ¥6,580，
+  test('按量仍比包月贵：19.9 × 730 = ¥14,527 > ¥7,585', () => {
+    // 按量与包月是两套独立定价（包月机型价由用户指定 ¥7,585，
     // 不是「基准月价 × 按量系数」推出来的），但「按量比包月贵」
     // 这个基本事实不能反 —— 反了就说明定价配错了。
     const hourly = computePrice(config({ mbps: 5, durationId: '1h' }))
@@ -339,7 +339,7 @@ describe('servers: GPU 三档按量时价', () => {
       computePrice(
         config({ specId: 'gpu-24c96g-rtxpro6000', mbps: 5, durationId: '1mo' })
       ).unitPrice,
-      6580
+      7585
     )
   })
 })
@@ -363,14 +363,14 @@ describe('servers: RTX PRO 6000 单卡档', () => {
     assert.equal(price.total, 119.4)
   })
 
-  test('包月价单独指定：¥6,580/月，不套按量系数', () => {
+  test('包月价单独指定：¥7,585/月，不套按量系数', () => {
     const price = computePrice(
       config({ specId: 'gpu-24c96g-rtxpro6000', mbps: 5, durationId: '1mo' })
     )
     assert.equal(price.planPrice, 300)
     assert.equal(price.specPrice, 180)
-    assert.equal(price.gpuPrice, 6100)
-    assert.equal(price.unitPrice, 6580)
+    assert.equal(price.gpuPrice, 7105)
+    assert.equal(price.unitPrice, 7585)
     // 明确锁住「不是按系数推出来的」：¥1,280 × 6 = ¥7,680 是错的
     assert.notEqual(price.unitPrice, 7680)
   })

@@ -183,7 +183,7 @@ var ServerPlans = []ServerPlan{
 			// 三档的拆账（按量 / 包月），显卡必须占大头：
 			//   4090      2.50 + 0.00 +  3.10 =  5.60   |  300 +   0 +  980 = 1280
 			//   5090      2.50 + 0.00 +  5.30 =  7.80   |  300 +   0 + 1492 = 1792
-			//   PRO 6000  2.50 + 0.50 + 16.90 = 19.90   |  300 + 180 + 6100 = 6580
+			//   PRO 6000  2.50 + 0.50 + 16.90 = 19.90   |  300 + 180 + 7105 = 7585
 			//
 			// 4090 与 5090 是同一台主机（16 vCPU / 64 GB / 同盘），所以配置行
 			// 都是 0，两档的差价**全部**落在显卡上 —— 用户换卡时看得很清楚：
@@ -215,7 +215,7 @@ var ServerPlans = []ServerPlan{
 				GPU:             &ServerGPU{Model: "RTX 5090", VRAM: 32, Count: 1},
 			},
 			{
-				// RTX PRO 6000 单卡档：按量 ¥19.90/小时，包月 ¥6,580/月。
+				// RTX PRO 6000 单卡档：按量 ¥19.90/小时，包月 ¥7,585/月。
 				// 主机配置：24 vCPU / 96 GB / 系统盘 30 GB + 数据盘 200 GB，
 				// 单卡 RTX PRO 6000 96 GB。
 				//
@@ -228,9 +228,9 @@ var ServerPlans = []ServerPlan{
 				DataDisk:        200,
 				Multiplier:      6,
 				HourlyPrice:     floatPtr(19.9),
-				MonthlyPrice:    floatPtr(6580),
+				MonthlyPrice:    floatPtr(7585),
 				GpuHourlyPrice:  floatPtr(16.9),
-				GpuMonthlyPrice: floatPtr(6100),
+				GpuMonthlyPrice: floatPtr(7105),
 				DefaultMbps:     100,
 				GPU:             &ServerGPU{Model: "RTX PRO 6000", VRAM: 96, Count: 1},
 			},
@@ -445,7 +445,7 @@ func ComputeServerQuote(config ServerConfig) (*ServerQuote, error) {
 	}
 	machinePrice := roundServerMoney(quote.PlanPrice * spec.Multiplier)
 	// 显式机型价覆盖系数推导，且**按量与包月互不读取对方的字段**：
-	// GPU 三档的时价（5.6 / 7.8 / 19.9）与包月价（1280 / 1792 / 6580）
+	// GPU 三档的时价（5.6 / 7.8 / 19.9）与包月价（1280 / 1792 / 7585）
 	// 是两套独立定价，硬用 Multiplier 互推会算错钱还不报错。
 	// 只有当前口径对应的字段生效，另一口径的值不会污染本次报价。
 	if duration.Pricing == ServerBillingHourly && spec.HourlyPrice != nil {
