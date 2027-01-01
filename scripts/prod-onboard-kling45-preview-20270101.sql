@@ -58,3 +58,9 @@ SELECT model_name, description FROM models WHERE model_name = 'kling-4.5-preview
 -- DELETE FROM abilities WHERE model = 'kling-4.5-preview';
 -- UPDATE options SET value = (value::jsonb - 'kling-4.5-preview')::text WHERE "key" = 'ModelPrice';
 -- UPDATE models SET deleted_at = now() WHERE model_name = 'kling-4.5-preview' AND deleted_at IS NULL;
+
+-- ── 补充（发版后实测）：内存缓存模式下 /v1/videos 路由取**渠道级 priority**，
+-- abilities 的 priority 只在非缓存/重试路径生效。ch33 与 ch32 渠道级 priority
+-- 都是 0 时随机命中。ch33 全部模型均为 MegaAI 独占，提渠道级 priority 无副作用：
+UPDATE channels SET priority = 5 WHERE id = 33 AND priority = 0;
+SELECT id, name, priority FROM channels WHERE id IN (32, 33);
