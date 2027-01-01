@@ -164,6 +164,29 @@ func TestRenewServerInstanceExtendsExpiryAndCharges(t *testing.T) {
 	assert.Equal(t, current.Quota, afterRetry.Quota)
 }
 
+func TestRenewServerInstanceRefreshesStoredPriceAndDuration(t *testing.T) {
+	truncateTables(t)
+	user := createServerTestUser(t, 100_000_000)
+	config := liteServerConfig("1mo")
+	quote := serverTestQuote(t, config)
+	_, instance := purchaseActiveServer(t, user.Id, config, quote)
+
+	renewConfig := liteServerConfig("3mo")
+	renewQuote := serverTestQuote(t, renewConfig)
+	_, renewed, err := RenewServerInstance(user.Id, instance.Id, renewQuote, PaymentMethodBalance, "req-renew-refresh")
+	require.NoError(t, err)
+	assert.Equal(t, renewQuote.UnitPrice, renewed.UnitPrice)
+	assert.Equal(t, "3mo", renewed.DurationId)
+
+	var stored ServerInstance
+	require.NoError(t, DB.Where("id = ?", instance.Id).First(&stored).Error)
+	assert.Equal(t, renewQuote.UnitPrice, stored.UnitPrice)
+	assert.Equal(t, "3mo", stored.DurationId)
+	var storedConfig setting.ServerConfig
+	require.NoError(t, common.UnmarshalJsonStr(stored.Config, &storedConfig))
+	assert.Equal(t, "3mo", storedConfig.DurationId)
+}
+
 func TestRenewServerInstanceSwitchesHourlyInstanceToMonthly(t *testing.T) {
 	truncateTables(t)
 	user := createServerTestUser(t, 100_000_000)

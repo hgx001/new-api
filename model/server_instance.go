@@ -881,15 +881,24 @@ func RenewServerInstance(
 			"paid_amount":       gorm.Expr("paid_amount + ?", quote.Total),
 			"purchased_seconds": gorm.Expr("purchased_seconds + ?", quote.PeriodSeconds),
 			"updated_at":        now,
+			// 续费按当前目录价成交，实例的单价/口径/时长也要跟着刷新，
+			// 否则续费弹窗失败回退时还会拿旧单价（改价前）估算，与实际扣款不一致。
+			"duration_id": quote.DurationId,
+			"unit_price":  quote.UnitPrice,
 		}
-		// 跨口径续费（按量实例买「1 个月」）：把实例的口径一并迁到包月，
-		// 否则控制台会显示「按量计费」却躺着一整个月的有效期，下一次续费
-		// 还会被同口径校验挡住。单价也换成包月机型价，避免后续按旧时价折算。
-		crossBilling := quote.Billing != "" && quote.Billing != current.Billing
-		if crossBilling {
+		if quote.Billing != "" {
 			updates["billing"] = quote.Billing
-			updates["duration_id"] = quote.DurationId
-			updates["unit_price"] = quote.UnitPrice
+		}
+		updatedConfig := current.Config
+		if current.Config != "" {
+			var cfg setting.ServerConfig
+			if err := common.UnmarshalJsonStr(current.Config, &cfg); err == nil && cfg.SpecId != "" {
+				cfg.DurationId = quote.DurationId
+				if raw, err := common.Marshal(cfg); err == nil {
+					updatedConfig = string(raw)
+					updates["config"] = updatedConfig
+				}
+			}
 		}
 
 		res := tx.Model(&ServerInstance{}).
@@ -958,11 +967,12 @@ func RenewServerInstance(
 		instance = &current
 		instance.ExpireAt = newExpireAt
 		instance.Status = ServerInstanceStatusRunning
-		if crossBilling {
+		if quote.Billing != "" {
 			instance.Billing = quote.Billing
-			instance.DurationId = quote.DurationId
-			instance.UnitPrice = quote.UnitPrice
 		}
+		instance.DurationId = quote.DurationId
+		instance.UnitPrice = quote.UnitPrice
+		instance.Config = updatedConfig
 		// 金额按分收敛：float64 累加会漏出 ¥1.1199999999999999 这种尾巴
 		instance.PaidAmount = roundMoneyCents(instance.PaidAmount + quote.Total)
 		instance.PurchasedSeconds += quote.PeriodSeconds

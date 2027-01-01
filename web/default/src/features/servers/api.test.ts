@@ -24,8 +24,10 @@ import { api } from '@/lib/api'
 import {
   ServerApiError,
   getServerOrderStatus,
+  instanceQuoteConfig,
   listServerPayMethods,
   purchaseServer,
+  quoteServer,
   requestServerAlipayPay,
   serverErrorMessageKey,
 } from './api'
@@ -276,5 +278,56 @@ describe('服务端错误码的本地化', () => {
 
   test('未知错误码退回 null，由调用方用服务端原文', () => {
     assert.equal(serverErrorMessageKey(new Error('boom')), null)
+  })
+})
+
+
+describe('续费报价使用实例配置快照', () => {
+  test('后端实例配置是 snake_case，报价请求必须还原 spec_id', async () => {
+    responder = () => ({
+      payload: {
+        success: true,
+        data: {
+          billing: 'prepaid',
+          unit: 'month',
+          units: 1,
+          unit_price: 7639,
+          discount: 1,
+          list_total: 7639,
+          total: 7639,
+          saved: 0,
+          monthly_equivalent: 7639,
+          plan_price: 300,
+          spec_price: 180,
+          gpu_price: 7105,
+          bandwidth_price: 54,
+          region_factor: 1,
+          period_seconds: 2592000,
+          region: 'guangzhou',
+          plan: 'gpu',
+          spec_id: 'gpu-24c96g-rtxpro6000',
+          mbps: 100,
+          duration_id: '1mo',
+        },
+      },
+    })
+
+    const instance = {
+      config: {
+        region: 'guangzhou' as const,
+        plan: 'gpu' as const,
+        spec_id: 'gpu-24c96g-rtxpro6000',
+        mbps: 100,
+        duration_id: '1mo',
+      },
+    }
+    const result = await quoteServer(instanceQuoteConfig(instance))
+
+    assert.equal(captured.length, 1)
+    const body = captured[0].body as Record<string, unknown>
+    assert.equal(body.spec_id, 'gpu-24c96g-rtxpro6000')
+    assert.equal(body.duration_id, '1mo')
+    assert.equal(body.mbps, 100)
+    assert.equal(result.total, 7639)
   })
 })

@@ -363,6 +363,15 @@ export interface ServerPayMethod {
   icon?: string
 }
 
+/** 实例上的配置快照：后端 ServerConfig 是 snake_case，实例接口直接透传 */
+export interface ServerInstanceConfig {
+  region: RegionId
+  plan: PlanId
+  spec_id: string
+  mbps: number
+  duration_id: string
+}
+
 /** 服务端下发的实例视图（控制台唯一数据源） */
 export interface ServerInstance {
   id: number
@@ -381,7 +390,7 @@ export interface ServerInstance {
   admin_note?: string
   /** 分配时间；未分配为 0 */
   assigned_at?: number
-  config: ServerConfig
+  config: ServerInstanceConfig
   spec: ServerInstanceSpec
   region: string
   plan: string
@@ -457,7 +466,7 @@ export interface ServerProvisionOrder {
   waited_seconds: number
   instance_id: number
   instance_name: string
-  config: ServerConfig
+  config: ServerInstanceConfig
   spec: ServerInstanceSpec
 }
 

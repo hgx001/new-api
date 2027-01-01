@@ -85,7 +85,11 @@ interface InstanceConsoleProps {
   onTogglePower: (server: ServerInstance, running: boolean) => void
   onReboot: (server: ServerInstance) => void
   /** 续费成功返回 true，续费弹窗据此关闭 */
-  onRenew: (server: ServerInstance, durationId: string) => Promise<boolean>
+  onRenew: (
+    server: ServerInstance,
+    durationId: string,
+    requestId?: string
+  ) => Promise<boolean>
   /** 释放成功返回 true */
   onRelease: (server: ServerInstance) => Promise<boolean>
 }
@@ -428,8 +432,8 @@ export function InstanceConsole(props: InstanceConsoleProps) {
         <RenewDialog
           instance={renewTarget}
           onClose={() => setRenewTarget(null)}
-          onConfirm={async (durationId) => {
-            const ok = await props.onRenew(renewTarget, durationId)
+          onConfirm={async (durationId, requestId) => {
+            const ok = await props.onRenew(renewTarget, durationId, requestId)
             if (ok) setRenewTarget(null)
           }}
         />

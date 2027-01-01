@@ -66,12 +66,16 @@ export function useInstanceActions() {
   )
 
   const renew = useCallback(
-    async (server: ServerInstance, durationId: string) => {
+    async (
+      server: ServerInstance,
+      durationId: string,
+      requestId?: string
+    ) => {
       try {
         await actions.renew.mutateAsync({
           instanceId: server.id,
           durationId,
-          requestId: newRequestId(),
+          requestId: requestId ?? newRequestId(),
         })
         toast.success(
           t('Renewal successful, the expiry time has been extended')

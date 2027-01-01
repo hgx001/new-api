@@ -174,6 +174,19 @@ function configBody(config: ServerConfig) {
   }
 }
 
+/** 把实例上的 snake_case 配置快照转成报价接口使用的 camelCase ServerConfig */
+export function instanceQuoteConfig(
+  instance: Pick<ServerInstance, 'config'>
+): ServerConfig {
+  return {
+    region: instance.config.region,
+    plan: instance.config.plan,
+    specId: instance.config.spec_id,
+    mbps: instance.config.mbps,
+    durationId: instance.config.duration_id,
+  }
+}
+
 export interface ServerWalletSnapshot {
   quota: number
   balance_amount: number

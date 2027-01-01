@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 
 import { Loader2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -32,14 +32,14 @@ import {
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
-import { quoteServer } from '../api'
+import { instanceQuoteConfig, newRequestId, quoteServer } from '../api'
 import { formatAmount, renewDurationsFor } from '../lib/pricing'
 import type { ServerInstance, ServerQuoteResult } from '../types'
 
 interface RenewDialogProps {
   instance: ServerInstance
   onClose: () => void
-  onConfirm: (durationId: string) => Promise<void>
+  onConfirm: (durationId: string, requestId: string) => Promise<void>
 }
 
 /**
@@ -56,20 +56,25 @@ export function RenewDialog(props: RenewDialogProps) {
     () => renewDurationsFor(props.instance.billing),
     [props.instance.billing]
   )
+  const instanceConfig = useMemo(
+    () => instanceQuoteConfig(props.instance),
+    [props.instance]
+  )
   const [durationId, setDurationId] = useState(
-    durations.find((item) => item.id === props.instance.config.durationId)
-      ?.id ??
+    durations.find((item) => item.id === instanceConfig.durationId)?.id ??
       durations[0]?.id ??
       ''
   )
   const [quote, setQuote] = useState<ServerQuoteResult | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const submittingRef = useRef(false)
+  const requestId = useMemo(() => newRequestId(), [durationId])
 
   useEffect(() => {
     if (!durationId) return
     let cancelled = false
     setQuote(null)
-    quoteServer({ ...props.instance.config, durationId })
+    quoteServer({ ...instanceConfig, durationId })
       .then((result) => {
         if (!cancelled) setQuote(result)
       })
@@ -79,7 +84,7 @@ export function RenewDialog(props: RenewDialogProps) {
     return () => {
       cancelled = true
     }
-  }, [durationId, props.instance.config])
+  }, [durationId, instanceConfig])
 
   const duration = durations.find((item) => item.id === durationId)
   const fallbackTotal = duration
@@ -98,11 +103,13 @@ export function RenewDialog(props: RenewDialogProps) {
   }
 
   const handleConfirm = async () => {
-    if (!durationId) return
+    if (!durationId || submittingRef.current) return
+    submittingRef.current = true
     setSubmitting(true)
     try {
-      await props.onConfirm(durationId)
+      await props.onConfirm(durationId, requestId)
     } finally {
+      submittingRef.current = false
       setSubmitting(false)
     }
   }

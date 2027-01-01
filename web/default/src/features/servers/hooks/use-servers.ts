@@ -235,6 +235,9 @@ export function useServerActions() {
       void queryClient.invalidateQueries({
         queryKey: serverKeys.metrics(result.instance.id),
       })
+      void queryClient.invalidateQueries({
+        queryKey: serverKeys.events(result.instance.id),
+      })
     },
   })
 
