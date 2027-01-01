@@ -184,8 +184,9 @@ func TestUpstreamModelFor(t *testing.T) {
 
 // 只接两个模型 —— 这是用户 2026-11-19 明确的口径，必须钉住。
 func TestModelList只接两个模型(t *testing.T) {
-	assert.Equal(t, []string{ModelNameTJ, ModelNamePrimeTJ}, ModelList)
-	assert.Len(t, ModelList, 2)
+	// 2027-01-01 起新增 kling-4.5-preview（可灵 4.5 Preview，第三件商品）。
+	assert.Equal(t, []string{ModelNameTJ, ModelNamePrimeTJ, KlingPreviewModel}, ModelList)
+	assert.Len(t, ModelList, 3)
 }
 
 // ────────────────────────────────────────────────────────────────────────────

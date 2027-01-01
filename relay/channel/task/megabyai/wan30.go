@@ -358,6 +358,9 @@ func buildMegabyaiMedia(req relaycommon.TaskSubmitReq, caps megabyaiCapability) 
 	if len(videos) > caps.MaxVideos {
 		return nil, nil, nil, fmt.Errorf("this model accepts at most %d reference videos", caps.MaxVideos)
 	}
+	if caps.ForbidReferenceAudio && len(audios) > 0 {
+		return nil, nil, nil, fmt.Errorf("this model does not accept reference audios")
+	}
 	if len(audios) > caps.MaxAudios {
 		return nil, nil, nil, fmt.Errorf("this model accepts at most %d reference audios", caps.MaxAudios)
 	}

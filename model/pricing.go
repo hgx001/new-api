@@ -729,6 +729,16 @@ func isAllowedPricingModel(name string) bool {
 	if name == "happywan-m1" || name == "happywan-prime-m1" {
 		return true
 	}
+	// kling-4.5-preview（2027-01-01 上架）：可灵 4.5 Preview 聚合商品，
+	// MegaAI（type=64，按分辨率 SKU kling-4.5-480p/-1080p 提交）优先、
+	// 客美（type=71，上游名 kling-4-5-preview）兑底路由；
+	// **按秒 + 分辨率档**：480p ¥0.3/秒、1080p ¥1/秒；4–45 秒；
+	// 只收参考图（≤9），不支持参考视频/音频。
+	// 精确匹配：上游还有 kling-4.5 / kling-4.5-m1 / T1/T2/T3-kling-4.5 等
+	// 未定价或不同价变体，不能前缀匹配带进广场。
+	if name == "kling-4.5-preview" {
+		return true
+	}
 	// 有赞 Wan3 的 sd2.5-yg（2026-12-12 上架）：上游 SD2.5 内卷专供，
 	// **按条一口价 ¥4.5/条**，480p/720p 两档同价、4–30 整秒。
 	// 精确匹配：站内还有 sd2.5 / seedance-2.5 / seedance-2.5-kivo 等相近名。

@@ -242,6 +242,41 @@ var (
 	happywanPrimeM1SizeRatios    = map[string]float64{"480p": 1.0, "720p": 0.31 / 0.23, "1080p": 0.74 / 0.23}
 )
 
+// Kling45PreviewModel 是对外「kling-4.5-preview」（2027-01-01 接入）。
+//
+// 上游（MegaAI，type=64）的真实商品是 kling-4.5 家族，且**分辨率编码在 SKU 名里**：
+// kling-4.5-480p / kling-4.5-1080p（/v1/models 实查）。发 base 名 kling-4.5 +
+// resolution 字段的上游契约没有公开依据；按 SKU 提交能保证「收哪档的钱
+// 就出哪档的片」，不会出现「按 1080p 收费、按 480p 交付」的静默错档。
+// 所以 BuildRequestBody 对本模型按解析出的档位重写上游 model 名，
+// 见 kling45UpstreamModelFor（渠道 model_mapping 对本模型不生效，语义锁死在代码里）。
+//
+// 能力（上游目录原文）：1～9 张参考图、文生视频、首帧和首尾帧；
+// 480p / 1080p 均支持 4–45 秒；**不支持参考视频或音频**（本地 fail-loud 400）。
+//
+// 对外定价（用户 2027-01-01 口径）：**按秒 + 分辨率档**，480p ¥0.3/秒、1080p ¥1/秒。
+// 基准价（480p 元/秒）落在 ModelPrice（defaultModelPrice 兑底），这里只放档位倍率。
+const Kling45PreviewModel = "kling-4.5-preview"
+
+var (
+	kling45Resolutions        = []string{"480p", "1080p"}
+	kling45DefaultResolution  = "480p"
+	kling45MaxReferenceImages = 9
+	kling45MinSeconds         = 4
+	kling45MaxSeconds         = 45
+	// 对外秒价 ÷ 基准价（480p ¥0.3/秒）：480p 1.0、1080p 1.0/0.3。
+	kling45SizeRatios = map[string]float64{"480p": 1.0, "1080p": 1.0 / 0.3}
+)
+
+// kling45UpstreamModelFor 返回该档位对应的上游 SKU 名。
+// 调用方保证 resolution 已经过 resolveMegabyaiResolution 归一（480p/1080p）。
+func kling45UpstreamModelFor(resolution string) string {
+	if resolution == "1080p" {
+		return "kling-4.5-1080p"
+	}
+	return "kling-4.5-480p"
+}
+
 // Seedance20FastM5Model / Seedance20M5Model 是 2026-11-24 新接入的两档（同一上游）。
 //
 // 上游是两个独立商品（同族但不同价，不能互为别名）：
@@ -311,6 +346,9 @@ var ModelList = []string{
 	// 2026-12-30 MegaAI HappyWan m1 两档（上游 /pricing 按秒三档，本站每档 +¥0.05）。
 	HappywanM1Model,
 	HappywanPrimeM1Model,
+	// 2027-01-01 kling-4.5-preview：按秒 + 分辨率档（480p/1080p），
+	// 上游 SKU 按分辨率分开（见 Kling45PreviewModel 注释）。
+	Kling45PreviewModel,
 }
 
 // wan30Model 是走「统一参数 + 分辨率档按次计费」契约的模型名。
@@ -364,6 +402,8 @@ var megabyaiUnifiedContractModels = map[string]bool{
 	// 2026-12-30 HappyWan m1 两档：同样走统一参数契约。
 	HappywanM1Model:      true,
 	HappywanPrimeM1Model: true,
+	// 2027-01-01 kling-4.5-preview：统一参数契约（resolution/duration/images）。
+	Kling45PreviewModel: true,
 }
 
 // megabyaiResolutionTierModels 是**按分辨率档计价**的模型（其余统一契约模型是固定按次价）。
@@ -398,6 +438,9 @@ var megabyaiPerSecondModels = map[string]bool{
 	// 2026-12-30 HappyWan m1 两档：按秒 + 分辨率档，参考视频秒数也并入计费。
 	HappywanM1Model:      true,
 	HappywanPrimeM1Model: true,
+	// 2027-01-01 kling-4.5-preview：按秒 + 分辨率档（480p/1080p）。
+	// 上游不支持参考视频/音频，不存在「并入秒数」的口径，不进 RefVideoSecondsBilled。
+	Kling45PreviewModel: true,
 }
 
 // megabyaiRefVideoSecondsBilledModels 是「参考视频秒数按同价并入计费时长」的模型集合。
@@ -462,6 +505,9 @@ var megabyaiUpstreamModels = map[string]string{
 	// HappyWan m1 两档：公开名 == 上游真实商品 ID，恒等映射。
 	HappywanM1Model:      HappywanM1Model,
 	HappywanPrimeM1Model: HappywanPrimeM1Model,
+	// kling-4.5-preview：这里只兑底到 base 名；**真正的 SKU 按分辨率在
+	// BuildRequestBody 里重写**（kling45UpstreamModelFor），因为兑底表拿不到档位。
+	Kling45PreviewModel: "kling-4.5",
 }
 
 // wan30LockedTier 是「固定分辨率 + 固定时长」的档位。
@@ -564,6 +610,10 @@ type megabyaiCapability struct {
 	// ForbidReferenceVideo 为 true 时该模型完全不接受参考视频（上游目录写明
 	// 「不支持参考视频」）：本地直接 400，不靠上游拒单。
 	ForbidReferenceVideo bool
+	// ForbidReferenceAudio 为 true 时该模型完全不接受参考音频（上游目录写明
+	// 「不支持音频」）：本地直接 400，不靠上游拒单。与 ForbidReferenceVideo
+	// 分开声明：两著 upstream 口径经常不同步（如 T1 2.6 禁视频收音频）。
+	ForbidReferenceAudio bool
 
 	MinSeconds int
 	MaxSeconds int
@@ -933,6 +983,18 @@ var megabyaiCapabilities = map[string]megabyaiCapability{
 		MinSeconds:        happywanM1MinSeconds,
 		MaxSeconds:        happywanM1MaxSeconds,
 	},
+	// 2027-01-01 kling-4.5-preview：按秒 + 480p/1080p 两档；
+	// 只收参考图（≤9），参考视频/音频本地 fail-loud 400（上游目录写明不支持）。
+	Kling45PreviewModel: {
+		Resolutions:          kling45Resolutions,
+		DefaultResolution:    kling45DefaultResolution,
+		SizeRatios:           kling45SizeRatios,
+		MaxImages:            kling45MaxReferenceImages,
+		ForbidReferenceVideo: true,
+		ForbidReferenceAudio: true,
+		MinSeconds:           kling45MinSeconds,
+		MaxSeconds:           kling45MaxSeconds,
+	},
 }
 
 // capabilityFor 取模型的能力表；未知模型（含 sd-2.5 这类透传模型、
@@ -951,7 +1013,7 @@ func capabilityFor(model string) megabyaiCapability {
 		if c.MaxVideos == 0 && !c.ForbidReferenceVideo {
 			c.MaxVideos = wan30MaxReferenceVideos
 		}
-		if c.MaxAudios == 0 {
+		if c.MaxAudios == 0 && !c.ForbidReferenceAudio {
 			c.MaxAudios = wan30MaxReferenceAudios
 		}
 		return c

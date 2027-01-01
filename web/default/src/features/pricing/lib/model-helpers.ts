@@ -308,6 +308,13 @@ export function isPerSecondModel(model: PricingModel): boolean {
   if (name === 'happywan-orbi' || name === 'z-happywan-prime') {
     return true
   }
+  // kling-4.5-preview（2027-01-01 上广场）：可灵 4.5 Preview 聚合商品
+  // （MegaAI 优先、客美兑底），按**秒** + 分辨率档计费
+  // （480P ¥0.3 / 1080P ¥1，元/秒）。精确匹配：上游 kling-4.5 /
+  // T1/T2/T3-kling-4.5 等变体不上广场，不能前缀匹配。
+  if (name === 'kling-4.5-preview') {
+    return true
+  }
   return (
     name.startsWith('wan3.0-video') ||
     name.startsWith('wan3.0-smart') ||

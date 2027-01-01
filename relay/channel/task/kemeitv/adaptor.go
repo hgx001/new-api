@@ -78,14 +78,18 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	if err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_request", http.StatusBadRequest)
 	}
+	model := ""
+	if info != nil {
+		model = info.OriginModelName
+	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		return service.TaskErrorWrapperLocal(
 			fmt.Errorf("field prompt is required"), "invalid_request", http.StatusBadRequest)
 	}
-	if _, err := resolveDuration(req); err != nil {
+	if _, err := resolveDurationFor(model, req); err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_duration", http.StatusBadRequest)
 	}
-	if _, err := resolveResolution(req); err != nil {
+	if _, err := resolveResolutionFor(model, req); err != nil {
 		return service.TaskErrorWrapperLocal(err, "invalid_resolution", http.StatusBadRequest)
 	}
 	if _, err := resolveRatio(req); err != nil {
@@ -107,6 +111,15 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	}
 	if staged != bundle {
 		c.Set(stagedMediaContextKey, staged)
+	}
+	// kling-4.5-preview：上游不做参数预检（任意 body 都受理建单且不可取消），
+	// 素材门控必须全部在本地完成：只收参考图（≤9），参考视频/音频/文件/链接一律 400。
+	// 上游一建单就计费且不可取消，这里的每个分支都是真实的止损点。
+	if isKlingPreviewModel(model) {
+		if err := validateKlingMedia(staged); err != nil {
+			return service.TaskErrorWrapperLocal(err, "invalid_input_reference", http.StatusBadRequest)
+		}
+		return nil
 	}
 	// 参考视频按秒加价（生成秒数 + 参考视频总秒数），秒数在这里探测并塞进 context，
 	// 由 EstimateBilling 读出来并入计费。
@@ -169,28 +182,28 @@ func (a *TaskAdaptor) setReferenceVideoSeconds(c *gin.Context, bundle *mediaBund
 //
 // ⚠️ 不返回 nil：返回 nil 会被当成 1 秒，30 秒的请求只收 1 秒的钱。
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
-	req, err := relaycommon.GetTaskRequest(c)
-	if err != nil {
-		// 请求上下文缺失时按缺省秒数计费，绝不能返回 nil。
-		return map[string]float64{"seconds": float64(defaultDuration), "size": 1.0}
-	}
-	duration, err := resolveDuration(req)
-	if err != nil {
-		// 时长已经在 Validate 阶段拦过；这里拿不到就交给上层按缺省秒数处理，
-		// 绝不能返回一个「0 秒」把账单清零。
-		duration = defaultDuration
-	}
-	resolution, err := resolveResolution(req)
-	if err != nil {
-		resolution = defaultResolution
-	}
-	// 分辨率倍率：先取标准 1 : 2 : 4，再按模型的绝对档位价反推倍率
-	// （modelResolutionPriceCNY）。info 可能为 nil（单测/缺省路径），
-	// 此时没有模型名，直接走标准倍率。
 	modelName := ""
 	if info != nil {
 		modelName = info.OriginModelName
 	}
+	req, err := relaycommon.GetTaskRequest(c)
+	if err != nil {
+		// 请求上下文缺失时按缺省秒数计费，绝不能返回 nil。
+		return map[string]float64{"seconds": float64(defaultSecondsFor(modelName)), "size": 1.0}
+	}
+	duration, err := resolveDurationFor(modelName, req)
+	if err != nil {
+		// 时长已经在 Validate 阶段拦过；这里拿不到就交给上层按缺省秒数处理，
+		// 绝不能返回一个「0 秒」把账单清零。
+		duration = defaultSecondsFor(modelName)
+	}
+	resolution, err := resolveResolutionFor(modelName, req)
+	if err != nil {
+		resolution = defaultResolutionFor(modelName)
+	}
+	// 分辨率倍率：先取标准 1 : 2 : 4，再按模型的绝对档位价反推倍率
+	// （modelResolutionPriceCNY）。info 可能为 nil（单测/缺省路径），
+	// 此时没有模型名，直接走标准倍率。
 	ratio := resolutionRatioForModel(modelName, resolution)
 	if ratio == 0 {
 		ratio = 1.0
@@ -264,11 +277,11 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	if err != nil {
 		return nil, err
 	}
-	duration, err := resolveDuration(req)
+	duration, err := resolveDurationFor(info.OriginModelName, req)
 	if err != nil {
 		return nil, &taskcommon.UserError{Err: err, Code: "invalid_duration"}
 	}
-	resolution, err := resolveResolution(req)
+	resolution, err := resolveResolutionFor(info.OriginModelName, req)
 	if err != nil {
 		return nil, &taskcommon.UserError{Err: err, Code: "invalid_resolution"}
 	}
@@ -575,7 +588,54 @@ func truncate(body []byte) string {
 	return string(body[:maxLen]) + "..."
 }
 
-// resolveDuration 解析生成时长（秒）。
+// isKlingPreviewModel 判断是不是 kling-4.5-preview（2027-01-01 接入）。
+func isKlingPreviewModel(modelName string) bool {
+	return strings.TrimSpace(modelName) == KlingPreviewModel
+}
+
+// defaultSecondsFor 返回模型缺省时长。
+func defaultSecondsFor(modelName string) int {
+	if isKlingPreviewModel(modelName) {
+		return klingDefaultSeconds
+	}
+	return defaultDuration
+}
+
+// defaultResolutionFor 返回模型缺省分辨率档。
+func defaultResolutionFor(modelName string) string {
+	if isKlingPreviewModel(modelName) {
+		return resolution480P
+	}
+	return defaultResolution
+}
+
+// validateKlingMedia 是 kling-4.5-preview 的素材门控。
+//
+// 只收参考图（≤9）；参考视频/音频/文件/链接一律 400 —— 上游不做参数预检、
+// 建单即计费且不可取消（2027-01-01 实测），这道本地闸门是唯一防线。
+// 首尾帧互斥、后缀白名单等通用规则已由 collectMedia → validateMedia 覆盖。
+func validateKlingMedia(bundle *mediaBundle) error {
+	if bundle == nil {
+		return nil
+	}
+	if len(bundle.Videos) > 0 {
+		return fmt.Errorf("this model does not accept reference videos")
+	}
+	if len(bundle.Audios) > 0 {
+		return fmt.Errorf("this model does not accept reference audios")
+	}
+	if len(bundle.Files) > 0 || len(bundle.Links) > 0 {
+		return fmt.Errorf("this model does not accept files or links")
+	}
+	if len(bundle.Images) > klingMaxReferenceImages {
+		return fmt.Errorf("this model accepts at most %d reference images", klingMaxReferenceImages)
+	}
+	return nil
+}
+
+// resolveDuration 解析生成时长（秒）—— wan3 口径（5–30 秒，缺省 5）。
+// 仅限 wan3 系模型与既有调用方（含路由层 RequestDuration）；
+// kling 走 resolveDurationFor。
 //
 // 取值顺序：顶层 duration → 顶层 seconds → metadata.duration/seconds → 缺省 5 秒。
 //
@@ -585,9 +645,21 @@ func truncate(body []byte) string {
 // 预扣与结算也都按 5 秒，客户传 2 秒却被多扣。属于「参数被吞」型故障，
 // 与 relay_info.go 里 ratio 顶层字段那段是同一类问题。
 func resolveDuration(req relaycommon.TaskSubmitReq) (int, error) {
+	return resolveDurationFor("", req)
+}
+
+// resolveDurationFor 按模型口径解析生成时长。
+//
+// kling-4.5-preview：4–45 秒（缺省 5）；其余走 wan3 口径（5–30 秒，缺省 5）。
+// 取值顺序：顶层 duration → 顶层 seconds → metadata.duration/seconds → 缺省。
+func resolveDurationFor(modelName string, req relaycommon.TaskSubmitReq) (int, error) {
+	minS, maxS, defS := minDuration, maxDuration, defaultDuration
+	if isKlingPreviewModel(modelName) {
+		minS, maxS, defS = klingMinSeconds, klingMaxSeconds, klingDefaultSeconds
+	}
 	if req.Duration > 0 {
-		if req.Duration < minDuration || req.Duration > maxDuration {
-			return 0, fmt.Errorf("duration must be between %d and %d seconds", minDuration, maxDuration)
+		if req.Duration < minS || req.Duration > maxS {
+			return 0, fmt.Errorf("duration must be between %d and %d seconds", minS, maxS)
 		}
 		return req.Duration, nil
 	}
@@ -598,8 +670,8 @@ func resolveDuration(req relaycommon.TaskSubmitReq) (int, error) {
 		}
 		// 显式 0 视为未传：继续看 metadata 与缺省，避免客户误传 0 时把账单清零。
 		if seconds != 0 {
-			if seconds < minDuration || seconds > maxDuration {
-				return 0, fmt.Errorf("duration must be between %d and %d seconds", minDuration, maxDuration)
+			if seconds < minS || seconds > maxS {
+				return 0, fmt.Errorf("duration must be between %d and %d seconds", minS, maxS)
 			}
 			return seconds, nil
 		}
@@ -614,13 +686,13 @@ func resolveDuration(req relaycommon.TaskSubmitReq) (int, error) {
 			if !ok || seconds == 0 {
 				continue
 			}
-			if seconds < minDuration || seconds > maxDuration {
-				return 0, fmt.Errorf("duration must be between %d and %d seconds", minDuration, maxDuration)
+			if seconds < minS || seconds > maxS {
+				return 0, fmt.Errorf("duration must be between %d and %d seconds", minS, maxS)
 			}
 			return seconds, nil
 		}
 	}
-	return defaultDuration, nil
+	return defS, nil
 }
 
 // RequestDuration 按本渠道的口径解析请求时长（2–30 秒，缺省 5 秒）。
@@ -677,10 +749,34 @@ func toInt(raw any) (int, bool) {
 	}
 }
 
-// resolveResolution 解析输出分辨率档位。
-//
-// 取值顺序：顶层 resolution → metadata.resolution → size 反推 → 缺省 720P。
+// resolveResolution 解析输出分辨率档位 —— wan3 口径（480P/720P/1080P，缺省 720P）。
+// 仅限 wan3 系模型与既有调用方；kling 走 resolveResolutionFor。
 func resolveResolution(req relaycommon.TaskSubmitReq) (string, error) {
+	return resolveResolutionFor("", req)
+}
+
+// resolveResolutionFor 按模型口径解析输出分辨率档位。
+//
+// kling-4.5-preview：只有 480P / 1080P（用户定价只有这两档），
+// 缺省 480P；请求 720P 时明确 400，不静默改档计费。
+// 其余模型走 wan3 口径（三档，缺省 720P）。
+func resolveResolutionFor(modelName string, req relaycommon.TaskSubmitReq) (string, error) {
+	resolution, err := resolveResolutionRaw(req)
+	if err != nil {
+		return "", err
+	}
+	if resolution == "" {
+		resolution = defaultResolutionFor(modelName)
+		return resolution, nil
+	}
+	if isKlingPreviewModel(modelName) && resolution != resolution480P && resolution != resolution1080P {
+		return "", fmt.Errorf("resolution must be 480P or 1080P for this model")
+	}
+	return resolution, nil
+}
+
+// resolveResolutionRaw 只做归一与提取，不做模型档位校验。
+func resolveResolutionRaw(req relaycommon.TaskSubmitReq) (string, error) {
 	if r := normalizeResolution(req.Resolution); r != "" {
 		return r, nil
 	}
@@ -694,7 +790,7 @@ func resolveResolution(req relaycommon.TaskSubmitReq) (string, error) {
 	if r, ok := resolutionFromSize(req.Size); ok {
 		return r, nil
 	}
-	return defaultResolution, nil
+	return "", nil
 }
 
 // normalizeResolution 归一分辨率写法。

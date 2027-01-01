@@ -17,6 +17,8 @@ const ChannelName = "Kemeitv"
 var ModelList = []string{
 	ModelNameTJ,
 	ModelNamePrimeTJ,
+	// 2027-01-01 kling-4.5-preview：可灵 4.5 Preview（OpenAI 兼容同一条任务协议）。
+	KlingPreviewModel,
 }
 
 const (
@@ -25,6 +27,20 @@ const (
 
 	// ModelNamePrimeTJ 特精满血档：wan3.0-video 的 prime tj 变体。
 	ModelNamePrimeTJ = "wan3.0-video-prime-tj"
+
+	// KlingPreviewModel 是对外「kling-4.5-preview」（2027-01-01 接入）。
+	//
+	// 上游（客美 ai.kemeitv.cn）的真实商品名是 kling-4-5-preview（连字符写法），
+	// 公开名与上游名刻意不同：公开名与 MegaAI 渠道的同名聚合商品保持一致，
+	// 两条渠道（MegaAI type=64 优先、客美 type=71 兑底路由）服务同一个对外商品。
+	//
+	// 能力口径（与 MegaAI 侧统一，见 megabyai Kling45PreviewModel）：
+	// 4–45 秒、480P / 1080P 两档（用户定价口径只有这两档，720P 本地 400）、
+	// 只收参考图（≤9），不支持参考视频/音频（本地 fail-loud 400）。
+	//
+	// ⚠️ 客美上游对 kling **不做参数预检**（2027-01-01 实测：任意 body 都受理建单
+	// 且不可取消），所以本地这道闸门是唯一的参数防线，必须 fail-loud。
+	KlingPreviewModel = "kling-4.5-preview"
 )
 
 // upstreamModelFor 把「对外模型名」映射成上游真正认识的模型名。
@@ -45,6 +61,8 @@ func upstreamModelFor(modelName string) string {
 		return upstreamModelTJ
 	case ModelNamePrimeTJ:
 		return upstreamModelPrimeTJ
+	case KlingPreviewModel:
+		return upstreamKlingPreview
 	default:
 		return strings.TrimSpace(modelName)
 	}
@@ -59,6 +77,9 @@ const (
 	// 显式映射能挡住，避免「买 tj 拿到标准版」的降级。
 	upstreamModelTJ      = "wan3.0-video-tj"
 	upstreamModelPrimeTJ = "wan3.0-video-prime-tj"
+
+	// upstreamKlingPreview 客美上游的可灵 SKU 名（连字符写法，非点号）。
+	upstreamKlingPreview = "kling-4-5-preview"
 )
 
 // isPrimeModel 判断是不是 prime 档。
@@ -141,6 +162,9 @@ var (
 	allowedAudioExts = []string{".wav", ".mp3"}
 )
 
+// klingMaxReferenceImages 参考图上限（与 MegaAI 侧 kling45MaxReferenceImages 同源：≤9）。
+const klingMaxReferenceImages = 9
+
 // 分辨率档位。
 //
 // ⚠️ 上游文档写的是 `resolution`（如 "720P"、"1080P"，`size` 会转大写），
@@ -194,7 +218,27 @@ var modelResolutionPriceCNY = map[string]map[string]float64{
 		resolution720P:  0.48,
 		resolution1080P: 0.96,
 	},
+	// kling-4.5-preview（2027-01-01）：对外 480P ¥0.3/秒（基准价 = ModelPrice，
+	// 标准倍率 1.0）、1080P 绝对价 ¥1/秒。基准价本站与 MegaAI 侧同键
+	// （kling-4.5-preview），改基准价不影响 1080P 锁定价。
+	KlingPreviewModel: {
+		resolution1080P: 1.0,
+	},
 }
+
+// kling 规格常量 —— 与 MegaAI 侧统一口径（用户 2027-01-01 定价：
+// 480p ¥0.3/秒、1080p ¥1/秒；两档都支持 4–45 秒）。
+// 缺省 5 秒（与渠道既有缺省一致）；时长必填与缺省策略见 adaptor 的
+// kling 分支：**缺省时长按 5 秒计费并显式下发**，与 wan3 同口径。
+const (
+	klingMinSeconds     = 4
+	klingMaxSeconds     = 45
+	klingDefaultSeconds = 5
+)
+
+// klingResolutions 是 kling-4.5-preview 的分辨率档：只有 480P / 1080P
+// （用户定价只有这两档；720P 请求本地 400，不静默改档计费）。
+var klingResolutions = []string{resolution480P, resolution1080P}
 
 // resolutionRatioForModel 返回「模型 + 分辨率」相对基准档（480P）的倍率。
 //

@@ -607,6 +607,12 @@ var defaultModelPrice = map[string]float64{
 	// 720P/1080P 由 oHappyWanResolutionSizeRatio（5/4、6/4）乘上去，
 	// EstimateBilling 只给 size、**绝不能给 seconds**。
 	"o-happywan": 4.0 / USD2RMB,
+	// kling-4.5-preview（MegaAI type=64 + 客美 type=71 双渠道聚合，2027-01-01 接入）：
+	// 对外**按秒 + 分辨率档**：480p ¥0.3/秒、1080p ¥1/秒（用户 2027-01-01 口径）。
+	// ⚠️ 只能写 **480p 基准档秒单价**，1080p 由 megabyai kling45SizeRatios（1/0.3）
+	// 与客美 modelResolutionPriceCNY（1080P 绝对价 ¥1）各自乘上去，两处成对改。
+	// MegaAI 侧按分辨率 SKU 提交（kling-4.5-480p / -1080p）；客美上游名 kling-4-5-preview。
+	"kling-4.5-preview": 0.3 / USD2RMB,
 	// sd2.5-yg（有赞 Wan3，type=63）2026-12-12 上架：
 	// 上游 billing_expr **按条** ¥3.0/条（480p/720p × 有无参考视频 四个 tier 同成本）。
 	// 对外（2026-12-13 用户口径）480P **¥4.50** / 720P **¥5.00**。

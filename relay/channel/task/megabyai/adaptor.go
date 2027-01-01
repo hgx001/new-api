@@ -300,6 +300,12 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 		return nil, err
 	}
 	modelName := resolveMegabyaiUpstreamModel(info)
+	// kling-4.5-preview：上游把分辨率编码在 SKU 名里（kling-4.5-480p / -1080p），
+	// 必须按解析出的档位重写（见 Kling45PreviewModel 注释）；渠道 model_mapping
+	// 对本模型不生效，避免错配导致「按 A 档计费、按 B 档执行」。
+	if info.OriginModelName == Kling45PreviewModel {
+		modelName = kling45UpstreamModelFor(resolution)
+	}
 	body := wan30Request{
 		Model:           modelName,
 		Prompt:          strings.TrimSpace(req.Prompt),
